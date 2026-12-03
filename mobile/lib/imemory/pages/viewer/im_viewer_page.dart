@@ -115,7 +115,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
             itemBuilder: (context, index) {
               final photo = widget.photos[index];
               final image = ImFullPhoto(photo: photo);
-              final sheet = _expanded ? _expandedHeight(context) : _sheetHeight(context);
+              final sheet = _sheetHeightFor(context, photo.isVideo);
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -197,6 +197,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
             bottom: 0,
             child: _ViewerSheet(
               photo: _photo,
+              height: _sheetHeightFor(context, _photo.isVideo),
               expanded: _expanded,
               favorite: _favorites.contains(_photo.id),
               onToggleExpand: () => setState(() => _expanded = !_expanded),
@@ -207,6 +208,17 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
         ],
       ),
     );
+  }
+
+  /// 视频时给控制条和顶部返回键留出空间；横屏展开纸卡也不能把控制条顶到屏幕外。
+  double _sheetHeightFor(BuildContext context, bool video) {
+    final base = _expanded ? _expandedHeight(context) : _sheetHeight(context);
+    if (!video) {
+      return base;
+    }
+    final media = MediaQuery.of(context);
+    final max = media.size.height - media.padding.top - 64 - 112 - 12;
+    return base < max ? base : max;
   }
 
   Future<void> _showMore(BuildContext context) async {
@@ -250,6 +262,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
 class _ViewerSheet extends StatelessWidget {
   const _ViewerSheet({
     required this.photo,
+    required this.height,
     required this.expanded,
     required this.favorite,
     required this.onToggleExpand,
@@ -258,6 +271,7 @@ class _ViewerSheet extends StatelessWidget {
   });
 
   final ImPhotoRef photo;
+  final double height;
   final bool expanded;
   final bool favorite;
   final VoidCallback onToggleExpand;
@@ -283,7 +297,7 @@ class _ViewerSheet extends StatelessWidget {
       child: AnimatedContainer(
         duration: ImMotion.base,
         curve: ImMotion.enter,
-        height: _viewerSheetHeight(context, expanded),
+        height: height,
         clipBehavior: Clip.hardEdge,
         padding: const EdgeInsets.fromLTRB(ImSpace.xxl, ImSpace.sm, ImSpace.xxl, ImSpace.lg),
         decoration: BoxDecoration(

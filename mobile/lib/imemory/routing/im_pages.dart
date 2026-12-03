@@ -118,13 +118,20 @@ class ImemoryAlbumPage extends ConsumerWidget {
       return;
     }
     // 选择期间相册可能被降权；先复查角色，避免本地照片先上传、再关联失败。
-    final userId = ref.read(currentUserProvider)?.id;
-    final role = userId == null ? null : await ref.read(remoteAlbumServiceProvider).getUserRole(album.id, userId);
-    if (!context.mounted) {
-      return;
-    }
-    if (role != AlbumUserRole.owner && role != AlbumUserRole.editor) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+    try {
+      final userId = ref.read(currentUserProvider)?.id;
+      final role = userId == null ? null : await ref.read(remoteAlbumServiceProvider).getUserRole(album.id, userId);
+      if (!context.mounted) {
+        return;
+      }
+      if (role != AlbumUserRole.owner && role != AlbumUserRole.editor) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+        return;
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+      }
       return;
     }
     try {

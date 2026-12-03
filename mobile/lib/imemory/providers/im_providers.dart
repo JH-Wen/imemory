@@ -41,6 +41,15 @@ Future<List<BaseAsset>> _loadTimeline(TimelineService service, int start, int re
     }
     return const [];
   }
+  // 最后一次等待期间可能刚好就绪；循环结束后再读一次，避免发布「total 为正、photos 为空」。
+  final total = service.totalAssets;
+  if (total > start) {
+    try {
+      return await service.loadAssets(start, math.min(requested, total - start));
+    } on RangeError {
+      return const [];
+    }
+  }
   return const [];
 }
 
@@ -181,12 +190,15 @@ class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
     ref.watch(_timelineRevisionProvider);
     ref.watch(currentUserProvider.select((user) => user?.id));
     // 刷新会从第一页重建；旧的分页请求返回时不能再写回 state。
-    _generation++;
+    final generation = ++_generation;
     _loadingMore = false;
     try {
       final service = ref.watch(timelineServiceProvider);
       _service = service;
       final assets = await _loadTimeline(service, 0, 90);
+      if (generation != _generation) {
+        return const ImLibraryData.empty();
+      }
       _requested = assets.length;
       return _toData(assets.map(ImPhotoRef.fromAsset).toList(growable: false), service.totalAssets);
     } catch (error, stack) {
@@ -198,8 +210,8 @@ class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     final service = _service;
-    // 滚动监听可能在同一帧触发多次；只让第一个请求推进 offset，否则两次请求会基于同一份旧列表合并。
-    if (current == null || service == null || !current.hasMore || _loadingMore) {
+    // 刷新期间 state 还是 AsyncLoading，valueOrNull 仍是旧列表；这时分页会把旧页写回新一代。
+    if (current == null || service == null || !current.hasMore || _loadingMore || state.isLoading) {
       return;
     }
     _loadingMore = true;
@@ -306,13 +318,16 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
   @override
   Future<ImAlbumPhotosData> build(String albumId) async {
     ref.watch(currentUserProvider.select((user) => user?.id));
-    _generation++;
+    final generation = ++_generation;
     _loadingMore = false;
     try {
       final service = ref.watch(timelineFactoryProvider).remoteAlbum(albumId: albumId);
       _service = service;
       ref.onDispose(service.dispose);
       final assets = await _loadTimeline(service, 0, 90);
+      if (generation != _generation) {
+        return const ImAlbumPhotosData.empty();
+      }
       _requested = assets.length;
       final total = service.totalAssets;
       return ImAlbumPhotosData(
@@ -329,7 +344,7 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     final service = _service;
-    if (current == null || service == null || !current.hasMore || _loadingMore) {
+    if (current == null || service == null || !current.hasMore || _loadingMore || state.isLoading) {
       return;
     }
     _loadingMore = true;
@@ -398,6 +413,7 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
     }
     _generation++;
     _loadingMore = false;
+    final generation = _generation;
     try {
       final service = ref.watch(timelineFactoryProvider).person(userId, personId);
       // factory 每次都新建一个会订阅 bucket 流的 TimelineService；不释放的话，
@@ -405,6 +421,9 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
       _service = service;
       ref.onDispose(service.dispose);
       final assets = await _loadTimeline(service, 0, 90);
+      if (generation != _generation) {
+        return const ImAlbumPhotosData.empty();
+      }
       _requested = assets.length;
       final total = service.totalAssets;
       return ImAlbumPhotosData(
@@ -421,7 +440,7 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     final service = _service;
-    if (current == null || service == null || !current.hasMore || _loadingMore) {
+    if (current == null || service == null || !current.hasMore || _loadingMore || state.isLoading) {
       return;
     }
     _loadingMore = true;

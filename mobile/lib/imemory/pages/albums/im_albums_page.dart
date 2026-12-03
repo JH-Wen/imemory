@@ -401,7 +401,9 @@ class ImAlbumDetailPage extends StatelessWidget {
                       return ImPhotoMosaic(photos: chunk, onOpen: (i) => onOpenPhotos?.call(photos, start + i));
                     }, childCount: chunks.length),
                   ),
-                if (loadingMore) const SliverToBoxAdapter(child: SizedBox(height: 130)),
+                if (loadingMore) const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                // 浮动「添加照片」按钮会盖住最后一行，底部始终留出空间。
+                const SliverToBoxAdapter(child: SizedBox(height: 130)),
               ],
             ),
           ),
