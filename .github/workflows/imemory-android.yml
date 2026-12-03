@@ -12,9 +12,6 @@
 name: imemory android
 
 on:
-  # 临时：验证分支上的构建用，验证完删除（workflow_dispatch 要求文件先存在于默认分支）
-  push:
-    branches: [feat/android-apk]
   workflow_dispatch:
     inputs:
       ref:
@@ -210,6 +207,7 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n imemory-android-apk -D apk
 
       - name: Create release if missing and upload
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release_tag }}
@@ -224,7 +222,7 @@ jobs:
             exit 1
           else
             # releases/tags 只返回已发布的 Release，草稿要单独找。
-            draft="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg t "$TAG" '[.[] | select(.tag_name == $t and .draft)][0].tag_name // empty')"
+            draft="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg t "$TAG" '[.[][] | select(.tag_name == $t and .draft)][0].tag_name // empty')"
             if [[ "$draft" == "$TAG" ]]; then
               release_exists=true
             fi
