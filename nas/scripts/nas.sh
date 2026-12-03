@@ -470,28 +470,62 @@ find releases -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -print
 EOF
 }
 
-# restore-db 留下的标记：数据库确实已经切换（原库 OLD_DB 存在）时，启动任何 worker 之前先移除 server / ML / redis，
-# 保证恢复点之后的遗留任务不会在恢复出的库上执行；切换没有发生（原库不存在）时，标记是残留，清掉
-settle_restored_db() {
+# 读取 .restored-db 标记里的某个键
+marker_get() {
+    remote "sed -n 's/^$1=//p' $(q "$NAS_DIR/.restored-db") | tail -n1" || die "读取 .restored-db 失败"
+}
+
+# restore-db 标记的状态，结果放在全局变量 RESTORE_STATE（不用命令替换，这样里面的 die 能直接终止脚本）：
+#   none      没有标记
+#   stale     有标记但数据库没切换（找不到原库 OLD_DB），标记是残留，已清掉
+#   switched  数据库已切换，恢复还没收尾（旧版本还没成功启动）
+check_restored_db() {
+    RESTORE_STATE=none
     remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]" || return 0
     local old user exists
-    old="$(remote "sed -n 's/^OLD_DB=//p' $(q "$NAS_DIR/.restored-db")")" || die "读取 .restored-db 失败"
+    old="$(marker_get OLD_DB)"
     user="$(remote_env_get DB_USERNAME)"
     exists="$(remote "$NAS_DOCKER exec imemory_postgres psql --username=$(q "${user:-postgres}") --dbname=postgres -tAc \"SELECT count(*) FROM pg_database WHERE datname = '$old'\" </dev/null")" ||
         die "查询数据库是否已切换失败（数据库容器没在运行？），没有做任何改动"
     if [ "$exists" = 1 ]; then
-        log "restore-db 已切换数据库（原库保留为 $old）：先移除 server / ML / redis，清空遗留的任务队列"
-        remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose -p $COMPOSE_PROJECT rm -s -f immich-server immich-machine-learning redis </dev/null" ||
-            die "移除容器失败，没有继续部署"
+        RESTORE_STATE=switched
     else
         warn "restore-db 没有完成数据库切换（找不到原库 $old），清除残留的标记"
         remote "rm -f $(q "$NAS_DIR/.restored-db")" || die "清除 .restored-db 失败"
+        RESTORE_STATE=stale
     fi
 }
 
-# 部署指定 tag（不指定时为 main 上最近一次 CI 构建成功的版本）。第二个参数是部署记录编号（回滚用）
+# 恢复已切库但还没收尾时，启动任何 worker 之前确保遗留队列已清空：标记里没有 QUEUE_CLEARED=1 就移除
+# server / ML / redis 并记下来。已经清过就不再清——那之后 redis 里可能已有恢复后新产生的任务
+clear_restored_queue() {
+    [ "$(marker_get QUEUE_CLEARED)" = 1 ] && return 0
+    log "restore-db 已切换数据库，但遗留的任务队列还没确认清空：先移除 server / ML / redis"
+    remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose -p $COMPOSE_PROJECT rm -s -f immich-server immich-machine-learning redis </dev/null && printf 'QUEUE_CLEARED=1\n' >>.restored-db" ||
+        die "清空任务队列失败，没有继续部署"
+}
+
+# 部署指定 tag（不指定时为 main 上最近一次 CI 构建成功的版本）。第二个参数是部署记录编号（回滚用）。
+# restore-db 切库后还没收尾时：不指定 tag 就部署恢复的目标版本；指定了别的版本则拒绝（会再次迁移刚恢复的库）
 cmd_deploy() {
-    local tag="${1:-}" record="${2:-}" sha id healthy
+    local tag="${1:-}" record="${2:-}" sha id healthy mtag mrec
+    require_ssh
+    remote_yes "[ -f $(q "$NAS_DIR/.env") ]" || die "$NAS_DIR/.env 不存在，先执行 just nas-init"
+    check_restored_db
+    if [ "$RESTORE_STATE" = switched ]; then
+        mtag="$(marker_get TAG)"
+        mrec="$(marker_get RECORD)"
+        if [ -z "$tag" ]; then
+            tag="$mtag"
+            record="$mrec"
+            log "数据库已由 restore-db 恢复到 $mtag 的备份，部署这个版本以完成恢复"
+        elif [ "$tag" != "$mtag" ]; then
+            die "数据库已由 restore-db 恢复到 $mtag 的备份，恢复还没收尾。部署 $tag 会再次迁移刚恢复的数据库。
+  先执行 just nas-rollback 完成恢复（启动 $mtag），之后再决定是否升级。"
+        elif [ -z "$record" ]; then
+            record="$mrec"
+        fi
+    fi
     if [ -z "$tag" ]; then
         sha="$(latest_built_sha)"
         [ -n "$sha" ] || die "main 上还没有构建成功的镜像，先看 GitHub Actions 的 imemory images"
@@ -499,12 +533,10 @@ cmd_deploy() {
         tag="$(tag_for_commit "$sha")"
         log "main 上最近构建成功的提交：${sha:0:8}（$(git log -1 --format=%s "$sha")）"
     fi
-    require_ssh
-    remote_yes "[ -f $(q "$NAS_DIR/.env") ]" || die "$NAS_DIR/.env 不存在，先执行 just nas-init"
     bootstrap_release
 
     stage_release "$tag" "$record"
-    settle_restored_db
+    [ "$RESTORE_STATE" != switched ] || clear_restored_queue
 
     id="$(date +%Y%m%d-%H%M%S)_$tag"
     healthy="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
@@ -626,6 +658,11 @@ cmd_restore_db() {
     local backup="${1:-}" arg="${2:-}" record tag ts images running_db
     [ -n "$backup" ] || die "用法：just nas-restore-db <备份文件> [部署记录或 tag]"
     require_ssh
+    check_restored_db
+    if [ "$RESTORE_STATE" = switched ]; then
+        die "上一次 restore-db 已经切换了数据库（恢复到 $(marker_get TAG)），但还没收尾。
+  先执行 just nas-rollback 完成它；确认之后如果还需要恢复别的备份，再执行 restore-db。"
+    fi
     record="$(resolve_rollback_record "$arg")"
     if [ -n "$record" ]; then
         tag="$(release_tag "$record")"
@@ -640,11 +677,17 @@ cmd_restore_db() {
     images="$(remote "cd $(q "$NAS_DIR/.staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config --images")" || die "读取目标编排失败"
     running_db="$(remote "$NAS_DOCKER inspect -f '{{.Config.Image}}' imemory_postgres")" || die "读取当前数据库容器失败"
     grep -qxF "$running_db" <<<"$images" || die "目标版本的数据库镜像与当前运行的不同（$running_db），restore-db 不处理这种情况，线上没有任何改动"
-    local running_dir target_dir
-    running_dir="$(remote "$NAS_DOCKER inspect -f '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Source}}{{end}}{{end}}' imemory_postgres")" ||
-        die "读取当前数据库挂载失败"
-    target_dir="$(remote "cd $(q "$NAS_DIR/.staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config | awk '/source:/{src=\$2} /target: \/var\/lib\/postgresql\/data\$/{print src; exit}'")" ||
-        die "读取目标编排的数据库挂载失败"
+    local running_dir target_dir dirs
+    dirs="$(remote_script "$NAS_DIR" "$NAS_DOCKER" "$COMPOSE_PROJECT" <<'EOF'
+set -euo pipefail
+command -v jq >/dev/null || { echo "NAS 上没有 jq，无法比较数据库挂载" >&2; exit 1; }
+$2 inspect imemory_postgres </dev/null | jq -r '.[0].Mounts[] | select(.Destination == "/var/lib/postgresql/data") | .Source'
+cd "$1/.staging"
+$2 compose -p "$3" config --format json </dev/null | jq -r '.services.database.volumes[] | select(.target == "/var/lib/postgresql/data") | .source'
+EOF
+)" || die "读取数据库挂载失败，线上没有任何改动"
+    running_dir="$(sed -n 1p <<<"$dirs")"
+    target_dir="$(sed -n 2p <<<"$dirs")"
     if [ -z "$running_dir" ] || [ "$running_dir" != "$target_dir" ]; then
         die "当前数据库挂载的是 ${running_dir:-<无>}，目标编排会挂载 ${target_dir:-<无>}，两者不同（改过 DB_DATA_LOCATION 还没重建容器？）。restore-db 不处理这种情况，线上没有任何改动"
     fi
@@ -690,9 +733,10 @@ fi
 # 2. 停止并移除 server / ML（不只是 stop：避免重启策略把新版拉起来）。从这里到切换完成之前失败，
 #    自动用原来的编排和 .env 重新启动原来的服务
 switched=0
+marker_written=0
 restart_original() {
     if [ "$switched" = 0 ]; then
-        rm -f .restored-db
+        [ "$marker_written" = 0 ] || rm -f .restored-db
         echo "恢复中止，重新启动原来的服务（数据库未切换；临时库 $new 不再需要，可以删掉）" >&2
         $dk compose -p "$project" up -d </dev/null || true
     fi
@@ -712,6 +756,7 @@ echo "当前库已备份到：$snap"
 #    同一个事务里完成两次改名：要么都成功，要么正式库名仍属于原库
 old="${db}_before_restore_$ts"
 printf 'RECORD=%s\nTAG=%s\nBACKUP=%s\nOLD_DB=%s\n' "$record" "$tag" "$backup" "$old" >.restored-db
+marker_written=1
 echo "切换：$db → $old，$new → $db"
 pg --dbname=postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$db', '$new') AND pid <> pg_backend_pid();" >/dev/null
 pg --dbname=postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$old\"; ALTER DATABASE \"$new\" RENAME TO \"$db\";"
@@ -723,6 +768,7 @@ cp .staging/.env .env.new
 chmod 600 .env.new
 mv -f .env.new .env
 $dk compose -p "$project" rm -s -f redis </dev/null
+printf 'QUEUE_CLEARED=1\n' >>.restored-db
 echo "已切换。原数据库保留为 $old"
 EOF
     cmd_deploy "$tag" "$record"
