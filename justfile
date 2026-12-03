@@ -298,9 +298,15 @@ nas-prune:
 
 alias ndown := nas-down
 
-# 停止 NAS 上的服务（compose stop：保留容器、数据和待处理任务；再启动用 just nas-deploy）
+# 停止 NAS 上的服务（compose stop：保留容器、数据和待处理任务；再启动用 just nas-start）
 nas-down:
     @bash nas/scripts/nas.sh down
+
+alias nstart := nas-start
+
+# 重新启动 nas-down 停掉的服务（还是原来的版本；数据库恢复没收尾时会拒绝并提示）
+nas-start:
+    @bash nas/scripts/nas.sh start
 
 alias ci := ci-status
 

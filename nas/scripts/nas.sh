@@ -837,6 +837,17 @@ cmd_down() {
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose stop"
 }
 
+# 重新启动 nas-down 停掉的容器（还是原来的版本，不会去部署别的版本）。
+# restore-db 还没收尾时不在这里启动：要先按恢复记录收尾，避免启动错误的版本
+cmd_start() {
+    require_ssh
+    if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
+        die "数据库恢复还没收尾（存在 .restored-db），不能直接启动。执行 just nas-rollback 按恢复记录完成它。"
+    fi
+    remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose start" || die "启动失败，用 just nas-status 查看"
+    wait_healthy || die "启动后没有全部变为健康，用 just nas-logs immich-server 查看"
+}
+
 # 本地自测时 compose 的 extends 按 compose 文件所在目录找硬件加速片段，复制一份到 nas/（已被 gitignore）
 stage_local_hwaccel() {
     cp docker/hwaccel.ml.yml docker/hwaccel.transcoding.yml nas/
@@ -880,6 +891,7 @@ usage() {
   images              列出 NAS 上的 imemory 镜像
   prune               清理旧的 imemory 镜像
   down                停止 NAS 上的服务（compose stop，保留容器与待处理任务）
+  start               重新启动 down 停掉的服务（原版本）
   build [all|server|ml]   本地构建镜像（自测用）
   local-up / local-down   在本机用同一份 compose 跑本地构建的镜像
 EOF
@@ -901,6 +913,7 @@ main() {
     images) cmd_images ;;
     prune) cmd_prune ;;
     down) cmd_down ;;
+    start) cmd_start ;;
     build) cmd_build "$@" ;;
     local-up) cmd_local_up ;;
     local-down) cmd_local_down "$@" ;;
