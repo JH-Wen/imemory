@@ -173,7 +173,7 @@ describe(SmartInfoService.name, () => {
 
       expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.SmartSearch, data: { id: asset.id } }]);
       expect(mocks.assetJob.streamForEncodeClip).toHaveBeenCalledWith(true);
-      expect(mocks.database.setDimensionSize).toHaveBeenCalledExactlyOnceWith(512);
+      expect(mocks.database.setDimensionSize).toHaveBeenCalledExactlyOnceWith(1024);
     });
   });
 
@@ -206,7 +206,7 @@ describe(SmartInfoService.name, () => {
 
       expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
         asset.files[0].path,
-        expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        expect.objectContaining({ modelName: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k' }),
       );
       expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, '[0.01, 0.02, 0.03]');
     });
@@ -222,7 +222,7 @@ describe(SmartInfoService.name, () => {
       expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Success);
       expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
         'edited-preview',
-        expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        expect.objectContaining({ modelName: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k' }),
       );
     });
 
@@ -237,7 +237,7 @@ describe(SmartInfoService.name, () => {
       expect(await sut.handleEncodeClip({ id: asset.id })).toEqual(JobStatus.Success);
       expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
         'edited-preview',
-        expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        expect.objectContaining({ modelName: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k' }),
       );
     });
 
@@ -273,7 +273,7 @@ describe(SmartInfoService.name, () => {
       expect(mocks.database.wait).toHaveBeenCalledWith(512);
       expect(mocks.machineLearning.encodeImage).toHaveBeenCalledWith(
         asset.files[0].path,
-        expect.objectContaining({ modelName: 'ViT-B-32__openai' }),
+        expect.objectContaining({ modelName: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k' }),
       );
       expect(mocks.search.upsert).toHaveBeenCalledWith(asset.id, '[0.01, 0.02, 0.03]');
     });

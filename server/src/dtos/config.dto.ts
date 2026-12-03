@@ -667,7 +667,7 @@ export const defaults = Object.freeze<SystemConfig>({
     },
     clip: {
       enabled: true,
-      modelName: 'ViT-B-32__openai',
+      modelName: 'XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k',
     },
     duplicateDetection: {
       enabled: true,
