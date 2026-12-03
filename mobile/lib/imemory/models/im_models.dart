@@ -1,0 +1,258 @@
+import 'package:flutter/material.dart';
+
+import 'package:immich_mobile/domain/models/album/album.model.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/memory.model.dart';
+import 'package:immich_mobile/domain/models/person.model.dart';
+
+/// 新 UI 与上游数据层之间唯一的桥。
+///
+/// 页面只认识这些轻量模型，不认识 Drift 行、`RemoteAsset` 或 `TimelineService`。
+/// 好处有两个：截图/预览时可以塞本地图片；上游改数据模型时只需要改这里的适配函数。
+/// 每个模型都能从「真实数据」与「演示数据」两条路构造。
+@immutable
+class ImPhotoRef {
+  const ImPhotoRef({
+    required this.id,
+    required this.createdAt,
+    this.remoteId,
+    this.localId,
+    this.asset,
+    this.image,
+    this.thumbHash,
+    this.width,
+    this.height,
+    this.duration,
+    this.isVideo = false,
+    this.isFavorite = false,
+  });
+
+  factory ImPhotoRef.fromAsset(BaseAsset asset) {
+    return ImPhotoRef(
+      id: asset.id,
+      createdAt: asset.createdAt,
+      remoteId: asset.remoteId,
+      localId: asset.localId,
+      asset: asset,
+      width: asset.width,
+      height: asset.height,
+      duration: asset.durationMs == null ? null : Duration(milliseconds: asset.durationMs!),
+      isVideo: asset.isVideo,
+      isFavorite: asset.isFavorite,
+    );
+  }
+
+  final String id;
+  final DateTime createdAt;
+  final String? remoteId;
+  final String? localId;
+  final BaseAsset? asset;
+
+  /// 演示/预览用的本地图片。生产数据为 null，走上游缩略图。
+  final ImageProvider? image;
+  final String? thumbHash;
+  final int? width;
+  final int? height;
+  final Duration? duration;
+  final bool isVideo;
+  final bool isFavorite;
+
+  double get aspectRatio {
+    final w = width;
+    final h = height;
+    if (w == null || h == null || w == 0 || h == 0) {
+      return 1;
+    }
+    return w / h;
+  }
+}
+
+@immutable
+class ImMemoryRef {
+  const ImMemoryRef({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.date,
+    required this.cover,
+    required this.photos,
+  });
+
+  factory ImMemoryRef.fromMemory(Memory memory) {
+    final photos = memory.assets.map(ImPhotoRef.fromAsset).toList(growable: false);
+    final year = memory.data.year;
+    final title = switch (memory.type) {
+      MemoryTypeEnum.onThisDay => '$year',
+      MemoryTypeEnum.birthday => memory.data.personName ?? '',
+    };
+    final subtitle = switch (memory.type) {
+      MemoryTypeEnum.onThisDay => memory.memoryAt.isUtc ? memory.memoryAt.toLocal().toString() : '',
+      MemoryTypeEnum.birthday => '',
+    };
+    return ImMemoryRef(
+      id: memory.id,
+      title: title,
+      subtitle: subtitle,
+      date: memory.memoryAt,
+      cover: photos.isEmpty ? null : photos.first,
+      photos: photos,
+    );
+  }
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final DateTime date;
+  final ImPhotoRef? cover;
+  final List<ImPhotoRef> photos;
+
+  int get yearsAgo => DateTime.now().year - date.year;
+}
+
+@immutable
+class ImAlbumRef {
+  const ImAlbumRef({
+    required this.id,
+    required this.name,
+    required this.photoCount,
+    this.cover,
+    this.isShared = false,
+    this.description = '',
+    this.ownerName = '',
+  });
+
+  factory ImAlbumRef.fromAlbum(RemoteAlbum album, {ImPhotoRef? cover}) {
+    return ImAlbumRef(
+      id: album.id,
+      name: album.name,
+      photoCount: album.assetCount,
+      cover: cover,
+      isShared: album.isShared,
+      description: album.description,
+      ownerName: album.ownerName,
+    );
+  }
+
+  final String id;
+  final String name;
+  final int photoCount;
+  final ImPhotoRef? cover;
+  final bool isShared;
+  final String description;
+  final String ownerName;
+}
+
+@immutable
+class ImPersonRef {
+  const ImPersonRef({required this.id, required this.name, this.image, this.photoCount, this.birthDate});
+
+  factory ImPersonRef.fromPerson(Person person, {int? photoCount}) {
+    return ImPersonRef(id: person.id, name: person.name, photoCount: photoCount, birthDate: person.birthDate);
+  }
+
+  final String id;
+  final String name;
+
+  /// 演示/预览用；生产数据用 [faceUrl]。
+  final ImageProvider? image;
+  final int? photoCount;
+  final DateTime? birthDate;
+}
+
+/// 首页所需的一切。所有字段都能为空，页面必须因此也好看。
+@immutable
+class ImHomeData {
+  const ImHomeData({
+    required this.userName,
+    required this.hero,
+    required this.heroIsMemory,
+    required this.memories,
+    required this.recent,
+    required this.totalPhotos,
+    required this.lastSevenDays,
+    required this.avatar,
+  });
+
+  const ImHomeData.empty()
+    : userName = '',
+      hero = null,
+      heroIsMemory = false,
+      memories = const [],
+      recent = const [],
+      totalPhotos = 0,
+      lastSevenDays = const [false, false, false, false, false, false, false],
+      avatar = null;
+
+  final String userName;
+
+  /// 主视觉照片。优先「往年今天」，没有就用最近一张。
+  final ImPhotoRef? hero;
+  final bool heroIsMemory;
+  final List<ImMemoryRef> memories;
+  final List<ImPhotoRef> recent;
+  final int totalPhotos;
+
+  /// 最近七天每天是否有照片，用来画一条「记忆脉冲」。
+  final List<bool> lastSevenDays;
+  final ImageProvider? avatar;
+
+  bool get isEmpty => hero == null && recent.isEmpty;
+}
+
+@immutable
+class ImDayGroup {
+  const ImDayGroup({required this.day, required this.photos});
+
+  final DateTime day;
+  final List<ImPhotoRef> photos;
+}
+
+@immutable
+class ImLibraryData {
+  const ImLibraryData({required this.groups, required this.total, required this.hasMore, this.loadingMore = false});
+
+  const ImLibraryData.empty() : groups = const [], total = 0, hasMore = false, loadingMore = false;
+
+  final List<ImDayGroup> groups;
+  final int total;
+  final bool hasMore;
+  final bool loadingMore;
+
+  ImLibraryData copyWith({int? total, bool? hasMore, bool? loadingMore}) => ImLibraryData(
+    groups: groups,
+    total: total ?? this.total,
+    hasMore: hasMore ?? this.hasMore,
+    loadingMore: loadingMore ?? this.loadingMore,
+  );
+
+  bool get isEmpty => groups.isEmpty;
+}
+
+@immutable
+class ImAlbumPhotosData {
+  const ImAlbumPhotosData({required this.photos, required this.total, required this.hasMore, this.loadingMore = false});
+
+  const ImAlbumPhotosData.empty() : photos = const [], total = 0, hasMore = false, loadingMore = false;
+
+  final List<ImPhotoRef> photos;
+  final int total;
+  final bool hasMore;
+  final bool loadingMore;
+
+  ImAlbumPhotosData copyWith({List<ImPhotoRef>? photos, int? total, bool? hasMore, bool? loadingMore}) {
+    return ImAlbumPhotosData(
+      photos: photos ?? this.photos,
+      total: total ?? this.total,
+      hasMore: hasMore ?? this.hasMore,
+      loadingMore: loadingMore ?? this.loadingMore,
+    );
+  }
+}
+
+@immutable
+class ImPersonData {
+  const ImPersonData({required this.person, required this.photos});
+
+  final ImPersonRef person;
+  final List<ImPhotoRef> photos;
+}

@@ -1,0 +1,473 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_format.dart';
+import 'package:immich_mobile/imemory/design/im_motion.dart';
+import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_photo.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
+import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
+
+/// 照片查看器：整屏只有照片，信息收在底部一张可拉起的纸里。
+class ImViewerPage extends StatefulWidget {
+  const ImViewerPage({super.key, required this.photos, this.initialIndex = 0, this.onClose, this.onDelete});
+
+  final List<ImPhotoRef> photos;
+  final int initialIndex;
+  final VoidCallback? onClose;
+  final ValueChanged<ImPhotoRef>? onDelete;
+
+  @override
+  State<ImViewerPage> createState() => _ImViewerPageState();
+}
+
+class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderStateMixin {
+  late final PageController _controller;
+  late int _index;
+  late final Set<String> _favorites;
+  var _expanded = false;
+
+  ImPhotoRef get _photo => widget.photos[_index];
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initialIndex.clamp(0, widget.photos.length - 1);
+    _controller = PageController(initialPage: _index);
+    _favorites = {
+      for (final photo in widget.photos)
+        if (photo.isFavorite) photo.id,
+    };
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _close() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  void _toggleFavorite() {
+    unawaited(HapticFeedback.mediumImpact());
+    setState(() {
+      if (!_favorites.remove(_photo.id)) {
+        _favorites.add(_photo.id);
+      }
+    });
+  }
+
+  Future<void> _confirmDelete() async {
+    final strings = ImStrings.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(strings('viewer.delete')),
+        content: Text(strings('viewer.deleteBody')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('settings.cancel'))),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(strings('viewer.delete'))),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      widget.onDelete?.call(_photo);
+      if (mounted) {
+        _close();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    if (widget.photos.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Scaffold(
+      backgroundColor: colors.viewer,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _controller,
+            itemCount: widget.photos.length,
+            onPageChanged: (index) => setState(() {
+              _index = index;
+              _expanded = false;
+            }),
+            itemBuilder: (context, index) {
+              final photo = widget.photos[index];
+              final image = ImFullPhoto(photo: photo);
+              return Padding(
+                padding: EdgeInsets.only(bottom: _expanded ? _expandedHeight(context) : _sheetHeight(context)),
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(
+                    // 视频交给上游的播放器，图片仍是原来的全屏照片；测试里的演示数据没有视频。
+                    child: photo.isVideo && photo.asset != null
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              NativeVideoViewer(asset: photo.asset!, image: image, isCurrent: index == _index),
+                              // 关闭自动播放时也要能手动播 / 暂停 / 定位，否则视频只是一张静态预览。
+                              VideoControls(videoPlayerName: photo.id),
+                            ],
+                          )
+                        : image,
+                  ),
+                ),
+              );
+            },
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(ImSpace.lg, ImSpace.sm, ImSpace.lg, 0),
+                child: Row(
+                  children: [
+                    ImCircleButton(
+                      icon: const ImIcon(ImGlyph.chevronLeft, size: 20),
+                      onTap: _close,
+                      background: const Color(0x6617140F),
+                      foreground: const Color(0xFFFFF9EE),
+                      border: false,
+                      semanticLabel: strings('common.back'),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0x6617140F),
+                        borderRadius: BorderRadius.circular(ImRadius.pill),
+                      ),
+                      child: Text(
+                        strings('viewer.of', args: {'i': _index + 1, 'n': widget.photos.length}),
+                        style: ImType.caption.copyWith(
+                          color: const Color(0xCCFFF9EE),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ImSpace.sm),
+                    ImCircleButton(
+                      icon: const ImIcon(ImGlyph.more, size: 20),
+                      onTap: () => unawaited(_showMore(context)),
+                      background: const Color(0x6617140F),
+                      foreground: const Color(0xFFFFF9EE),
+                      border: false,
+                      semanticLabel: strings('viewer.info'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _ViewerSheet(
+              photo: _photo,
+              expanded: _expanded,
+              favorite: _favorites.contains(_photo.id),
+              onToggleExpand: () => setState(() => _expanded = !_expanded),
+              onFavorite: _toggleFavorite,
+              onDelete: _confirmDelete,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showMore(BuildContext context) async {
+    final strings = ImStrings.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const ImIcon(ImGlyph.download, size: 20),
+              title: Text(strings('common.seeAll')),
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            ListTile(
+              leading: const ImIcon(ImGlyph.info, size: 20),
+              title: Text(strings('viewer.info')),
+              onTap: () {
+                Navigator.of(context).pop();
+                setState(() => _expanded = true);
+              },
+            ),
+            ListTile(
+              leading: const ImIcon(ImGlyph.trash, size: 20),
+              title: Text(strings('viewer.delete')),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_confirmDelete());
+              },
+            ),
+            const SizedBox(height: ImSpace.sm),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewerSheet extends StatelessWidget {
+  const _ViewerSheet({
+    required this.photo,
+    required this.expanded,
+    required this.favorite,
+    required this.onToggleExpand,
+    required this.onFavorite,
+    required this.onDelete,
+  });
+
+  final ImPhotoRef photo;
+  final bool expanded;
+  final bool favorite;
+  final VoidCallback onToggleExpand;
+  final VoidCallback onFavorite;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return GestureDetector(
+      onTap: onToggleExpand,
+      onVerticalDragEnd: (details) {
+        if (details.primaryVelocity == null) {
+          return;
+        }
+        if (details.primaryVelocity! < -180 && !expanded) {
+          onToggleExpand();
+        } else if (details.primaryVelocity! > 180 && expanded) {
+          onToggleExpand();
+        }
+      },
+      child: AnimatedContainer(
+        duration: ImMotion.base,
+        curve: ImMotion.enter,
+        height: _viewerSheetHeight(context, expanded),
+        clipBehavior: Clip.hardEdge,
+        padding: const EdgeInsets.fromLTRB(ImSpace.xxl, ImSpace.sm, ImSpace.xxl, ImSpace.lg),
+        decoration: BoxDecoration(
+          color: colors.canvas,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(ImRadius.xxl)),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 30, offset: const Offset(0, -10)),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(color: colors.line, borderRadius: BorderRadius.circular(4)),
+                  ),
+                ),
+                const SizedBox(height: ImSpace.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            imRelativeDay(context, photo.createdAt, includeYear: true),
+                            style: ImType.title.copyWith(color: colors.ink, fontSize: 21),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${imTime(context, photo.createdAt)} · ${photo.isVideo ? strings('viewer.video') : strings('viewer.photo')}',
+                            style: ImType.caption.copyWith(color: colors.inkFaint),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '${photo.width ?? '—'} × ${photo.height ?? '—'}',
+                      style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: ImSpace.lg),
+                Row(
+                  spacing: ImSpace.sm,
+                  children: [
+                    Expanded(
+                      child: _ViewerAction(
+                        icon: favorite ? ImGlyph.heartFilled : ImGlyph.heart,
+                        label: favorite ? strings('viewer.favorited') : strings('viewer.favorite'),
+                        active: favorite,
+                        onTap: onFavorite,
+                      ),
+                    ),
+                    Expanded(
+                      child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: () {}),
+                    ),
+                    Expanded(
+                      child: _ViewerAction(
+                        icon: ImGlyph.info,
+                        label: strings('viewer.info'),
+                        active: expanded,
+                        onTap: onToggleExpand,
+                      ),
+                    ),
+                    Expanded(
+                      child: _ViewerAction(
+                        icon: ImGlyph.trash,
+                        label: strings('viewer.delete'),
+                        danger: true,
+                        onTap: onDelete,
+                      ),
+                    ),
+                  ],
+                ),
+                if (expanded) ...[
+                  const SizedBox(height: ImSpace.lg),
+                  Divider(color: colors.line),
+                  const SizedBox(height: ImSpace.md),
+                  _DetailRow(
+                    icon: ImGlyph.calendar,
+                    label: strings('viewer.taken'),
+                    value: imDateLine(context, photo.createdAt),
+                  ),
+                  _DetailRow(icon: ImGlyph.pin, label: strings('viewer.place'), value: '—'),
+                  _DetailRow(
+                    icon: ImGlyph.photo,
+                    label: strings('viewer.camera'),
+                    value: photo.isVideo ? strings('viewer.video') : '—',
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 底部纸卡的目标高度，同时保证在小屏 / 横屏 / 大字号下不会顶到状态栏。
+double _viewerSheetHeight(BuildContext context, bool expanded) {
+  final media = MediaQuery.of(context);
+  final maxHeight = media.size.height - media.padding.top - 96;
+  final target = expanded ? 334.0 : 214.0;
+  return target < maxHeight ? target : maxHeight;
+}
+
+double _expandedHeight(BuildContext context) => _viewerSheetHeight(context, true);
+double _sheetHeight(BuildContext context) => _viewerSheetHeight(context, false);
+
+class _ViewerAction extends StatelessWidget {
+  const _ViewerAction({required this.icon, required this.label, this.onTap, this.active = false, this.danger = false});
+
+  final ImGlyph icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final color = danger
+        ? colors.terracottaDeep
+        : active
+        ? colors.terracottaDeep
+        : colors.inkSoft;
+    return ImPress(
+      onTap: onTap,
+      borderRadius: ImRadius.brMd,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: active ? colors.terracottaWash : colors.surface.withValues(alpha: 0.85),
+                shape: BoxShape.circle,
+                border: Border.all(color: active ? Colors.transparent : colors.line.withValues(alpha: 0.8), width: 0.7),
+              ),
+              alignment: Alignment.center,
+              child: ImIcon(icon, size: 17, color: color),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ImType.caption.copyWith(color: color, fontSize: 9.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.icon, required this.label, required this.value});
+
+  final ImGlyph icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ImSpace.md),
+      child: Row(
+        children: [
+          ImIcon(icon, size: 16, color: colors.inkFaint),
+          const SizedBox(width: ImSpace.md),
+          Text(label, style: ImType.caption.copyWith(color: colors.inkFaint)),
+          const Spacer(),
+          Text(value, style: ImType.bodySmall.copyWith(color: colors.inkSoft)),
+        ],
+      ),
+    );
+  }
+}

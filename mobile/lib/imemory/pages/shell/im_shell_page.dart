@@ -1,0 +1,275 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:immich_mobile/imemory/design/im_format.dart';
+import 'package:immich_mobile/imemory/design/im_motion.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/pages/home/im_home_page.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_nav.dart';
+
+/// 根导航要做的全部动作。页面本身不 import 路由，方便截图与复用。
+@immutable
+class ImShellActions {
+  const ImShellActions({
+    required this.openLibrary,
+    required this.openSearch,
+    required this.openAlbums,
+    required this.openLibraryHub,
+    required this.openPeople,
+    required this.openFavorites,
+    required this.openSettings,
+    required this.openPhoto,
+    required this.openMemory,
+    required this.setUpBackup,
+    this.albumCount,
+    this.peopleCount,
+  });
+
+  final VoidCallback openLibrary;
+  final VoidCallback openSearch;
+  final VoidCallback openAlbums;
+  final VoidCallback openLibraryHub;
+  final VoidCallback openPeople;
+  final VoidCallback openFavorites;
+  final VoidCallback openSettings;
+  final void Function(List<ImPhotoRef> photos, int index) openPhoto;
+  final void Function(ImMemoryRef memory) openMemory;
+  final VoidCallback setUpBackup;
+  final int? albumCount;
+  final int? peopleCount;
+}
+
+/// 首页 + 可展开菜单。没有底部 Tab：整个 App 只有一个常驻入口——右下角的光圈。
+class ImShellScreen extends StatefulWidget {
+  const ImShellScreen({
+    super.key,
+    required this.data,
+    required this.actions,
+    this.loading = false,
+    this.initialMenuOpen = false,
+    this.readOnly = false,
+  });
+
+  final ImHomeData data;
+  final ImShellActions actions;
+  final bool loading;
+  final bool initialMenuOpen;
+  final bool readOnly;
+
+  @override
+  State<ImShellScreen> createState() => _ImShellScreenState();
+}
+
+class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _menu;
+
+  bool get _isOpen => _menu.value > 0.5;
+
+  @override
+  void initState() {
+    super.initState();
+    _menu = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed) {
+          setState(() {});
+        }
+      });
+    if (widget.initialMenuOpen) {
+      _menu.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _menu.dispose();
+    super.dispose();
+  }
+
+  void _openMenu() {
+    unawaited(HapticFeedback.mediumImpact());
+    unawaited(_menu.forward());
+    setState(() {});
+  }
+
+  void _closeMenu() {
+    unawaited(_menu.reverse());
+    setState(() {});
+  }
+
+  void _select(VoidCallback action) {
+    _closeMenu();
+    WidgetsBinding.instance.addPostFrameCallback((_) => action());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = ImStrings.of(context);
+    final reduce = ImMotion.reduced(context);
+
+    final entries = <ImMenuEntry>[
+      ImMenuEntry(
+        icon: ImGlyph.albums,
+        label: strings('menu.albums'),
+        caption: strings('albums.subtitle'),
+        count: widget.actions.albumCount,
+        onTap: () => _select(widget.actions.openAlbums),
+      ),
+      if (!widget.readOnly)
+        ImMenuEntry(
+          icon: ImGlyph.folder,
+          label: strings('menu.library'),
+          caption: strings('menu.libraryCaption'),
+          onTap: () => _select(widget.actions.openLibraryHub),
+        ),
+      ImMenuEntry(
+        icon: ImGlyph.faces,
+        label: strings('menu.people'),
+        caption: strings('people.subtitle'),
+        count: widget.actions.peopleCount,
+        onTap: () => _select(widget.actions.openPeople),
+      ),
+      ImMenuEntry(
+        icon: ImGlyph.lens,
+        label: strings('menu.search'),
+        caption: strings('search.hint'),
+        onTap: () => _select(widget.actions.openSearch),
+      ),
+      ImMenuEntry(
+        icon: ImGlyph.bookmark,
+        label: strings('menu.favorites'),
+        caption: strings('menu.favoritesCaption'),
+        onTap: () => _select(widget.actions.openFavorites),
+      ),
+      ImMenuEntry(
+        icon: ImGlyph.leaf,
+        label: strings('menu.settings'),
+        caption: strings('settings.account'),
+        onTap: () => _select(widget.actions.openSettings),
+      ),
+    ];
+
+    return AnimatedBuilder(
+      animation: _menu,
+      // 只让 PopScope 跟着动画重建；首页内容保持同一棵子树，避免每帧重建整页。
+      child: Shortcuts(
+        shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
+        child: Actions(
+          actions: {
+            DismissIntent: CallbackAction<DismissIntent>(
+              onInvoke: (_) {
+                _closeMenu();
+                return null;
+              },
+            ),
+          },
+          child: Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                ImBackdropFocus(
+                  progress: _menu,
+                  child: ExcludeFocus(
+                    excluding: _isOpen,
+                    child: GestureDetector(
+                      onHorizontalDragUpdate: (details) {
+                        if (details.primaryDelta != null && details.primaryDelta! < -6 && !_isOpen) {
+                          _openMenu();
+                        }
+                      },
+                      child: ImHomePage(
+                        data: widget.data,
+                        loading: widget.loading,
+                        onOpenMenu: _openMenu,
+                        onOpenSettings: () => _select(widget.actions.openSettings),
+                        onOpenLibrary: () => _select(widget.actions.openLibrary),
+                        onOpenSearch: () => _select(widget.actions.openSearch),
+                        onOpenPhoto: widget.actions.openPhoto,
+                        onOpenMemory: widget.actions.openMemory,
+                        onSetUpBackup: () => _select(widget.actions.setUpBackup),
+                      ),
+                    ),
+                  ),
+                ),
+                // 面板从第一帧起就随动画挂载，否则「点一下只看到背景模糊、菜单没出现」。
+                AnimatedBuilder(
+                  animation: _menu,
+                  builder: (context, _) {
+                    if (_menu.value <= 0.001) {
+                      return const SizedBox.shrink();
+                    }
+                    return ImMenuPanel(
+                      progress: _menu,
+                      entries: entries,
+                      onClose: _closeMenu,
+                      title: strings('menu.title'),
+                      subtitle: strings('menu.subtitle'),
+                      footer: widget.data.recent.isEmpty
+                          ? null
+                          : ImMenuFooterPhoto(
+                              photo: widget.data.recent.first,
+                              label: strings('home.recent'),
+                              caption: imDateLine(context, widget.data.recent.first.createdAt),
+                            ),
+                    );
+                  },
+                ),
+                Positioned(
+                  right: 26,
+                  bottom: MediaQuery.paddingOf(context).bottom + 92,
+                  child: AnimatedBuilder(
+                    animation: _menu,
+                    builder: (context, child) {
+                      if (reduce) {
+                        return const SizedBox.shrink();
+                      }
+                      return Opacity(opacity: _menu.value == 0 ? 1 : 0, child: child);
+                    },
+                    child: IgnorePointer(child: _EdgeHint(onTap: _openMenu)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      builder: (context, child) {
+        return PopScope(
+          canPop: _menu.value == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _menu.value > 0) {
+              _closeMenu();
+            }
+          },
+          child: child!,
+        );
+      },
+    );
+  }
+}
+
+/// 右边缘的一道很淡的暗示：页面可以向左拖出菜单。它不拦截点击。
+class _EdgeHint extends StatelessWidget {
+  const _EdgeHint({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 4,
+        height: 58,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ),
+    );
+  }
+}

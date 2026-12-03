@@ -1,0 +1,166 @@
+import 'dart:async';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
+import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
+import 'package:immich_mobile/imemory/pages/people/im_people_page.dart';
+import 'package:immich_mobile/imemory/pages/search/im_search_page.dart';
+import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/routing/im_navigation.dart';
+import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_mobile/routing/router.dart';
+
+/// 这些页面把「预览用的纯 UI」接到真实 provider 与导航上。
+/// 页面本身因此可以在截图里直接实例化，不必起数据库、服务器或 Riverpod 容器。
+class ImemoryLibraryPage extends ConsumerWidget {
+  const ImemoryLibraryPage({super.key, this.initialFilter = ImLibraryFilter.all});
+
+  final ImLibraryFilter initialFilter;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 不传 previewData：页面自己 watch provider，滚动到底才能真正触发 loadMore。
+    return ImLibraryPage(
+      initialFilter: initialFilter,
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+      onSetUpBackup: () => unawaited(context.pushRoute(const BackupRoute())),
+    );
+  }
+}
+
+class ImemorySearchPage extends ConsumerWidget {
+  const ImemorySearchPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ImSearchPage(
+      onOpenPeople: () => unawaited(openIm(context, const ImemoryPeoplePage())),
+      onOpenDates: () => unawaited(openIm(context, const ImemoryLibraryPage())),
+      onOpenVideos: () => unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.videos))),
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+    );
+  }
+}
+
+class ImemoryAlbumsPage extends ConsumerWidget {
+  const ImemoryAlbumsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(imAlbumsProvider);
+    final readOnly = ref.watch(readonlyModeProvider);
+    return ImAlbumsPage(
+      albums: async.valueOrNull ?? const [],
+      loading: async.isLoading && !async.hasValue,
+      onOpenAlbum: (album) => unawaited(openIm(context, ImemoryAlbumPage(album: album))),
+      onCreateAlbum: readOnly ? null : () => unawaited(_createAlbum(context, ref)),
+    );
+  }
+
+  Future<void> _createAlbum(BuildContext context, WidgetRef ref) async {
+    await context.pushRoute(const CreateAlbumRoute());
+    if (context.mounted) {
+      ref.invalidate(imAlbumsProvider);
+    }
+  }
+}
+
+class ImemoryAlbumPage extends ConsumerWidget {
+  const ImemoryAlbumPage({super.key, required this.album});
+
+  final ImAlbumRef album;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(imAlbumPhotosProvider(album.id));
+    final data = async.valueOrNull ?? const ImAlbumPhotosData.empty();
+    final live = ref.watch(imAlbumsProvider).valueOrNull?.where((item) => item.id == album.id).firstOrNull;
+    final canAdd = ref.watch(imAlbumCanAddProvider(album.id)).valueOrNull ?? false;
+    final readOnly = ref.watch(readonlyModeProvider);
+    return ImAlbumDetailPage(
+      album: live ?? album,
+      photos: data.photos,
+      loading: async.isLoading && !async.hasValue,
+      loadingMore: data.loadingMore,
+      onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
+      onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+    );
+  }
+
+  Future<void> _addPhotos(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(remoteAlbumProvider.notifier);
+    final loaded = ref.read(imAlbumPhotosProvider(album.id)).valueOrNull?.photos ?? const <ImPhotoRef>[];
+    List<BaseAsset> members;
+    try {
+      // 选择器需要完整成员集合；只锁已加载的 90 张会让后面的照片被重复加入。
+      members = await notifier.getAssets(album.id);
+    } catch (_) {
+      members = loaded.map((photo) => photo.asset).whereType<BaseAsset>().toList(growable: false);
+    }
+    if (!context.mounted) {
+      return;
+    }
+    final selected = await context.pushRoute<Set<BaseAsset>>(
+      AssetSelectionTimelineRoute(lockedSelectionAssets: members.toSet()),
+    );
+    if (selected == null || selected.isEmpty || !context.mounted) {
+      return;
+    }
+    try {
+      await notifier.addAssetsToAlbum(album.id, selected);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+      }
+      return;
+    }
+    if (!context.mounted) {
+      return;
+    }
+    ref.invalidate(imAlbumPhotosProvider(album.id));
+    ref.invalidate(imAlbumsProvider);
+  }
+}
+
+class ImemoryPeoplePage extends ConsumerWidget {
+  const ImemoryPeoplePage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(imPeopleProvider);
+    return ImPeoplePage(
+      people: async.valueOrNull ?? const [],
+      loading: async.isLoading && !async.hasValue,
+      onOpenPerson: (person) => unawaited(openIm(context, ImemoryPersonPage(person: person))),
+    );
+  }
+}
+
+class ImemoryPersonPage extends ConsumerWidget {
+  const ImemoryPersonPage({super.key, required this.person});
+
+  final ImPersonRef person;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(imPersonPhotosProvider(person.id));
+    final data = async.valueOrNull ?? const ImAlbumPhotosData.empty();
+    return ImPersonDetailPage(
+      person: person,
+      photos: data.photos,
+      total: data.total,
+      loading: async.isLoading && !async.hasValue,
+      loadingMore: data.loadingMore,
+      onLoadMore: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).loadMore()),
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+    );
+  }
+}

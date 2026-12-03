@@ -1,0 +1,201 @@
+import 'package:flutter/material.dart';
+
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
+import 'package:immich_mobile/imemory/widgets/im_paper.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
+
+/// 二级页面的统一骨架：暖纸背景 + 安全区 + 自定义页头 + 内容。
+///
+/// 页头只有三样东西：一个圆形返回键、一个衬线大标题、最多两个动作。不要在这里塞
+/// 搜索框或过滤器——需要时它们属于页面内容的第一行，跟着内容一起滚。
+class ImPage extends StatelessWidget {
+  const ImPage({
+    super.key,
+    required this.title,
+    required this.child,
+    this.eyebrow,
+    this.subtitle,
+    this.actions = const [],
+    this.onBack,
+    this.showBack = true,
+    this.accent = ImWashAccent.sage,
+    this.texture = true,
+    this.padding = false,
+    this.bottomBar,
+  });
+
+  final String title;
+  final Widget child;
+  final String? eyebrow;
+  final String? subtitle;
+  final List<Widget> actions;
+  final VoidCallback? onBack;
+  final bool showBack;
+  final ImWashAccent accent;
+  final bool texture;
+
+  /// 是否给内容加统一页边距；网格类页面自己控制留白时设为 false。
+  final bool padding;
+  final Widget? bottomBar;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ImPageHeader(
+          title: title,
+          eyebrow: eyebrow,
+          subtitle: subtitle,
+          actions: actions,
+          onBack: onBack ?? (Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null),
+          showBack: showBack,
+        ),
+        Expanded(
+          child: padding
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
+                  child: child,
+                )
+              : child,
+        ),
+        ?bottomBar,
+      ],
+    );
+
+    return ImWash(
+      accent: accent,
+      texture: texture,
+      child: SafeArea(
+        bottom: false,
+        child: Scaffold(backgroundColor: Colors.transparent, body: content),
+      ),
+    );
+  }
+}
+
+class ImPageHeader extends StatelessWidget {
+  const ImPageHeader({
+    super.key,
+    required this.title,
+    this.eyebrow,
+    this.subtitle,
+    this.actions = const [],
+    this.onBack,
+    this.showBack = true,
+  });
+
+  final String title;
+  final String? eyebrow;
+  final String? subtitle;
+  final List<Widget> actions;
+  final VoidCallback? onBack;
+  final bool showBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.md, ImSpace.page, ImSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (showBack)
+                ImCircleButton(icon: const ImIcon(ImGlyph.chevronLeft, size: 20), onTap: onBack, semanticLabel: 'Back')
+              else
+                const SizedBox(width: 42),
+              const Spacer(),
+              for (final action in actions) ...[action, const SizedBox(width: ImSpace.sm)],
+            ],
+          ),
+          const SizedBox(height: ImSpace.lg),
+          if (eyebrow != null) ...[
+            Text(eyebrow!.toUpperCase(), style: ImType.eyebrow.copyWith(color: colors.inkFaint)),
+            const SizedBox(height: ImSpace.sm),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: ImType.display.copyWith(color: colors.ink),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (subtitle != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4, left: ImSpace.md),
+                  child: Text(subtitle!, style: ImType.caption.copyWith(color: colors.inkFaint)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一个「有没有拍过照」的日期脉冲，放在首页底栏。
+class ImDayPulse extends StatelessWidget {
+  const ImDayPulse({super.key, required this.values, this.label});
+
+  final List<bool> values;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null) ...[
+          Text(label!.toUpperCase(), style: ImType.eyebrow.copyWith(color: colors.inkFaint, fontSize: 9)),
+          const SizedBox(height: ImSpace.sm),
+        ],
+        ImPulseDots(
+          values: values,
+          size: 5.5,
+          spacing: 5,
+          activeColor: colors.terracotta,
+          inactiveColor: colors.inkFaint,
+        ),
+      ],
+    );
+  }
+}
+
+/// 纸签：一条细横线 + 标题 + 右侧的小动作。用于「最近拾起」这类分组。
+class ImSectionLabel extends StatelessWidget {
+  const ImSectionLabel({super.key, required this.title, this.trailing, this.count});
+
+  final String title;
+  final Widget? trailing;
+  final String? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(title, style: ImType.headline.copyWith(color: colors.ink, fontSize: 15)),
+        if (count != null) ...[
+          const SizedBox(width: ImSpace.sm),
+          Text(count!, style: ImType.caption.copyWith(color: colors.inkFaint)),
+        ],
+        const SizedBox(width: ImSpace.md),
+        const Expanded(child: ImRule()),
+        if (trailing != null) ...[const SizedBox(width: ImSpace.sm), trailing!],
+      ],
+    );
+  }
+}
