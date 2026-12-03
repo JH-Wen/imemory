@@ -150,11 +150,15 @@ compute_local_tag() {
         if [ "${ALLOW_DIRTY:-0}" != "1" ]; then
             die "工作区有未提交的改动或未跟踪的文件，构建出的镜像将无法对应到任何提交。先提交，或用 ALLOW_DIRTY=1 强制。"
         fi
+        local digest="" h
+        # 未跟踪文件用 NUL 分隔读取原始路径（中文路径不会被转义），逐个计算内容哈希并检查退出码
+        while IFS= read -r -d '' f; do
+            h="$(git hash-object -- "$f")" || die "计算未跟踪文件的哈希失败：$f"
+            digest+="$h $f"$'\n'
+        done < <(git ls-files -z --others --exclude-standard)
         tag="${tag}-dirty-$({
             git diff HEAD --binary
-            git ls-files --others --exclude-standard | while IFS= read -r f; do
-                printf '%s %s\n' "$(git hash-object -- "$f")" "$f"
-            done
+            printf '%s' "$digest"
         } | git hash-object --stdin | cut -c1-8)"
     fi
     echo "$tag"
@@ -336,19 +340,25 @@ ${states:-<无法获取>}"
     return 1
 }
 
-# 旧版本脚本部署的实例没有部署记录：第一次用本脚本部署前，如果当前运行的版本是健康的，
-# 先把它（连同线上编排文件）登记为一条部署记录，作为回滚目标
+# 旧版本脚本部署的实例没有部署记录：第一次用本脚本部署前，如果当前运行的确实是 .env 里的版本、
+# 四个服务齐全且都健康，先把它（连同线上编排文件）登记为一条部署记录，作为回滚目标。
+# 核对不通过只跳过登记、不阻止部署（这时往往正需要靠部署来修复）
 bootstrap_release() {
-    local healthy current states id
+    local healthy current states images
     healthy="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
     [ -z "$healthy" ] || return 0
     current="$(remote_env_get IMEMORY_TAG)"
     [ -n "$current" ] || return 0
     states="$(container_states || true)"
-    if ! all_healthy "$states"; then
-        warn "当前运行的 $current 不是全部健康，不登记为回滚目标；这次部署失败时没有自动回滚目标"
+    images="$(remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps -a --format '{{.Service}} {{.Image}}'" || true)"
+    if ! all_healthy "$states" || [ "$(grep -c . <<<"$states")" -ne 4 ] ||
+        ! grep -qxF "immich-server $SERVER_IMAGE:$current" <<<"$images" ||
+        ! grep -qxF "immich-machine-learning $ML_IMAGE:$current" <<<"$images"; then
+        warn "当前运行的服务与 .env 里的 $current 对不上或不健康，跳过登记；这次部署失败时没有自动回滚目标。
+$images"
         return 0
     fi
+    local id
     id="$(date +%Y%m%d-%H%M%S)_$current"
     remote_script "$NAS_DIR" "$id" "$current" <<'EOF' || die "登记当前版本 $current 为部署记录失败"
 set -euo pipefail
@@ -450,10 +460,10 @@ fi
     if [ -n "$prev" ]; then printf 'IMEMORY_PREVIOUS_DEPLOY=%s\n' "$prev"; fi
 } >deploy.state.new
 mv -f deploy.state.new deploy.state
-rm -f .deploying
+rm -f .deploying .restored-db
 rm -rf .staging
 # 只保留最近 keep 条记录，以及健康 / 上一个健康的记录
-find releases -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '%f\n' | sort -r | tail -n +"$((keep + 1))" |
+find releases -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -printf '%h\n' | sed 's|.*/||' | sort -r | tail -n +"$((keep + 1))" |
     while read -r r; do
         if [ "$r" != "$id" ] && [ "$r" != "$prev" ]; then rm -rf "releases/$r"; fi
     done
@@ -481,6 +491,11 @@ cmd_deploy() {
     log "切换到 $tag（部署编号 $id）"
     activate_release "$id"
     if ! remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose up -d --remove-orphans" || ! wait_healthy; then
+        if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
+            die "数据库已经恢复到 $tag 的备份，但 $tag 没有正常启动。不要回滚到更新的版本（会再次迁移刚恢复的数据库）。
+  查看日志：just nas-logs immich-server
+  排查后重试：just nas-rollback（默认就是 restore-db 的目标 ${record:-$tag}）"
+        fi
         die "部署 $tag 失败。最后一次健康的部署是 ${healthy:-<无记录>}。
   查看日志：just nas-logs immich-server
   如果新版本已经执行了数据库迁移：just nas-restore-db <迁移前的备份文件>（见 docs/imemory/nas-deploy.md「回滚」）；
@@ -523,23 +538,37 @@ cmd_release() {
     cmd_deploy "$(tag_for_commit "$last")"
 }
 
+# NAS 上有效的部署记录编号（目录里有 TAG 文件的才算；旧格式目录与写了一半的 .tmp 不算），每行一个
+remote_releases() {
+    remote "find $(q "$NAS_DIR/releases") -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -printf '%h\n' 2>/dev/null | sed 's|.*/||' | sort -r; true" ||
+        die "读取部署记录失败"
+}
+
 # 把回滚参数解析成部署记录编号（输出到 stdout）：
-#   不传：上次部署没成功（.deploying 存在）→ 最后健康的记录；否则 → 上一个健康的记录
+#   不传：刚做过 restore-db 且应用还没起来（.restored-db 存在）→ 恢复时的目标记录；
+#         上次部署没成功（.deploying 存在）→ 最后健康的记录；否则 → 上一个健康的记录
 #   部署编号：就是它；镜像 tag：该 tag 最新的一条记录；都没有则输出空
 resolve_rollback_record() {
-    local arg="${1:-}" record=""
+    local arg="${1:-}" record="" r
     if [ -z "$arg" ]; then
-        if remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
+        if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
+            record="$(remote "sed -n 's/^RECORD=//p' $(q "$NAS_DIR/.restored-db")")" || die "读取 .restored-db 失败"
+            [ -n "$record" ] || die "数据库已恢复到 $(remote "sed -n 's/^TAG=//p' $(q "$NAS_DIR/.restored-db")") 的备份，但没有对应的部署记录；请显式执行 just nas-rollback <该 tag>"
+        elif remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
             record="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
         else
             record="$(remote_state_get IMEMORY_PREVIOUS_DEPLOY)"
         fi
         [ -n "$record" ] || die "NAS 上没有可回滚的部署记录，请显式指定 tag（just nas-status 可列出记录）"
-    elif remote_yes "[ -d $(q "$NAS_DIR/releases/$arg") ]"; then
+    elif remote_yes "[ -f $(q "$NAS_DIR/releases/$arg/TAG") ]"; then
         record="$arg"
     else
-        record="$(remote "find $(q "$NAS_DIR/releases") -mindepth 1 -maxdepth 1 -type d -name $(q "*_$arg") ! -name '*.tmp' -printf '%f\n' 2>/dev/null | sort -r | head -n1")" ||
-            die "读取部署记录失败"
+        while IFS= read -r r; do
+            if [[ "$r" == *"_$arg" ]]; then
+                record="$r"
+                break
+            fi
+        done <<<"$(remote_releases)"
     fi
     echo "$record"
 }
@@ -563,10 +592,13 @@ cmd_rollback() {
 # 跨数据库迁移的回滚：把数据库恢复到迁移前的备份，再启动旧版本。
 #   $1 备份文件（UPLOAD_LOCATION/backups 下的文件名，或 NAS 上的绝对路径）
 #   $2 目标部署记录或 tag（不传则同 rollback 的默认目标）
-# 步骤：先准备好旧版本（编排 + 镜像）→ 移除 server / ML / redis 容器（避免新版被重启、清空遗留任务队列）
-# → .env 指向旧版本 → 备份当前库 → 恢复到新的临时库并核验 → 改名切换（原库保留）→ 启动旧版本
+# 切换数据库之前的每一步失败都不影响线上（应用照常运行，或被自动重新启动）：
+#   准备旧版本（编排 + 镜像）并确认数据库实例不变 → 校验备份 → 恢复到临时库，核验管理员、
+#   以及备份里的迁移全部是旧版本认识的 → 停止并移除 server / ML → 备份当前库
+#   → 同一个事务里两次改名切换（原库保留）→ .env 指向旧版本、留下 .restored-db 标记、移除 redis 清空任务队列
+#   → 用旧版本的编排启动
 cmd_restore_db() {
-    local backup="${1:-}" arg="${2:-}" record tag ts
+    local backup="${1:-}" arg="${2:-}" record tag ts images running_db
     [ -n "$backup" ] || die "用法：just nas-restore-db <备份文件> [部署记录或 tag]"
     require_ssh
     record="$(resolve_rollback_record "$arg")"
@@ -579,37 +611,31 @@ cmd_restore_db() {
     fi
     log "目标版本：$tag${record:+（部署记录 $record）}"
     stage_release "$tag" "$record"
+    # 恢复是对当前的 imemory_postgres 做的；目标编排的数据库镜像必须与它相同，否则旧版本启动后用的不是这个库
+    images="$(remote "cd $(q "$NAS_DIR/.staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config --images")" || die "读取目标编排失败"
+    running_db="$(remote "$NAS_DOCKER inspect -f '{{.Config.Image}}' imemory_postgres")" || die "读取当前数据库容器失败"
+    grep -qxF "$running_db" <<<"$images" || die "目标版本的数据库镜像与当前运行的不同（$running_db），restore-db 不处理这种情况，线上没有任何改动"
     ts="$(date +%Y%m%d%H%M%S)"
-    log "停止应用并恢复数据库"
-    remote_script "$NAS_DIR" "$backup" "$ts" "$NAS_DOCKER" "$COMPOSE_PROJECT" <<'EOF' || die "数据库恢复失败（见上面的输出）。原数据库没有被改名时仍是原样；应用容器已移除，排查后可用 just nas-deploy <tag> 重新启动"
+    remote_script "$NAS_DIR" "$backup" "$ts" "$NAS_DOCKER" "$COMPOSE_PROJECT" "$SERVER_IMAGE:$tag" "$record" "$tag" <<'EOF' || die "数据库恢复没有完成（见上面的输出）。"
 set -euo pipefail
 cd "$1"
-backup="$2"; ts="$3"; dk="$4"; project="$5"
+backup="$2"; ts="$3"; dk="$4"; project="$5"; image="$6"; record="$7"; tag="$8"
 get() { sed -n "s/^$1=//p" .env | tail -n1; }
 db="$(get DB_DATABASE_NAME)"; user="$(get DB_USERNAME)"; upload="$(get UPLOAD_LOCATION)"
 db="${db:-immich}"; user="${user:-postgres}"
-case "$backup" in /*) ;; *) backup="$upload/backups/$backup" ;; esac
-[ -r "$backup" ] || { echo "备份文件不存在或不可读：$backup" >&2; exit 1; }
-gzip -t "$backup" || { echo "备份文件损坏：$backup" >&2; exit 1; }
-echo "备份文件：$backup"
-
-# 1. 移除应用容器与 redis：新版不会被重启策略拉起，遗留的任务队列（redis 没有持久化）随之清空
-$dk compose -p "$project" rm -s -f immich-server immich-machine-learning redis </dev/null
-# 2. .env 指向旧版本，之后任何 compose 操作都只会启动旧版本
-cp .staging/.env .env.new
-chmod 600 .env.new
-mv -f .env.new .env
 # 注意：这段脚本本身是经 stdin（bash -s）传给 NAS 的。只有明确从管道喂数据的命令才能用 docker exec -i，
-# 其他 docker exec 一律不带 -i 并把 stdin 接到 /dev/null，否则会吞掉脚本的剩余部分
+# 其他 docker 命令一律把 stdin 接到 /dev/null，否则会吞掉脚本的剩余部分
 pg() { $dk exec imemory_postgres psql --username="$user" --set ON_ERROR_STOP=1 "$@" </dev/null; }
 pg_in() { $dk exec -i imemory_postgres psql --username="$user" --set ON_ERROR_STOP=1 "$@"; }
-# 3. 先备份当前库：整条管道成功、压缩包校验通过才落盘
-snap="$upload/backups/before-restore-$ts.sql.gz"
-$dk exec imemory_postgres pg_dump --clean --if-exists --dbname="$db" --username="$user" </dev/null | gzip >"$snap.tmp"
-gzip -t "$snap.tmp"
-mv "$snap.tmp" "$snap"
-echo "当前库已备份到：$snap"
-# 4. 恢复到新的临时库，并核验
+
+case "$backup" in /*) ;; *) backup="$upload/backups/$backup" ;; esac
+[ -r "$backup" ] || { echo "备份文件不存在或不可读：$backup（线上没有任何改动）" >&2; exit 1; }
+gzip -t "$backup" || { echo "备份文件损坏：$backup（线上没有任何改动）" >&2; exit 1; }
+echo "备份文件：$backup"
+
+# 1. 应用照常运行时，先把备份恢复到临时库并核验
+known="$($dk run --rm --entrypoint sh "$image" -c 'ls /usr/src/app/server/dist/schema/migrations' </dev/null | sed -n 's/\.js$//p')"
+[ -n "$known" ] || { echo "读不到 $image 的迁移列表（线上没有任何改动）" >&2; exit 1; }
 new="${db}_restore_$ts"
 pg --dbname=postgres -c "CREATE DATABASE \"$new\";"
 gunzip --stdout "$backup" |
@@ -617,17 +643,50 @@ gunzip --stdout "$backup" |
     pg_in --dbname="$new" --single-transaction >/dev/null
 admins="$(pg --dbname="$new" -tAc 'SELECT count(*) FROM "user" WHERE "isAdmin"')"
 assets="$(pg --dbname="$new" -tAc 'SELECT count(*) FROM asset')"
-last_migration="$(pg --dbname="$new" -tAc 'SELECT name FROM kysely_migrations ORDER BY name DESC LIMIT 1')"
-echo "恢复出的库：管理员 $admins 个，资源 $assets 个，最后一个迁移 $last_migration"
-if [ "$admins" -lt 1 ]; then
-    echo "恢复出的库没有管理员，放弃切换（临时库 $new 保留以便排查）" >&2
+applied="$(pg --dbname="$new" -tAc 'SELECT name FROM kysely_migrations ORDER BY name')"
+unknown="$(grep -vxF -f <(printf '%s\n' "$known") <<<"$applied" || true)"
+echo "恢复出的库：管理员 $admins 个，资源 $assets 个，迁移 $(grep -c . <<<"$applied") 条"
+if [ "$admins" -lt 1 ] || [ -n "$unknown" ]; then
+    [ "$admins" -ge 1 ] || echo "恢复出的库没有管理员。" >&2
+    [ -z "$unknown" ] || echo "备份里有 $tag 不认识的迁移（备份比目标版本新，选错备份了？）：
+$unknown" >&2
+    echo "放弃切换，线上没有任何改动；临时库 $new 保留以便排查，不需要时删掉它" >&2
     exit 1
 fi
-# 5. 改名切换，原库保留为 <库名>_before_restore_<时间>
+
+# 2. 停止并移除 server / ML（不只是 stop：避免重启策略把新版拉起来）。从这里到切换完成之前失败，
+#    自动用原来的编排和 .env 重新启动原来的服务
+switched=0
+restart_original() {
+    if [ "$switched" = 0 ]; then
+        echo "恢复中止，重新启动原来的服务（数据库未切换；临时库 $new 不再需要，可以删掉）" >&2
+        $dk compose -p "$project" up -d </dev/null || true
+    fi
+}
+trap restart_original EXIT
+$dk compose -p "$project" rm -s -f immich-server immich-machine-learning </dev/null
+
+# 3. 备份当前库：整条管道成功、压缩包校验通过才落盘
+snap="$upload/backups/before-restore-$ts.sql.gz"
+$dk exec imemory_postgres pg_dump --clean --if-exists --dbname="$db" --username="$user" </dev/null | gzip >"$snap.tmp"
+gzip -t "$snap.tmp"
+mv "$snap.tmp" "$snap"
+echo "当前库已备份到：$snap"
+
+# 4. 同一个事务里完成两次改名：要么都成功，要么正式库名仍属于原库
 old="${db}_before_restore_$ts"
+echo "切换：$db → $old，$new → $db"
 pg --dbname=postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$db', '$new') AND pid <> pg_backend_pid();" >/dev/null
-pg --dbname=postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$old\";"
-pg --dbname=postgres -c "ALTER DATABASE \"$new\" RENAME TO \"$db\";"
+pg --dbname=postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$old\"; ALTER DATABASE \"$new\" RENAME TO \"$db\";"
+switched=1
+
+# 5. .env 指向旧版本；留下标记，部署失败时默认回滚 / 提示都会指向这个版本，而不是会再次迁移数据库的新版本；
+#    最后移除 redis，清空恢复点之后的遗留任务（redis 没有持久化）
+cp .staging/.env .env.new
+chmod 600 .env.new
+mv -f .env.new .env
+printf 'RECORD=%s\nTAG=%s\nBACKUP=%s\nOLD_DB=%s\n' "$record" "$tag" "$backup" "$old" >.restored-db
+$dk compose -p "$project" rm -s -f redis </dev/null
 echo "已切换。原数据库保留为 $old"
 EOF
     cmd_deploy "$tag" "$record"
@@ -636,11 +695,15 @@ EOF
 
 cmd_status() {
     remote "grep -E '^IMEMORY_TAG=' $(q "$NAS_DIR/.env"); cat $(q "$NAS_DIR/deploy.state") 2>/dev/null; true"
+    if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
+        warn "数据库已由 restore-db 恢复，应用尚未成功启动：
+$(remote "cat $(q "$NAS_DIR/.restored-db")")"
+    fi
     if remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
         warn "上一次部署没有通过健康检查：$(remote "cat $(q "$NAS_DIR/.deploying")")"
     fi
     echo "部署记录："
-    remote "find $(q "$NAS_DIR/releases") -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '  %f\n' 2>/dev/null | sort -r" || true
+    remote_releases | sed 's/^/  /'
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps"
 }
 

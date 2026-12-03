@@ -270,7 +270,7 @@ alias nrestore := nas-restore-db
 
 # 跨数据库迁移的回滚：恢复迁移前的数据库备份并启动旧版本（不传目标则同 nas-rollback 的默认目标）
 nas-restore-db backup target="":
-    @bash nas/scripts/nas.sh restore-db {{ backup }} {{ target }}
+    @bash nas/scripts/nas.sh restore-db {{ quote(backup) }} {{ quote(target) }}
 
 alias nps := nas-status
 
