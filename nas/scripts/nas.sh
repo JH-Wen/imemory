@@ -490,7 +490,7 @@ check_restored_db() {
     old="$(marker_get OLD_DB)"
     user="$(remote_env_get DB_USERNAME)"
     exists="$(remote "$NAS_DOCKER exec imemory_postgres psql --username=$(q "${user:-postgres}") --dbname=postgres -tAc \"SELECT count(*) FROM pg_database WHERE datname = '$old'\" </dev/null")" ||
-        die "查询数据库是否已切换失败（数据库容器没在运行？），没有做任何改动"
+        die "查询数据库是否已切换失败（数据库容器没在运行？可以先 just nas-start 启动它），没有做任何改动"
     if [ "$exists" = 1 ]; then
         RESTORE_STATE=switched
     else
@@ -842,7 +842,9 @@ cmd_down() {
 cmd_start() {
     require_ssh
     if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
-        die "数据库恢复还没收尾（存在 .restored-db），不能直接启动。执行 just nas-rollback 按恢复记录完成它。"
+        # 只启动数据库：收尾（nas-rollback）要先查数据库确认切库状态，应用和队列由它按顺序启动
+        remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose start database" || die "启动数据库失败"
+        die "数据库恢复还没收尾（存在 .restored-db），只启动了数据库。执行 just nas-rollback 按恢复记录完成它。"
     fi
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose start" || die "启动失败，用 just nas-status 查看"
     wait_healthy || die "启动后没有全部变为健康，用 just nas-logs immich-server 查看"

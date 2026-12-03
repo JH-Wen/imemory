@@ -95,16 +95,16 @@ just nas-release    # 等当前提交的 CI 构建完成 → 让 NAS 拉取并�
 回滚记录不放在 `.env` 里：`.env` 会作为环境变量文件传进容器，改它会让容器被重建。
 部署失败时脚本会停下，并打印最后一次健康的部署和恢复方法，回滚记录不会被这次失败冲掉。
 
-| 指令                    | 作用                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `just ci`               | 最近几次镜像构建                                                                                          |
-| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                                                    |
-| `just nas-status`       | 当前 tag、回滚记录、部署记录与容器状态                                                                    |
-| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`                         |
-| `just nas-images`       | NAS 上已有的 imemory 镜像                                                                                 |
-| `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及当前和各部署记录用到的）；不碰 NAS 上其他应用的镜像 |
-| `just nas-down`         | 停止服务（`compose stop`：保留容器、数据和待处理任务）                                                    |
-| `just nas-start`        | 重新启动 `nas-down` 停掉的服务（原来的版本，不会部署别的版本；数据库恢复没收尾时会拒绝）                  |
+| 指令                    | 作用                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `just ci`               | 最近几次镜像构建                                                                                                                  |
+| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                                                                            |
+| `just nas-status`       | 当前 tag、回滚记录、部署记录与容器状态                                                                                            |
+| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`                                                 |
+| `just nas-images`       | NAS 上已有的 imemory 镜像                                                                                                         |
+| `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及当前和各部署记录用到的）；不碰 NAS 上其他应用的镜像                         |
+| `just nas-down`         | 停止服务（`compose stop`：保留容器、数据和待处理任务）                                                                            |
+| `just nas-start`        | 重新启动 `nas-down` 停掉的服务（原来的版本，不会部署别的版本）；数据库恢复没收尾时只启动数据库，并提示用 `just nas-rollback` 收尾 |
 
 UGOS 的 Docker 应用里能在「容器」页看到 `imemory_*` 容器并查看日志、启停；但它们是 compose 命令行创建的，
 不会出现在「项目」页，升级请用上面的指令。
