@@ -150,9 +150,9 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
    然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（http://wengreen.local:2283）。
    镜像 tag 是 `<版本>-<提交 sha>`，出问题 `just nas-rollback`；跨数据库迁移的回滚用 `just nas-restore-db`。
 
-CI：本分支只保留 5 个工作流——`imemory images`（构建镜像推 GHCR）、`Test`、`Static Code Analysis`（只用
-Dart 官方分析器，不用 DCM）、`Migration Order`，以及暂时禁用的 `Build Mobile`；其余上游工作流已删除。
-详见 `docs/imemory/workflow.md` 的 CI 一节。
+CI：本分支只保留 6 个工作流——`imemory images`（构建镜像推 GHCR）、`imemory android`（手动构建安卓 APK）、
+`Test`、`Static Code Analysis`（只用 Dart 官方分析器，不用 DCM）、`Migration Order`，以及暂时禁用的
+`Build Mobile`；其余上游工作流已删除。详见 `docs/imemory/workflow.md` 的 CI 一节。
 
 ## AI Agent 与用户交互须知
 

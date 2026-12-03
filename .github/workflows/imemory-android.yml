@@ -27,7 +27,7 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref }}
   cancel-in-progress: true
 
 permissions: {}
@@ -71,6 +71,7 @@ jobs:
           packages: ''
 
       - name: Restore Gradle cache
+        id: gradle-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -82,6 +83,7 @@ jobs:
             imemory-android-gradle-${{ runner.os }}-
 
       - name: Restore Rust cache
+        id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -131,11 +133,22 @@ jobs:
       - name: Collect APK
         id: apk
         run: |
+          sha="$(git rev-parse HEAD)"
           version="$(sed -n 's/^version: *//p' mobile/pubspec.yaml)"
-          name="imemory-${version}-${GITHUB_SHA::8}.apk"
+          name="imemory-${version}-${sha::8}.apk"
           cp mobile/build/app/outputs/flutter-apk/app-release.apk "mobile/build/${name}"
           echo "name=${name}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      # 选中上游 tag（例如 v3.4.2）时会拿到上游的 applicationId，用我们的签名装上会和官方 App 冲突。
+      - name: Verify applicationId
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)"
+          app_id="$("$aapt2" dump badging "mobile/build/${{ steps.apk.outputs.name }}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          if [[ "$app_id" != "com.jhwen.imemory" ]]; then
+            echo "::error::APK 的 applicationId 是 ${app_id:-未知}，不是 com.jhwen.imemory；选错了 ref（比如上游 tag）？"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,7 +159,7 @@ jobs:
           retention-days: 30
 
       - name: Save Gradle cache
-        if: success()
+        if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -156,7 +169,7 @@ jobs:
           key: imemory-android-gradle-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock', 'mobile/android/**/*.gradle', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
 
       - name: Save Rust cache
-        if: success()
+        if: success() && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -171,7 +184,7 @@ jobs:
             echo "### imemory Android APK"
             echo ""
             echo "- 文件：\`${{ steps.apk.outputs.name }}\`"
-            echo "- 提交：\`${{ github.sha }}\`"
+            echo "- 提交：\`${{ steps.apk.outputs.sha }}\`"
             echo "- applicationId：\`com.jhwen.imemory\`（与官方 Immich App 共存）"
             echo "- 签名：${{ steps.signing.outputs.type == 'release' && '正式 keystore' || '**debug 回退**' }}"
             if [[ "${{ steps.signing.outputs.type }}" != "release" ]]; then
@@ -200,8 +213,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.release_tag }}
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "${{ needs.build.outputs.sha }}" \
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            existing="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null || true)"
+            if [[ -n "$existing" && "$existing" != "$SHA" ]]; then
+              echo "::error::tag $TAG 已指向 $existing，与本次构建的 $SHA 不一致，拒绝创建指向其他提交的 Release"
+              exit 1
+            fi
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$SHA" \
               --title "imemory Android $TAG" --notes "imemory 的安卓 APK（applicationId \`com.jhwen.imemory\`），由 imemory android 工作流构建。"
+          fi
           gh release upload "$TAG" apk/*.apk -R "$GITHUB_REPOSITORY" --clobber

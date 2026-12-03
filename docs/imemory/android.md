@@ -108,5 +108,7 @@ gh secret set ANDROID_KEY_PASSWORD -R JH-Wen/imemory --body "$(cat key-password.
    各编译一次 Rust 核心（release + LTO），然后 Gradle 打包成通用 APK。
 6. 上传 artifact、按需挂到 Release，并在 job summary 里写明签名类型。
 
-Gradle、Cargo 与 `native/target` 有缓存（按 `pubspec.lock` / `Cargo.lock` 与 NDK 版本取 key），失败时先看是
-安装、codegen 还是 Rust 编译阶段。上游合并后如果 Flutter 大版本变了，`mobile/mise.toml` 会跟着变，这里不用改。
+Gradle 缓存与 Cargo 的 registry / `native/target`（宿主的 codegen 构建）有缓存，key 按 `pubspec.lock` /
+`Cargo.lock` / `rust-toolchain.toml` 取。Android 交叉编译的中间产物由 `native_toolchain_rust` 放在 Flutter 的
+临时目录里，没有缓存，所以改了 Rust 代码或依赖后的第一次构建会明显更慢。失败时先看是安装、codegen 还是
+Rust 编译阶段。上游合并后如果 Flutter 大版本变了，`mobile/mise.toml` 会跟着变，这里不用改。
