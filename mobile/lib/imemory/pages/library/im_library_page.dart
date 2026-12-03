@@ -46,6 +46,10 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
   var _dense = false;
   var _autoLoading = false;
 
+  /// 收藏单独走收藏时间线：主时间线不含已归档的照片。
+  ImLibraryScope get _scope =>
+      _filter == ImLibraryFilter.favorites ? ImLibraryScope.favorites : ImLibraryScope.timeline;
+
   @override
   void initState() {
     super.initState();
@@ -64,19 +68,21 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
       return;
     }
     if (_scroll.position.extentAfter < 600) {
-      unawaited(ref.read(imLibraryProvider.notifier).loadMore());
+      unawaited(ref.read(imLibraryProvider(_scope).notifier).loadMore());
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = ImStrings.of(context);
-    final async = widget.previewData != null ? AsyncValue.data(widget.previewData!) : ref.watch(imLibraryProvider);
+    final async = widget.previewData != null
+        ? AsyncValue.data(widget.previewData!)
+        : ref.watch(imLibraryProvider(_scope));
     final data = async.valueOrNull ?? const ImLibraryData.empty();
     final loading = widget.previewLoading || (async.isLoading && !async.hasValue);
     final groups = _applyFilter(data.groups);
 
-    // 收藏 / 视频可能落在还没加载的页里；筛选后为空时继续往后取，而不是立刻报「这里还没有照片」。
+    // 视频可能落在还没加载的页里；筛选后为空时继续往后取，而不是立刻报「这里还没有照片」。
     if (widget.previewData == null &&
         groups.isEmpty &&
         data.hasMore &&
@@ -88,7 +94,7 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _autoLoading = false;
           if (mounted) {
-            unawaited(ref.read(imLibraryProvider.notifier).loadMore());
+            unawaited(ref.read(imLibraryProvider(_scope).notifier).loadMore());
           }
         });
       }
@@ -118,7 +124,7 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
           else if (groups.isEmpty && data.loadFailed)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _LibraryError(onRetry: () => ref.invalidate(imLibraryProvider)),
+              child: _LibraryError(onRetry: () => ref.invalidate(imLibraryProvider(_scope))),
             )
           else if (groups.isEmpty)
             SliverFillRemaining(

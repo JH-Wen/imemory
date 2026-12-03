@@ -14,6 +14,7 @@ import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/memory.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/search.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
@@ -178,22 +179,31 @@ final imHomeProvider = FutureProvider.autoDispose<ImHomeData>((ref) async {
   );
 });
 
+/// 时光流的数据范围。收藏在主时间线里会漏掉已归档的照片，所以单独走上游的收藏查询。
+enum ImLibraryScope { timeline, favorites }
+
 /// 时光流：首屏 90 张，滚到底再取 90 张。按天分组交给 UI 处理。
-class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
+class ImLibraryNotifier extends AutoDisposeFamilyAsyncNotifier<ImLibraryData, ImLibraryScope> {
   TimelineService? _service;
   int _requested = 0;
   bool _loadingMore = false;
   int _generation = 0;
 
   @override
-  Future<ImLibraryData> build() async {
+  Future<ImLibraryData> build(ImLibraryScope scope) async {
     ref.watch(_timelineRevisionProvider);
     ref.watch(currentUserProvider.select((user) => user?.id));
     // 刷新会从第一页重建；旧的分页请求返回时不能再写回 state。
     final generation = ++_generation;
     _loadingMore = false;
     try {
-      final service = ref.watch(timelineServiceProvider);
+      final service = switch (scope) {
+        ImLibraryScope.timeline => ref.watch(timelineServiceProvider),
+        ImLibraryScope.favorites => ref.watch(imFavoriteTimelineProvider),
+      };
+      if (service == null) {
+        return const ImLibraryData.empty();
+      }
       _service = service;
       final assets = await _loadTimeline(service, 0, 90);
       if (generation != _generation) {
@@ -202,8 +212,12 @@ class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
       _requested = assets.length;
       return _toData(assets.map(ImPhotoRef.fromAsset).toList(growable: false), service.totalAssets);
     } catch (error, stack) {
-      debugPrint('imemory: failed to load library: $error\n$stack');
-      return const ImLibraryData.empty();
+      debugPrint('imemory: failed to load library ($scope): $error\n$stack');
+      if (generation != _generation) {
+        return const ImLibraryData.empty();
+      }
+      // 首屏读不出来（数据库未就绪 / 迁移中）时必须进错误页，不能伪装成空图库。
+      return const ImLibraryData.empty().copyWith(loadFailed: true);
     }
   }
 
@@ -247,7 +261,21 @@ class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
   }
 }
 
-final imLibraryProvider = AsyncNotifierProvider.autoDispose<ImLibraryNotifier, ImLibraryData>(ImLibraryNotifier.new);
+final imLibraryProvider = AsyncNotifierProvider.autoDispose.family<ImLibraryNotifier, ImLibraryData, ImLibraryScope>(
+  ImLibraryNotifier.new,
+);
+
+/// 收藏时间线：上游的收藏查询包含已归档照片，和资料库 → 收藏的范围一致。
+/// 单独做成 provider，切换筛选时不会因为 notifier 重建而反复新建查询。
+final imFavoriteTimelineProvider = Provider.autoDispose<TimelineService?>((ref) {
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+  if (userId == null) {
+    return null;
+  }
+  final service = ref.watch(timelineFactoryProvider).favorite(userId);
+  ref.onDispose(service.dispose);
+  return service;
+});
 
 ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
   final sorted = [...photos]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -494,9 +522,11 @@ class ImSearchResultsNotifier
   SearchFilter? _filter;
   int? _nextPage;
   bool _loadingMore = false;
+  StreamSubscription<Set<String>>? _hidden;
 
   @override
   Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
+    ref.onDispose(() => unawaited(_hidden?.cancel()));
     final text = query.text.trim();
     if (text.isEmpty) {
       return const ImAlbumPhotosData.empty();
@@ -520,11 +550,43 @@ class ImSearchResultsNotifier
       final result = await ref.watch(searchServiceProvider).search(filter, 1);
       final photos = result?.assets.map(ImPhotoRef.fromAsset).toList(growable: false) ?? const <ImPhotoRef>[];
       _nextPage = result?.nextPage;
+      _watchHidden(photos);
       return ImAlbumPhotosData(photos: photos, total: photos.length, hasMore: _nextPage != null);
     } catch (error, stack) {
       debugPrint('imemory: search failed: $error\n$stack');
       return const ImAlbumPhotosData.empty();
     }
+  }
+
+  /// 搜索结果是请求时的快照。照片被删除或移入锁定文件夹后，本地库会先知道；
+  /// 跟着本地可见性把结果摘掉，避免新搜索页继续显示、继续能点开已隐藏的照片。
+  void _watchHidden(List<ImPhotoRef> photos) {
+    unawaited(_hidden?.cancel());
+    final ids = photos.map((photo) => photo.id).toList(growable: false);
+    _hidden = ref
+        .read(driftProvider)
+        .remoteAssetRepository
+        .watchDeletedAssetIds(ids, AssetVisibility.timeline)
+        .listen(_dropHidden);
+  }
+
+  void _dropHidden(Set<String> hiddenIds) {
+    final current = state.valueOrNull;
+    if (current == null || hiddenIds.isEmpty) {
+      return;
+    }
+    final visible = current.photos.where((photo) => !hiddenIds.contains(photo.id)).toList(growable: false);
+    if (visible.length == current.photos.length) {
+      return;
+    }
+    state = AsyncData(
+      ImAlbumPhotosData(
+        photos: visible,
+        total: visible.length,
+        hasMore: current.hasMore,
+        loadingMore: current.loadingMore,
+      ),
+    );
   }
 
   Future<void> loadMore() async {
@@ -539,8 +601,9 @@ class ImSearchResultsNotifier
     try {
       final result = await ref.read(searchServiceProvider).search(filter, page);
       if (result == null) {
-        _nextPage = null;
-        state = AsyncData(current.copyWith(loadingMore: false, hasMore: false));
+        // 上游把超时 / 断网吞成 null。保留当前页游标，网络恢复后继续滚动还能重试，
+        // 不能把它当成「没有下一页」，否则要重开搜索才能恢复。
+        state = AsyncData(current.copyWith(loadingMore: false));
         return;
       }
       _nextPage = result.nextPage;
@@ -549,6 +612,7 @@ class ImSearchResultsNotifier
         ...current.photos,
         ...result.assets.map(ImPhotoRef.fromAsset).where((photo) => seen.add(photo.id)),
       ];
+      _watchHidden(photos);
       state = AsyncData(ImAlbumPhotosData(photos: photos, total: photos.length, hasMore: _nextPage != null));
     } catch (_) {
       state = AsyncData(current.copyWith(loadingMore: false));

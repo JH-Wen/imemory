@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -133,7 +134,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                     ),
                   ),
                   // 控制条放在缩放子树之外、纸卡上方：不会被双指放大带走，也不与顶部返回键重叠。
-                  if (photo.isVideo && photo.asset != null && index == _index)
+                  if (photo.isVideo && photo.asset != null && index == _index && _hasRoomForControls(context))
                     Positioned(
                       left: 0,
                       right: 0,
@@ -211,14 +212,21 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   }
 
   /// 视频时给控制条和顶部返回键留出空间；横屏展开纸卡也不能把控制条顶到屏幕外。
+  /// 极矮的分屏窗口下空间可能算成负数，这里夹到 0：负的 padding / height 会直接触发布局断言。
   double _sheetHeightFor(BuildContext context, bool video) {
-    final base = _expanded ? _expandedHeight(context) : _sheetHeight(context);
+    final base = (_expanded ? _expandedHeight(context) : _sheetHeight(context)).clamp(0.0, double.infinity);
     if (!video) {
       return base;
     }
     final media = MediaQuery.of(context);
-    final max = media.size.height - media.padding.top - 64 - 112 - 12;
-    return base < max ? base : max;
+    final max = math.max(0.0, media.size.height - media.padding.top - 64 - 112 - 12);
+    return math.min(base, max);
+  }
+
+  /// 窗口矮到放不下「顶部按钮 + 控制条」时先收起控制条，避免两者重叠。
+  bool _hasRoomForControls(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return media.size.height - media.padding.top >= 64 + 112 + 12;
   }
 
   Future<void> _showMore(BuildContext context) async {
