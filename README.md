@@ -1,3 +1,21 @@
+# imemory
+
+**English** | [简体中文](README.zh-CN.md)
+
+imemory is a personal fork of [Immich](https://github.com/immich-app/immich), based on upstream release `v3.4.2`.
+Images are built locally and shipped straight to a UGREEN NAS on the LAN — no official images are pulled.
+
+What differs from upstream:
+
+- Default smart search (CLIP) model is the multilingual `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`, so searches work in Chinese, Japanese and English.
+- `nas/` + `justfile`: build images locally, stream them to the NAS over SSH, deploy / roll back with `just nas-release` / `just nas-rollback`.
+
+Docs (Chinese): [workflow](docs/imemory/workflow.md) · [NAS deployment](docs/imemory/nas-deploy.md) · [customizations](docs/imemory/README.md) · [AGENTS.md](AGENTS.md)
+
+The rest of this file is the upstream Immich README.
+
+---
+
 <p align="center"> 
   <br/>
   <a href="https://opensource.org/license/agpl-v3"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg?color=3F51B5&style=for-the-badge&label=License&logoColor=000000&labelColor=ececec" alt="License: AGPLv3"></a>
