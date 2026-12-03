@@ -1,0 +1,84 @@
+# imemory 在 NAS 上的编排文件（基于上游 docker/docker-compose.yml 改写）。
+#
+# 由 `just nas-up` / `just nas-release` 上传到 NAS 的 $NAS_DIR 并执行。不要在 NAS 上手改这份文件，
+# 下次部署会被覆盖；要改就改仓库里的 nas/compose.yaml。
+#
+# 与上游的区别：
+# - immich-server / immich-machine-learning 使用本地构建并直传到 NAS 的 imemory/* 镜像，
+#   pull_policy: never 保证永远不会去镜像仓库拉官方镜像。
+# - 镜像 tag 由 .env 里的 IMEMORY_TAG 决定（部署脚本自动维护）。
+# - 容器名改成 imemory_*，项目名 imemory，避免与 NAS 上可能存在的官方 immich 冲突。
+# - redis / postgres 仍使用上游锁定 digest 的镜像（基础设施，不含 immich 代码）。
+
+name: imemory
+
+services:
+  immich-server:
+    container_name: imemory_server
+    image: imemory/immich-server:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-up 部署}
+    pull_policy: never
+    # 硬件转码（Intel 核显的 UGREEN 机型可用 quicksync 或 vaapi），取消注释后重新部署：
+    # extends:
+    #   file: hwaccel.transcoding.yml
+    #   service: quicksync # 可选 [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl]
+    volumes:
+      - ${UPLOAD_LOCATION}:/data
+      - /etc/localtime:/etc/localtime:ro
+    env_file:
+      - ${IMEMORY_ENV_FILE:-.env}
+    ports:
+      - '${IMEMORY_PORT:-2283}:2283'
+    depends_on:
+      - redis
+      - database
+    restart: always
+    healthcheck:
+      disable: false
+
+  immich-machine-learning:
+    container_name: imemory_machine_learning
+    # ML_DEVICE 不是 cpu 时（如 openvino），同时取消下面 extends 的注释并选择对应 service
+    image: imemory/immich-machine-learning:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-up 部署}
+    pull_policy: never
+    # extends:
+    #   file: hwaccel.ml.yml
+    #   service: openvino # 可选 [armnn, cuda, rocm, openvino, rknn]
+    volumes:
+      - model-cache:/cache
+    env_file:
+      - ${IMEMORY_ENV_FILE:-.env}
+    environment:
+      MACHINE_LEARNING_MODEL_REVISION: v2
+    restart: always
+    healthcheck:
+      disable: false
+
+  redis:
+    container_name: imemory_redis
+    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+    restart: always
+
+  database:
+    container_name: imemory_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    # 数据库放在机械硬盘上时，在 .env 里设置 DB_STORAGE_TYPE=HDD（经 env_file 传入）
+    env_file:
+      - ${IMEMORY_ENV_FILE:-.env}
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_DB: ${DB_DATABASE_NAME}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    volumes:
+      - ${DB_DATA_LOCATION}:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: always
+    healthcheck:
+      disable: false
+
+volumes:
+  model-cache:
+  # 仅本机自测（just local-up）时 DB_DATA_LOCATION=pgdata 会用到；NAS 上用的是绝对路径
+  pgdata:
