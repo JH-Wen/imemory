@@ -3,8 +3,8 @@
 [English](README.md) | **简体中文**
 
 imemory 是 [Immich](https://github.com/immich-app/immich)（高性能的自托管照片与视频管理方案）的个人定制分支，
-基于上游正式版 `v3.4.2`。镜像在本地构建、通过 SSH 直传到局域网内的 UGREEN NAS 运行，不使用任何官方镜像，
-NAS 上跑的永远是这个仓库里某个提交构建出来的版本。
+基于上游正式版 `v3.4.2`。镜像由本仓库的 GitHub Actions 构建、推到自己的 GHCR，再由局域网内的 UGREEN NAS 拉取运行，
+不使用任何官方 immich 镜像，NAS 上跑的永远是这个仓库里某个提交构建出来的版本。
 
 > [!WARNING]
 > 照片和视频请始终遵守 [3-2-1](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) 备份原则！
@@ -14,7 +14,7 @@ NAS 上跑的永远是这个仓库里某个提交构建出来的版本。
 - **多语言智能搜索**：默认的 CLIP 模型从只适合英文的 `ViT-B-32__openai` 换成
   `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`，可以直接用中文、日文、英文（甚至混着用）搜照片。
   OCR 默认的 `PP-OCRv5_mobile` 本身支持中日英，人脸识别与语言无关，二者保持不变。
-- **自建自部署**：`nas/` 目录与 `justfile` 提供「本地构建 → 直传 NAS → compose 启动 → 失败回滚」的一条龙指令。
+- **自建自部署**：`.github/workflows/imemory-images.yml` 在每次推送 main 时构建镜像；`nas/` 目录与 `justfile` 提供「等 CI → NAS 拉取 → compose 启动 → 失败回滚」的一条龙指令。
 - 完整的改动清单见 [docs/imemory/README.md](docs/imemory/README.md#定制清单)。
 
 ## 快速开始
@@ -29,7 +29,8 @@ just dev                            # 热重载开发栈：http://localhost:3000
 cp nas/nas.env.example nas/nas.env
 just nas-check
 just nas-init                       # 仅首次
-just nas-release                    # 构建 → 直传 → 启动
+git push                            # CI 自动构建镜像推到 GHCR
+just nas-release                    # 等 CI 完成 → NAS 拉取 → 启动
 just nas-rollback                   # 回滚到上一个版本
 ```
 

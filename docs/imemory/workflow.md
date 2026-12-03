@@ -4,9 +4,9 @@
 方便判断「改一个功能要动哪些地方、怎么验证、怎么上线」。
 
 ```
- 改代码 ──► 开发栈热重载自测 ──► lint + 相关测试 ──► 提交 / 推送 ──► 本地构建镜像 ──► (可选) 本机跑生产镜像自测 ──► 直传 NAS 并启动 ──► 出问题回滚
- just dev       just dev            just slint/wlint/...   git push          just nas-build        just local-up                    just nas-release       just nas-rollback
-                                    just stest <文件>
+ 改代码 ──► 开发栈热重载自测 ──► lint + 相关测试 ──► 提交 / 推送 ──► CI 构建镜像推到 GHCR ──► NAS 拉取并启动 ──► 出问题回滚
+ just dev       just dev          just slint/wlint/...   git push         （自动）               just nas-release     just nas-rollback
+                                                          （可选：just local-build + just local-up 先在本机跑生产镜像）
 ```
 
 ## 1. 环境准备
@@ -128,48 +128,38 @@ imemory 不使用这套流程，只跟随它产出的正式 tag。
 
 版本号不另起：**镜像 tag = `<上游版本>-<8 位提交 sha>`**，例如 `3.4.2-1a2b3c4d`，从 tag 就能定位到源码。
 
-1. 确认改动已提交（工作区不干净时构建会被拒绝），推送到 `origin/main`。
-2. （可选）本机先跑一遍生产镜像：
-
-   ```bash
-   just nas-build      # 构建 server + ML 两个镜像（首次较慢，之后有缓存）
-   just local-up       # 用同一份 nas/compose.yaml 在本机起 http://localhost:2283
-   just local-down     # 自测完停掉（加 -v 连数据一起删）
-   ```
-
-   还没提交时可以 `ALLOW_DIRTY=1 just nas-build` 先试，tag 会带 `-dirty-<改动哈希>`。
-
-3. 部署到 NAS：
-
-   ```bash
-   just nas-release    # 检查 → 构建 → 直传 → 启动并等待 healthy
-   ```
-
-   只改了 server 时可以分步执行节省时间：`just nas-build server` → `just nas-push server` → …
-   但 `nas-up` 要求两个镜像在 NAS 上都有同一个 tag，所以分步时 ML 镜像也要以新 tag 构建 / 传输一次
-   （ML 构建有缓存，很快）。
-
-4. 验证：打开 Web，看「管理 → 服务器状态」、跑一下相关功能；`just nas-logs immich-server` 看日志。
+1. 提交并 `git push` 到 `origin/main`。
+2. GitHub Actions 的 `imemory images`（`.github/workflows/imemory-images.yml`）自动构建
+   `ghcr.io/jh-wen/imemory-server` 与 `ghcr.io/jh-wen/imemory-machine-learning`（cpu，linux/amd64），
+   打上 `<版本>-<sha>` 和 `main` 两个 tag。只改文档、`nas/`、`justfile`、`mobile/` 的提交不触发构建。
+   `just ci` 查看进度。
+3. `just nas-release`：等当前提交的构建完成，然后让 NAS 拉取并启动，等待 healthy。
+4. 验证：打开 http://wengreen.local:2283 ，看「管理 → 服务器状态」、跑一下相关功能；`just nas-logs immich-server` 看日志。
 5. 出问题：`just nas-rollback`（回到上一个 tag）。**带数据库迁移的版本回滚前先恢复数据库备份**，见 `nas-deploy.md`。
 6. 定期 `just nas-prune` 清理 NAS 上的旧镜像。
 
+想在推送之前先验证生产镜像：`just local-build` 在本机构建同名镜像，`just local-up` 用同一份 `nas/compose.yaml`
+在 http://localhost:2283 起一套（未提交的改动可以 `ALLOW_DIRTY=1 just local-build`）。
+
 ## 7. CI（GitHub Actions）
 
-`.github/workflows/` 原样来自上游，是为 immich 官方仓库设计的。首次推送 `v3.4.2` 到本仓库时的实际表现：
+仓库是公开的，GitHub Actions 的 Linux runner 免费，公开的 GHCR 包也不占存储配额。
 
-| 工作流                                                                                                       | 结果               | 说明                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Test`（`test.yml`）                                                                                         | 绝大部分 job 通过  | **有用**：server 单测 + lint、medium、OpenAPI / SQL 一致性检查、web / ML 单测、e2e 都在 GitHub 的 Linux runner 上跑，弥补了 Windows 上跑不全的问题。`Lint Web`（`mich` runner）和 ML e2e（`pokedex-*` runner）依赖上游自托管 runner，会一直排队直到超时 |
-| `Docker`（`docker.yml`）                                                                                     | 失败 / 排队        | 推送 ghcr 失败；openvino / rocm 等变体排队等上游的大型 runner。本分支在本地构建，不需要                                                                                                                                                                 |
-| `Build Mobile`                                                                                               | 排队 / 进行中      | Android 等上游自托管 runner；本分支不自建 App                                                                                                                                                                                                           |
-| `Static Code Analysis`                                                                                       | 失败               | Dart 分析在上游环境之外不稳定                                                                                                                                                                                                                           |
-| `CodeQL`、`Zizmor`、`Docs build`、`CLI Build`                                                                | 通过               | 无害，但对本分支价值不大                                                                                                                                                                                                                                |
-| `Docs deploy`                                                                                                | 失败               | 需要上游的 Cloudflare 凭据                                                                                                                                                                                                                              |
-| `Prepare new release`、`Merge translations`、`Weblate checks`、`Update F-Droid Repo`、`Update Immich SDK` 等 | 手动或特定事件触发 | 只对官方仓库有意义                                                                                                                                                                                                                                      |
+| 工作流                                                                                                       | 来源           | 在本仓库的表现                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `imemory images`                                                                                             | **本分支新增** | 构建并推送 NAS 用的两个镜像，见上一节                                                                                                                                                                                                      |
+| `Test`                                                                                                       | 上游           | **有用**：server 单测 + lint、medium、OpenAPI / SQL 一致性检查、web / ML 单测、e2e 都在 Linux runner 上跑，弥补 Windows 上跑不全的问题。`Lint Web` 和 ML e2e 两个 job 指定了上游自托管的 runner（`mich`、`pokedex-*`），会一直排队直到超时 |
+| `Docker`                                                                                                     | 上游           | 失败：把仓库所有者 `JH-Wen` 原样拼进镜像名，而镜像名必须小写；即便修好，它构建的是官方那套多架构 + 6 种 ML 加速版本，openvino / rocm 还要等上游自托管的大型 runner。由 `imemory images` 取代                                               |
+| `Build Mobile`                                                                                               | 上游           | 只在改了 mobile 时有实际 job：Android 在上游自托管 runner `mich` 上跑（排队），iOS 需要上游的签名证书（失败）                                                                                                                              |
+| `Static Code Analysis`                                                                                       | 上游           | 只在改了 mobile 时有实际 job：DCM（Dart Code Metrics）需要上游的付费 license key，失败                                                                                                                                                     |
+| `Docs deploy`                                                                                                | 上游           | 每次 `Docs build` 后触发，需要上游的 Cloudflare 凭据，失败                                                                                                                                                                                 |
+| `CodeQL`、`Zizmor`、`Docs build`、`CLI Build`、`Migration Order`                                             | 上游           | 通过，无害                                                                                                                                                                                                                                 |
+| `Prepare new release`、`Merge translations`、`Weblate checks`、`Update F-Droid Repo`、`Update Immich SDK` 等 | 上游           | 手动或特定事件触发，只对官方仓库有意义                                                                                                                                                                                                     |
 
-建议：只保留 `Test`，其余在 GitHub 上禁用（`gh workflow disable "<名称>" -R JH-Wen/imemory`）。
+注意上游的工作流都配置了 `concurrency` 的 `cancel-in-progress`：连续推送时旧的运行会被取消，显示为 cancelled，属于正常现象。
+
+失败 / 排队的上游工作流可以在 GitHub 上禁用（`gh workflow disable "<名称>" -R JH-Wen/imemory`），
 禁用状态保存在 GitHub 上、不改仓库文件，不会和上游对工作流的更新冲突。
-推送后在 Actions 页面看 `Test` 的结果，作为本地测试之外的第二道检查；本分支的发布门槛仍以本地 lint / 测试 + 本地构建为准。
 
 ## 8. 同步上游
 

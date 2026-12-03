@@ -1,7 +1,7 @@
 # 开发指南
 
 imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支：在上游正式版的基础上加入自己的功能，
-镜像在本地构建、直传到局域网内的 UGREEN NAS 上运行，不使用任何官方镜像。
+镜像由本仓库的 GitHub Actions 构建、推到自己的 GHCR，再由局域网内的 UGREEN NAS（DXP8800 Plus）拉取运行，不使用任何官方 immich 镜像。
 
 这个文件包含项目结构、开发准则、测试与发布流程。开发时务必遵守，详细流程见 `docs/imemory/`：
 
@@ -20,21 +20,22 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 
 ## 项目结构
 
-| 目录                | 内容                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| `server/`           | NestJS + Kysely + PostgreSQL 的 API 与后台任务（同一镜像，按 worker 区分 api / microservices） |
-| `web/`              | SvelteKit SPA（SSR 关闭）、Svelte 5 runes、Tailwind、`@immich/ui`、`@tanstack/svelte-query`    |
-| `machine-learning/` | FastAPI + ONNX Runtime 的推理服务：CLIP 智能搜索、人脸识别、OCR，用 uv 管理                    |
-| `mobile/`           | Flutter App（Riverpod、Drift、auto_route、pigeon），通过 `native/` 调 Rust                     |
-| `native/`           | Rust 核心：图片解码、mobile 的 FFI、server 的 Node addon                                       |
-| `e2e/`              | 真实 docker 栈上的端到端测试：vitest（API）+ Playwright（浏览器）                              |
-| `packages/`         | `@immich/sdk`（由 OpenAPI 生成的 TS 客户端）、`@immich/cli`、插件 SDK / 核心插件、发布脚本     |
-| `open-api/`         | OpenAPI spec 与 Dart 客户端生成                                                                |
-| `i18n/`             | 翻译文件（`en.json` 为源）                                                                     |
-| `docs/`             | 上游的 Docusaurus 文档站（`docs/docs/`）；`docs/imemory/` 是本分支自己的文档                   |
-| `docker/`           | 上游的 compose（开发 / 生产 / 硬件加速片段）                                                   |
-| `nas/`              | **imemory 自有**：NAS 编排文件、部署脚本、配置模板                                             |
-| `justfile`          | **imemory 自有**：常用指令的短名，`just` 查看全部                                              |
+| 目录                                   | 内容                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `server/`                              | NestJS + Kysely + PostgreSQL 的 API 与后台任务（同一镜像，按 worker 区分 api / microservices） |
+| `web/`                                 | SvelteKit SPA（SSR 关闭）、Svelte 5 runes、Tailwind、`@immich/ui`、`@tanstack/svelte-query`    |
+| `machine-learning/`                    | FastAPI + ONNX Runtime 的推理服务：CLIP 智能搜索、人脸识别、OCR，用 uv 管理                    |
+| `mobile/`                              | Flutter App（Riverpod、Drift、auto_route、pigeon），通过 `native/` 调 Rust                     |
+| `native/`                              | Rust 核心：图片解码、mobile 的 FFI、server 的 Node addon                                       |
+| `e2e/`                                 | 真实 docker 栈上的端到端测试：vitest（API）+ Playwright（浏览器）                              |
+| `packages/`                            | `@immich/sdk`（由 OpenAPI 生成的 TS 客户端）、`@immich/cli`、插件 SDK / 核心插件、发布脚本     |
+| `open-api/`                            | OpenAPI spec 与 Dart 客户端生成                                                                |
+| `i18n/`                                | 翻译文件（`en.json` 为源）                                                                     |
+| `docs/`                                | 上游的 Docusaurus 文档站（`docs/docs/`）；`docs/imemory/` 是本分支自己的文档                   |
+| `docker/`                              | 上游的 compose（开发 / 生产 / 硬件加速片段）                                                   |
+| `nas/`                                 | **imemory 自有**：NAS 编排文件、部署脚本、配置模板                                             |
+| `.github/workflows/imemory-images.yml` | **imemory 自有**：构建 NAS 用的镜像并推到 GHCR                                                 |
+| `justfile`                             | **imemory 自有**：常用指令的短名，`just` 查看全部                                              |
 
 构建 / lint / 测试 / 代码生成在上游一律经 [mise](https://mise.jdx.dev) 执行（`mise //<目录>:<任务>`，
 `mise tasks ls --all` 列出全部），justfile 只是给常用的 mise 任务起了短名。NAS 构建与部署只需要 docker，不需要 mise。
@@ -140,13 +141,14 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
 
 1. 开发：`just dev` 起热重载开发栈（http://localhost:3000），或 `just web-remote <NAS 地址>` 只跑前端。
 2. 测试：相关单测 + lint；涉及 API / 任务 / 数据库时补 e2e 或 medium 测试。
-3. 本地验证生产镜像：`ALLOW_DIRTY=1 just nas-build` + `just local-up`（http://localhost:2283）。
-4. 提交并推送到 `origin/main`，然后 `just nas-release`：构建 → 直传 NAS → 启动并等待 healthy。
+3. （可选）本地验证生产镜像：`just local-build` + `just local-up`（http://localhost:2283）。
+4. 提交并推送到 `origin/main`，CI（`imemory images`）自动构建镜像推到 `ghcr.io/jh-wen/imemory-*`；
+   然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（http://wengreen.local:2283）。
    镜像 tag 是 `<版本>-<提交 sha>`，出问题 `just nas-rollback`。
 
-上游 `.github/workflows/` 的 CI 是为 immich 官方仓库设计的。其中 `Test` 工作流在本仓库基本可用（server / web / ML
-单测、medium、e2e 都在 Linux runner 上跑），推送后可以看它的结果；Docker、Mobile 等依赖上游的 runner 和凭据，
-不可用。发布门槛以**本地 lint / 测试 + 本地构建**为准，详见 `docs/imemory/workflow.md` 的 CI 一节。
+CI：`.github/workflows/imemory-images.yml` 是本分支自己的镜像构建；其余工作流来自上游、为 immich 官方仓库设计。
+其中 `Test` 在本仓库基本可用（server / web / ML 单测、medium、e2e 都在 Linux runner 上跑），推送后可以看它的结果；
+上游的 Docker、Mobile 等依赖上游的 runner 和凭据，不可用。详见 `docs/imemory/workflow.md` 的 CI 一节。
 
 ## AI Agent 与用户交互须知
 
