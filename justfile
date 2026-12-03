@@ -182,6 +182,27 @@ mobile-lint:
     mise //mobile:analyze:dart
     mise //mobile:format
 
+alias apk := android-apk
+
+# 触发 GitHub Actions 在 ubuntu-latest 上构建安卓 APK，等它结束并把产物下载到 mobile/build/imemory-apk/
+# 用法：just apk [分支]（默认 main），签名与安装说明见 docs/imemory/android.md
+android-apk ref="main":
+    @set -eu; \
+    ref="{{ ref }}"; \
+    gh workflow run imemory-android.yml -R JH-Wen/imemory --ref "$$ref"; \
+    run_id=""; \
+    for _ in $(seq 1 20); do \
+      run_id="$$(gh run list -R JH-Wen/imemory -w imemory-android.yml -b "$$ref" -L 1 --json databaseId --jq '.[0].databaseId // empty')"; \
+      [ -n "$$run_id" ] && break; \
+      sleep 3; \
+    done; \
+    [ -n "$$run_id" ] || { echo "没找到刚触发的运行，去 https://github.com/JH-Wen/imemory/actions 看看" >&2; exit 1; }; \
+    echo "运行：https://github.com/JH-Wen/imemory/actions/runs/$$run_id"; \
+    gh run watch "$$run_id" -R JH-Wen/imemory --exit-status; \
+    rm -rf mobile/build/imemory-apk; \
+    gh run download "$$run_id" -R JH-Wen/imemory -n imemory-android-apk -D mobile/build/imemory-apk; \
+    ls -lh mobile/build/imemory-apk
+
 # ---------------------------------------------------------------------------
 # 跨模块
 # ---------------------------------------------------------------------------

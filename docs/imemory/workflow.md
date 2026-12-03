@@ -145,15 +145,16 @@ imemory 不使用这套流程，只跟随它产出的正式 tag。
 
 仓库是公开的，GitHub Actions 的 Linux runner 免费，公开的 GHCR 包也不占存储配额。
 上游的工作流是为 immich 官方仓库写的，很多依赖官方自己的构建服务器（自托管 runner）、密钥或付费授权，
-在本仓库跑不了。本分支只保留下面 5 个，其余已删除：
+在本仓库跑不了。本分支只保留下面 6 个，其余已删除：
 
 | 工作流                                          | 状态                       | 说明                                                                                                                                                                                             |
 | ----------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `imemory images`（`imemory-images.yml`）        | 本分支新增                 | push 到 main 时构建 NAS 用的两个镜像推到 GHCR，取代了上游的 `docker.yml`                                                                                                                         |
+| `imemory android`（`imemory-android.yml`）      | 本分支新增                 | 手动触发，在 `ubuntu-latest` 上构建自建安卓 APK（artifact，可选挂 Release）。签名与安装见 [android.md](android.md)                                                                               |
 | `Test`（`test.yml`）                            | 保留，已修改               | server / web / ML 单测与 lint、medium、OpenAPI / SQL 一致性检查、e2e。改动：`Lint Web` 从上游自托管 runner `mich` 改到 `ubuntu-latest`；删掉只能在上游 GPU 服务器上跑的 ML e2e（`e2e-tests-ml`） |
 | `Static Code Analysis`（`static_analysis.yml`） | 保留，已修改               | 改了 mobile 时运行。去掉了需要付费授权的 DCM，只用 Dart 官方分析器 `dart analyze` + `dart format`（本地对应 `just mlint`）                                                                       |
 | `Migration Order`（`migration-order.yml`）      | 保留                       | 检查数据库迁移的 `ORDER` 文件只追加不修改，自己加迁移时有用                                                                                                                                      |
-| `Build Mobile`（`build-mobile.yml`）            | 保留，**在 GitHub 上禁用** | Android 依赖上游自托管 runner、iOS 依赖上游签名证书。以后要自己出 APK / iOS 包时再改造它                                                                                                         |
+| `Build Mobile`（`build-mobile.yml`）            | 保留，**在 GitHub 上禁用** | Android 依赖上游自托管 runner、iOS 依赖上游签名证书。安卓 APK 改由 `imemory android` 构建；iOS 暂时没有自建方案                                                                                  |
 
 已删除的上游工作流：Docker（由 `imemory images` 取代）、CLI 构建、SDK 发布、文档构建 / 部署 / 销毁、
 发版相关（Prepare / Draft release、F-Droid、合并翻译、Weblate）、PR 管理相关（自动关闭、backport、打标签、

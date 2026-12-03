@@ -82,7 +82,10 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 
 ### mobile / native
 
-- imemory 目前**不自建 App**，手机上用官方 Immich App 连接自己的服务器。因此**服务端 API 必须保持对官方 App 兼容**（见下文「API 兼容」）。
+- imemory 自建安卓 APK：`just apk`（工作流 `.github/workflows/imemory-android.yml`）在 GitHub 托管的
+  `ubuntu-latest` 上构建，applicationId `com.jhwen.imemory`、显示名 iMemory，可与官方 Immich App 共存；
+  签名、安装与已知限制见 `docs/imemory/android.md`。iOS 目前不自建。
+- 手机上也可能继续用官方 Immich App，因此**服务端 API 必须保持对官方 App 兼容**（见下文「API 兼容」）。
 - 将来要改 App 时：切分支后先 `mise //mobile:checkout`；生成的 Dart 代码都被 gitignore，不要手改；
   新代码按 `lib/domain` → `lib/infrastructure` → `lib/presentation` 分层，顶层 `lib/pages` 等目录是遗留代码。
 
