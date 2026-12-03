@@ -215,9 +215,22 @@ jobs:
           TAG: ${{ inputs.release_tag }}
           SHA: ${{ needs.build.outputs.sha }}
         run: |
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            if ref_out="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" 2>&1)"; then
-              target="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          enc_tag="$(jq -rn --arg v "$TAG" '$v|@uri')"
+          release_exists=false
+          if rel_out="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$enc_tag" 2>&1)"; then
+            release_exists=true
+          elif [[ "$rel_out" != *"HTTP 404"* ]]; then
+            echo "::error::查询 Release $TAG 失败：$rel_out"
+            exit 1
+          fi
+
+          if [[ "$release_exists" == false ]]; then
+            if ref_out="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$enc_tag" 2>&1)"; then
+              ref_type="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$enc_tag" --jq '.object.type')"
+              target="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$enc_tag" --jq '.object.sha')"
+              if [[ "$ref_type" == "tag" ]]; then
+                target="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$target" --jq '.object.sha')"
+              fi
               if [[ "$target" != "$SHA" ]]; then
                 echo "::error::tag $TAG 已指向 $target，与本次构建的 $SHA 不一致，拒绝创建指向其他提交的 Release"
                 exit 1
