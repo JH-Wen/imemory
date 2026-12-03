@@ -129,7 +129,7 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
 - 使用第三方库时以最新文档为准（可以用 context7 的 MCP 工具查）。
 - 不要过度抽象：只有一个真实使用者时，直接把逻辑写在它所属的模块里。
 - **每次开发任务后按改动范围运行 lint 并修复**：server → `just slint`；web → `just wlint`；
-  machine-learning → `just mllint`；改了 API → `just oapi`；改了翻译 → `just i18n`。
+  machine-learning → `just mllint`；mobile → `just mlint`；改了 API → `just oapi`；改了翻译 → `just i18n`。
 - **测试只跑与改动相关的部分**，到文件级：`just stest src/services/smart-info.service.spec.ts`。
   全量单测较慢，需要时再跑；e2e 需要先 `just e2e-up` 起测试环境。
 - 改了模型默认值、系统配置默认值等，记得同步修改依赖默认值的单元测试。
@@ -146,9 +146,9 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
    然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（http://wengreen.local:2283）。
    镜像 tag 是 `<版本>-<提交 sha>`，出问题 `just nas-rollback`。
 
-CI：`.github/workflows/imemory-images.yml` 是本分支自己的镜像构建；其余工作流来自上游、为 immich 官方仓库设计。
-其中 `Test` 在本仓库基本可用（server / web / ML 单测、medium、e2e 都在 Linux runner 上跑），推送后可以看它的结果；
-上游的 Docker、Mobile 等依赖上游的 runner 和凭据，不可用。详见 `docs/imemory/workflow.md` 的 CI 一节。
+CI：本分支只保留 5 个工作流——`imemory images`（构建镜像推 GHCR）、`Test`、`Static Code Analysis`（只用
+Dart 官方分析器，不用 DCM）、`Migration Order`，以及暂时禁用的 `Build Mobile`；其余上游工作流已删除。
+详见 `docs/imemory/workflow.md` 的 CI 一节。
 
 ## AI Agent 与用户交互须知
 

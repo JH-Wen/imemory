@@ -168,6 +168,17 @@ ml-lint:
     mise //machine-learning:check
 
 # ---------------------------------------------------------------------------
+# mobile（Flutter）
+# ---------------------------------------------------------------------------
+
+alias mlint := mobile-lint
+
+# Dart 官方分析器 + 格式检查（与 CI 的 Static Code Analysis 一致，不使用 DCM）
+mobile-lint:
+    mise //mobile:analyze:dart
+    mise //mobile:format
+
+# ---------------------------------------------------------------------------
 # 跨模块
 # ---------------------------------------------------------------------------
 
@@ -318,8 +329,16 @@ upstream-check:
 
 alias up-merge := upstream-merge
 
+# 本分支删掉了用不着的上游工作流；上游改了这些文件时会出现「我方删除」冲突，这里自动保持删除，
+# 上游新增的工作流会被列出来，需要自己判断要不要留（不要就 git rm 后提交）。
+
 # 合并上游的某个发布 tag 到当前分支：just upstream-merge v3.5.0
 upstream-merge tag:
     @test -z "$(git status --porcelain)" || { echo "工作区不干净，先提交或 stash" >&2; exit 1; }
     git fetch upstream --tags --quiet
-    git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" {{ tag }}
+    git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" {{ tag }} || true
+    @for f in $(git status --porcelain | awk '$1 == "DU" && $2 ~ /^\.github\/workflows\// {print $2}'); do echo "上游改了已删除的工作流 $f，保持删除"; git rm -q "$f"; done
+    @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单）：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
+    @if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit --no-edit -q; fi
+    @git diff --name-only --diff-filter=A ORIG_HEAD HEAD -- .github/workflows | sed 's/^/注意：上游新增了工作流 /'
+    @git log --oneline -1

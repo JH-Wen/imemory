@@ -144,22 +144,25 @@ imemory 不使用这套流程，只跟随它产出的正式 tag。
 ## 7. CI（GitHub Actions）
 
 仓库是公开的，GitHub Actions 的 Linux runner 免费，公开的 GHCR 包也不占存储配额。
+上游的工作流是为 immich 官方仓库写的，很多依赖官方自己的构建服务器（自托管 runner）、密钥或付费授权，
+在本仓库跑不了。本分支只保留下面 5 个，其余已删除：
 
-| 工作流                                                                                                       | 来源           | 在本仓库的表现                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `imemory images`                                                                                             | **本分支新增** | 构建并推送 NAS 用的两个镜像，见上一节                                                                                                                                                                                                      |
-| `Test`                                                                                                       | 上游           | **有用**：server 单测 + lint、medium、OpenAPI / SQL 一致性检查、web / ML 单测、e2e 都在 Linux runner 上跑，弥补 Windows 上跑不全的问题。`Lint Web` 和 ML e2e 两个 job 指定了上游自托管的 runner（`mich`、`pokedex-*`），会一直排队直到超时 |
-| `Docker`                                                                                                     | 上游           | 失败：把仓库所有者 `JH-Wen` 原样拼进镜像名，而镜像名必须小写；即便修好，它构建的是官方那套多架构 + 6 种 ML 加速版本，openvino / rocm 还要等上游自托管的大型 runner。由 `imemory images` 取代                                               |
-| `Build Mobile`                                                                                               | 上游           | 只在改了 mobile 时有实际 job：Android 在上游自托管 runner `mich` 上跑（排队），iOS 需要上游的签名证书（失败）                                                                                                                              |
-| `Static Code Analysis`                                                                                       | 上游           | 只在改了 mobile 时有实际 job：DCM（Dart Code Metrics）需要上游的付费 license key，失败                                                                                                                                                     |
-| `Docs deploy`                                                                                                | 上游           | 每次 `Docs build` 后触发，需要上游的 Cloudflare 凭据，失败                                                                                                                                                                                 |
-| `CodeQL`、`Zizmor`、`Docs build`、`CLI Build`、`Migration Order`                                             | 上游           | 通过，无害                                                                                                                                                                                                                                 |
-| `Prepare new release`、`Merge translations`、`Weblate checks`、`Update F-Droid Repo`、`Update Immich SDK` 等 | 上游           | 手动或特定事件触发，只对官方仓库有意义                                                                                                                                                                                                     |
+| 工作流                                          | 状态                       | 说明                                                                                                                                                                                             |
+| ----------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `imemory images`（`imemory-images.yml`）        | 本分支新增                 | push 到 main 时构建 NAS 用的两个镜像推到 GHCR，取代了上游的 `docker.yml`                                                                                                                         |
+| `Test`（`test.yml`）                            | 保留，已修改               | server / web / ML 单测与 lint、medium、OpenAPI / SQL 一致性检查、e2e。改动：`Lint Web` 从上游自托管 runner `mich` 改到 `ubuntu-latest`；删掉只能在上游 GPU 服务器上跑的 ML e2e（`e2e-tests-ml`） |
+| `Static Code Analysis`（`static_analysis.yml`） | 保留，已修改               | 改了 mobile 时运行。去掉了需要付费授权的 DCM，只用 Dart 官方分析器 `dart analyze` + `dart format`（本地对应 `just mlint`）                                                                       |
+| `Migration Order`（`migration-order.yml`）      | 保留                       | 检查数据库迁移的 `ORDER` 文件只追加不修改，自己加迁移时有用                                                                                                                                      |
+| `Build Mobile`（`build-mobile.yml`）            | 保留，**在 GitHub 上禁用** | Android 依赖上游自托管 runner、iOS 依赖上游签名证书。以后要自己出 APK / iOS 包时再改造它                                                                                                         |
+
+已删除的上游工作流：Docker（由 `imemory images` 取代）、CLI 构建、SDK 发布、文档构建 / 部署 / 销毁、
+发版相关（Prepare / Draft release、F-Droid、合并翻译、Weblate）、PR 管理相关（自动关闭、backport、打标签、
+标题检查、自动格式化、缓存清理、OpenAPI 变更检查）、issue 查重、CodeQL、Zizmor。
+
+删除上游文件的代价是合并上游时可能出现「我方删除、上游修改」的冲突；`just upstream-merge` 会自动保持删除，
+并列出上游新增的工作流供判断。
 
 注意上游的工作流都配置了 `concurrency` 的 `cancel-in-progress`：连续推送时旧的运行会被取消，显示为 cancelled，属于正常现象。
-
-失败 / 排队的上游工作流可以在 GitHub 上禁用（`gh workflow disable "<名称>" -R JH-Wen/imemory`），
-禁用状态保存在 GitHub 上、不改仓库文件，不会和上游对工作流的更新冲突。
 
 ## 8. 同步上游
 
