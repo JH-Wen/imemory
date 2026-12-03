@@ -19,17 +19,21 @@ default:
 
 alias setup := dev-setup
 
-# 首次准备：信任并安装 mise 管理的工具链（node / pnpm / java 等），再装 JS 依赖
+# 首次准备：信任并安装 mise 管理的工具链（node / pnpm / java 等），装 JS 依赖，
+
+# 并构建 server / web 测试依赖的工作区包（@immich/sdk、@immich/plugin-sdk 等）
 dev-setup:
     mise trust
     mise install
     mise exec -- pnpm install
+    mise //:plugins
 
 alias refresh := dev-refresh
 
 # 切换分支或同步上游之后跑一次：重装依赖并重新生成 OpenAPI 客户端
 dev-refresh:
     mise exec -- pnpm install
+    mise //:plugins
     mise //:open-api
 
 # ---------------------------------------------------------------------------
@@ -149,9 +153,9 @@ web-fix:
 
 alias mlinstall := ml-install
 
-# 用 uv 安装 ML 依赖
+# 用 uv 安装 ML 依赖（含 CPU 版 onnxruntime，与 CI 一致；测试收集阶段就需要它）
 ml-install:
-    mise //machine-learning:install
+    mise //machine-learning:install --extra cpu
 
 alias mltest := ml-test
 
@@ -256,13 +260,21 @@ nas-deploy tag="":
 
 alias nrb := nas-rollback
 
-# 回滚到上一个 tag（或指定 tag）。注意数据库迁移只能前进
+# 回滚：上次部署失败则回到最后健康的部署，否则回到上一个健康部署；也可指定部署记录或 tag
 nas-rollback tag="":
     @bash nas/scripts/nas.sh rollback {{ tag }}
 
+alias nrestore := nas-restore-db
+
+# 用法：just nas-restore-db immich-db-backup-<时间>-v<版本>-pg<版本>.sql.gz [部署记录或 tag]
+
+# 跨数据库迁移的回滚：恢复迁移前的数据库备份并启动旧版本（不传目标则同 nas-rollback 的默认目标）
+nas-restore-db backup target="":
+    @bash nas/scripts/nas.sh restore-db {{ quote(backup) }} {{ quote(target) }}
+
 alias nps := nas-status
 
-# 当前运行的 tag 与容器状态
+# 当前 tag、回滚记录与容器状态
 nas-status:
     @bash nas/scripts/nas.sh status
 
@@ -286,9 +298,15 @@ nas-prune:
 
 alias ndown := nas-down
 
-# 停止 NAS 上的服务（不删除数据）
+# 停止 NAS 上的服务（compose stop：保留容器、数据和待处理任务；再启动用 just nas-start）
 nas-down:
     @bash nas/scripts/nas.sh down
+
+alias nstart := nas-start
+
+# 重新启动 nas-down 停掉的服务（还是原来的版本；数据库恢复没收尾时会拒绝并提示）
+nas-start:
+    @bash nas/scripts/nas.sh start
 
 alias ci := ci-status
 
@@ -334,11 +352,14 @@ alias up-merge := upstream-merge
 
 # 合并上游的某个发布 tag 到当前分支：just upstream-merge v3.5.0
 upstream-merge tag:
+    @[[ "{{ tag }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "只能合并上游的正式发布 tag（vX.Y.Z），收到：{{ tag }}" >&2; exit 1; }
     @test -z "$(git status --porcelain)" || { echo "工作区不干净，先提交或 stash" >&2; exit 1; }
-    git fetch upstream --tags --quiet
-    git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" {{ tag }} || true
+    @# 直接从 upstream 取这个 tag 到独立的引用下，确保合并的是上游真实发布的提交，而不是本地同名 tag
+    git fetch --no-tags upstream "+refs/tags/{{ tag }}:refs/imemory/upstream/{{ tag }}"
+    @git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" "refs/imemory/upstream/{{ tag }}" || [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] || { echo "合并失败（不是冲突），见上面的 git 输出" >&2; exit 1; }
     @for f in $(git status --porcelain | awk '$1 == "DU" && $2 ~ /^\.github\/workflows\// {print $2}'); do echo "上游改了已删除的工作流 $f，保持删除"; git rm -q "$f"; done
-    @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单）：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
+    @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单），解决后 git commit：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
     @if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit --no-edit -q; fi
+    @git merge-base --is-ancestor "refs/imemory/upstream/{{ tag }}" HEAD || { echo "合并没有完成：{{ tag }} 还不是 HEAD 的祖先" >&2; exit 1; }
     @git diff --name-only --diff-filter=A ORIG_HEAD HEAD -- .github/workflows | sed 's/^/注意：上游新增了工作流 /'
     @git log --oneline -1

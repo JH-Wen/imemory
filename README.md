@@ -8,7 +8,7 @@ Images are built by this repo's GitHub Actions, pushed to its own GHCR and pulle
 What differs from upstream:
 
 - Default smart search (CLIP) model is the multilingual `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`, so searches work in Chinese, Japanese and English.
-- `.github/workflows/imemory-images.yml` + `nas/` + `justfile`: CI builds `ghcr.io/jh-wen/imemory-*` on every push to main; `just nas-release` / `just nas-rollback` deploy or roll back on the NAS.
+- `.github/workflows/imemory-images.yml` + `nas/` + `justfile`: CI builds `ghcr.io/jh-wen/imemory-*` on pushes to main that change the app (docs, `nas/` and `mobile/` changes are skipped); `just nas-release` / `just nas-rollback` deploy or roll back on the NAS.
 
 Docs (Chinese): [workflow](docs/imemory/workflow.md) · [NAS deployment](docs/imemory/nas-deploy.md) · [customizations](docs/imemory/README.md) · [AGENTS.md](AGENTS.md)
 

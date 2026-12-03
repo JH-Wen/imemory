@@ -47,7 +47,7 @@ git push ──► GitHub Actions（imemory images）──► ghcr.io/jh-wen/im
 ### 本机侧
 
 ```bash
-cp nas/nas.env.example nas/nas.env    # NAS_HOST=wen@wengreen.local，NAS_SSH_KEY=~/.ssh/id_wen
+cp nas/nas.env.example nas/nas.env    # 模板里已是这台 NAS 的值（wen@wengreen.local、~/.ssh/id_wen），换机器时改
 just nas-check                        # 检查 SSH、docker、compose、CPU 架构
 just nas-init                         # 在 NAS 上创建部署目录并生成 .env
 ```
@@ -66,28 +66,45 @@ just nas-init                         # 在 NAS 上创建部署目录并生成 .
 ## 2. 日常发布
 
 ```bash
-git push            # 推送后 CI 自动构建镜像（server 约十几到二十分钟，有缓存会快很多）
-just nas-release    # 等当前提交的 CI 构建完成 → 让 NAS 拉取并启动 → 等待 healthy
+git push            # 改了应用代码的推送会触发 CI 构建镜像（server 约十几到二十分钟，有缓存会快很多）
+just nas-release    # 等当前提交的 CI 构建完成 → 让 NAS 拉取并启动这个提交的镜像 → 等全部容器健康
 ```
 
-`nas-release` / `nas-deploy` 会：
+镜像只有不可变的提交 tag（`<版本>-<sha>`），不发布 `main` / `latest` 这类会变的 tag。
+只改了文档、`nas/`、`justfile`、`mobile/` 的推送不触发构建，这时 `nas-release` 会确认改动确实都不需要构建，
+再部署上一次构建成功的镜像（编排文件用当前的）。
 
-1. 上传 `nas/compose.yaml` 和上游的硬件加速片段到 `/volume1/docker/imemory`；
-2. 把 NAS 上 `.env` 里的 `IMEMORY_TAG` 改成新 tag，原来的值记到 `IMEMORY_PREVIOUS_TAG`；
-3. `docker compose pull` + `docker compose up -d`，并轮询 `imemory_server` 的 healthcheck。
+`nas-release` / `nas-deploy` 的步骤（前两步失败时线上的编排文件和 `.env` 都不会被改动）：
 
-因为 tag 记在 NAS 的 `.env` 里，NAS 重启或在 NAS 上手动 `docker compose up -d` 都会起同一个版本。
-只改了文档等不触发构建的提交，`nas-release` 会部署 main 上最近一次构建成功的版本。
+1. 把 `nas/compose.yaml`、上游的硬件加速片段和「只改了 tag 的候选 `.env`」放进 `/volume1/docker/imemory/.staging/`，
+   校验编排解析出的两个应用镜像确实是目标 tag；
+2. 只拉取 NAS 上还没有的镜像（已有的直接用，GHCR 暂时不可用也不影响已有版本）；
+3. 替换线上编排文件和 `.env`，`docker compose up -d`；
+4. 等**全部容器**都在运行、带健康检查的都变成 healthy（`imemory_server` 首次启动要跑数据库迁移）；
+5. 通过后把这次实际用的编排文件存进 `releases/<部署编号>/`，再更新回滚记录。
 
-| 指令                    | 作用                                                                              |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `just ci`               | 最近几次镜像构建                                                                  |
-| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                            |
-| `just nas-status`       | 当前 / 上一个 tag 与容器状态                                                      |
-| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis` |
-| `just nas-images`       | NAS 上已有的 imemory 镜像                                                         |
-| `just nas-prune`        | 删除旧镜像（保留最近 `KEEP_IMAGES` 个与当前 / 上一个 tag）                        |
-| `just nas-down`         | 停止服务（不删数据）                                                              |
+每次部署都有一个部署编号 `<时间>_<tag>`，同一个镜像 tag 的多次发布（比如只改了编排）也能区分。
+
+| 位置                    | 内容                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `.env` 的 `IMEMORY_TAG` | compose 当前使用的 tag。NAS 重启或在 NAS 上手动 `docker compose up -d` 都会起它                 |
+| `deploy.state`          | `IMEMORY_HEALTHY_DEPLOY`（最后一次通过健康检查的部署）、`IMEMORY_PREVIOUS_DEPLOY`（再往前一次） |
+| `.deploying`            | 存在表示上一次部署没有走到健康检查通过                                                          |
+| `releases/<部署编号>/`  | 那次部署实际使用的编排文件与 tag，保留最近 `KEEP_RELEASES`（默认 5）份                          |
+
+回滚记录不放在 `.env` 里：`.env` 会作为环境变量文件传进容器，改它会让容器被重建。
+部署失败时脚本会停下，并打印最后一次健康的部署和恢复方法，回滚记录不会被这次失败冲掉。
+
+| 指令                    | 作用                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `just ci`               | 最近几次镜像构建                                                                                                                  |
+| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                                                                            |
+| `just nas-status`       | 当前 tag、回滚记录、部署记录与容器状态                                                                                            |
+| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`                                                 |
+| `just nas-images`       | NAS 上已有的 imemory 镜像                                                                                                         |
+| `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及当前和各部署记录用到的）；不碰 NAS 上其他应用的镜像                         |
+| `just nas-down`         | 停止服务（`compose stop`：保留容器、数据和待处理任务）                                                                            |
+| `just nas-start`        | 重新启动 `nas-down` 停掉的服务（原来的版本，不会部署别的版本）；数据库恢复没收尾时只启动数据库，并提示用 `just nas-rollback` 收尾 |
 
 UGOS 的 Docker 应用里能在「容器」页看到 `imemory_*` 容器并查看日志、启停；但它们是 compose 命令行创建的，
 不会出现在「项目」页，升级请用上面的指令。
@@ -95,33 +112,86 @@ UGOS 的 Docker 应用里能在「容器」页看到 `imemory_*` 容器并查看
 ### 推送前在本机自测（可选）
 
 ```bash
-just local-build     # 本机构建与 CI 同名的镜像
+just local-build     # 本机构建与 CI 同名的镜像（有未提交 / 未跟踪的文件时拒绝，ALLOW_DIRTY=1 可强制）
 just local-up        # 用同一份 nas/compose.yaml 在 http://localhost:2283 起一套
-just local-down      # 停掉（加 -v 连数据一起删）
+just local-down      # 停掉，数据保留
 ```
+
+`just local-down -v` 会删除本地实例的数据库和模型缓存（docker 卷），但照片目录 `nas/.local/library` 还在；
+要完全重置，再删掉 `nas/.local/` 和 `nas/local.env`。
 
 ## 3. 回滚与数据库备份
 
 ```bash
-just nas-rollback            # 回到 IMEMORY_PREVIOUS_TAG
-just nas-rollback <tag>      # 回到指定 tag
+just nas-rollback                 # 上次部署失败 → 回到最后健康的部署；否则 → 回到上一个健康部署
+just nas-rollback <部署编号或 tag>  # 回到指定的部署（tag 取该 tag 最新的一次部署）
 ```
 
-**immich 的数据库迁移只能前进。** 如果新版本带了迁移（合并了上游新版本，或自己加了迁移），直接回滚到旧镜像
-可能无法启动。这时需要先恢复迁移前的数据库备份：
+回滚使用部署记录里保存的、当时实际用的编排文件；NAS 上已有的镜像不会重新拉取。
 
-1. 备份文件在 `/volume1/photos/imemory/backups/`（immich 自动生成的 `immich-db-backup-*.sql.gz`，默认每天 02:00，保留 14 份）。
-2. 恢复方式见上游文档 `docs/docs/administration/backup-and-restore.md`。
-3. 恢复后再 `just nas-rollback <旧 tag>`。
+### 跨数据库迁移的回滚
 
-所以上线带迁移的版本前，先在「管理 → 任务」手动触发一次数据库备份。
+**immich 的数据库迁移只能前进。** 新版本如果带了迁移（合并了上游新版本，或自己加了迁移），旧版本面对迁移后的数据库
+可能无法启动，必须把数据库恢复到迁移前的备份。这件事用一条命令完成，不要手敲删库命令：
+
+```bash
+just nas-restore-db <备份文件名> [部署编号或 tag]
+```
+
+备份在 `/volume1/photos/imemory/backups/`：immich 自动生成的 `immich-db-backup-<时间>-v<版本>-pg<版本>.sql.gz`，
+默认每天 02:00，保留 14 份。选文件名里 `-v<版本>` 与要回到的版本一致、时间在升级之前的那份。
+**上线带迁移的版本前，先在「管理 → 任务」手动触发一次数据库备份。**
+
+`nas-restore-db` 依次做这些事。**切换数据库之前任何一步失败，线上都不受影响**（应用照常运行，或被自动重新启动）：
+
+1. 准备好旧版本的编排与镜像，并确认它用的数据库镜像和当前运行的一致（拉不到镜像或不一致就什么都不动）；
+2. 检查备份文件存在、压缩包完好；
+3. 应用照常运行的同时，把备份恢复到一个新的临时库，核验：有管理员；备份里执行过的迁移全部是旧版本认识的
+   （选错了备份、比如选了升级之后的那份，会在这里被拒绝）；
+4. **移除** server 和机器学习容器（不只是停止：避免重启策略把新版拉起来）；
+5. 把当前数据库完整备份成 `backups/before-restore-<时间>.sql.gz`（整条管道成功、压缩包校验通过才落盘）；
+6. 写下 `.restored-db` 标记（目标版本、保留的原库名），然后在同一个事务里完成两次改名：
+   原库改名为 `immich_before_restore_<时间>`，临时库改名为 `immich`。改名没有发生时会删掉标记、重启原服务；
+7. 把 `.env` 指向旧版本，再移除 redis 容器清空遗留的任务队列
+   （redis 没有持久化；避免恢复点之后的删除任务按路径删掉恢复出来的照片）；
+8. 用旧版本的编排启动全部服务并等健康检查通过，成功后清除标记。
+
+只要 `.restored-db` 还在，之后的任何一次部署（包括重试）都会先确认数据库是否真的已经切换：
+
+- 没切换：把标记当残留清掉，正常部署；
+- 已切换：恢复还没收尾。`just nas-deploy` 不带参数会直接部署恢复的目标版本；指定别的版本会被拒绝（会再次迁移刚恢复的库），
+  `restore-db` 也会拒绝再次执行，先用 `just nas-rollback` 收尾；
+- 已切换但标记里还没有 `QUEUE_CLEARED=1`（第 7 步中途失败，比如 SSH 断开）：启动服务前先移除 server、机器学习和 redis
+  容器补上清队列。已经清过就不再清——那之后 redis 里可能已经有恢复后新上传的照片产生的任务。
+
+如果第 8 步旧版本没能正常启动，脚本会明确提示「数据库已恢复」，此时 `just nas-rollback` 的默认目标就是这个旧版本，
+**不要回滚到更新的版本**（会再次迁移刚恢复的数据库）。`just nas-status` 也会显示这个状态。
+
+`restore-db` 只处理「目标版本用的是同一个数据库」的情况：目标编排的数据库镜像或数据目录（`DB_DATA_LOCATION`）
+和当前运行的不同时，它会在动任何东西之前拒绝。
+
+备份文件参数传文件名即可（脚本会到 `UPLOAD_LOCATION/backups/` 里找），也可以传 NAS 上的绝对路径。
+
+确认旧版本工作正常后，删除保留的原库（在 NAS 上执行，库名换成实际的；中途放弃时留下的 `immich_restore_<时间>` 临时库同样可以删）：
+
+```bash
+docker exec imemory_postgres psql -U postgres -d postgres -c 'DROP DATABASE "immich_before_restore_<时间>";'
+```
+
+备份时间点之后上传的照片，文件还在磁盘上，但数据库里没有记录：手机 App 会把它们当成未备份的重新上传；
+其他来源的需要重新导入。
+
 照片本身请按 3-2-1 原则另行备份（例如 UGOS 的「同步与备份」到另一块盘 / 云端，或给 `photos` 共享文件夹开快照）。
+数据库备份就在 `photos/imemory/backups` 里，备份照片文件夹时会一起带上。
 
 ## 4. 资源与模型
 
 - 默认的多语言 CLIP 模型（XLM-Roberta-Large-ViT-H-14）推理时约占 4 GB 内存，**不是常驻的**：
   ML 服务在模型闲置 `MACHINE_LEARNING_MODEL_TTL`（默认 300 秒）后卸载模型并重启工作进程，只在建索引、搜索时才占用。
 - 首次使用时 ML 服务会从 Hugging Face 下载模型（数 GB），NAS 需要能访问 huggingface.co。
+- **已有照片库换 CLIP 模型**（包括从上游默认模型升级到本分支的默认值）：server 启动时会按新模型调整向量维度，
+  旧向量随之清空，但**不会自动重建**——表现是旧照片搜不到，不一定有报错。换模型后到「管理 → 任务」对智能搜索点「全部」，
+  等队列跑完再用旧照片验证搜索。本 NAS 是新装的，不受影响。
 
 ## 5. 硬件加速（可选）
 
@@ -140,5 +210,6 @@ DXP8800 Plus 的 Intel 核显可以用来加速：
 | `permission denied ... docker.sock`                    | `wen` 不在 docker 组，见 1 节第 4 步                                                                                      |
 | `nas-deploy` 拉取失败                                  | CI 还没构建完（`just ci`），或 GHCR 包是私有的（见 1 节）                                                                 |
 | 容器反复重启 / unhealthy                               | `just nas-logs immich-server`；常见是 `.env` 里的路径不存在或无权限、数据库密码改过                                       |
+| 旧照片用智能搜索搜不到                                 | 换过 CLIP 模型后旧向量被清空、没有重建：「管理 → 任务」对智能搜索点「全部」，见第 4 节                                    |
 | 智能搜索报维度错误                                     | 换过 CLIP 模型后残留旧数据：在机器学习设置里切回旧模型保存，再切回新模型，然后对智能搜索点「全部」                        |
 | 本机 Docker Desktop 起不来，日志里有 `dockerInference` | Docker Desktop 的已知问题：退出 Docker Desktop，`wsl --shutdown`，删除 `%LOCALAPPDATA%\Docker\run\dockerInference` 后重启 |
