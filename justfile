@@ -188,18 +188,10 @@ alias apk := android-apk
 # 用法：just apk [分支]（默认 main），签名与安装说明见 docs/imemory/android.md
 android-apk ref="main":
     @set -eu; \
-    ref="{{ ref }}"; \
-    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    ref={{ quote(ref) }}; \
     out="$(gh workflow run imemory-android.yml -R JH-Wen/imemory --ref "$ref")"; \
     run_id="$(printf '%s\n' "$out" | sed -n 's|.*/actions/runs/\([0-9][0-9]*\).*|\1|p' | head -n1)"; \
-    if [ -z "$run_id" ]; then \
-      for _ in $(seq 1 30); do \
-        run_id="$(gh run list -R JH-Wen/imemory -w imemory-android.yml -b "$ref" -L 20 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$since\")][0].databaseId // empty")"; \
-        [ -n "$run_id" ] && break; \
-        sleep 3; \
-      done; \
-    fi; \
-    [ -n "$run_id" ] || { echo "没找到刚触发的运行，去 https://github.com/JH-Wen/imemory/actions 看看" >&2; exit 1; }; \
+    [ -n "$run_id" ] || { echo "已经触发构建，但 gh 没返回 run id（gh 版本太旧？）：https://github.com/JH-Wen/imemory/actions" >&2; exit 1; }; \
     echo "运行：https://github.com/JH-Wen/imemory/actions/runs/$run_id"; \
     gh run watch "$run_id" -R JH-Wen/imemory --exit-status; \
     rm -rf mobile/build/imemory-apk; \

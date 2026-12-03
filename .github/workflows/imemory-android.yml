@@ -50,7 +50,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
       # Flutter + 三个 ABI 的 Rust release 构建（LTO）比较占地方，先清掉 runner 上用不到的几个大件。
@@ -144,7 +144,7 @@ jobs:
       - name: Verify applicationId
         run: |
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)"
-          app_id="$("$aapt2" dump badging "mobile/build/${{ steps.apk.outputs.name }}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          app_id="$("$aapt2" dump packagename "mobile/build/${{ steps.apk.outputs.name }}")"
           if [[ "$app_id" != "com.jhwen.imemory" ]]; then
             echo "::error::APK 的 applicationId 是 ${app_id:-未知}，不是 com.jhwen.imemory；选错了 ref（比如上游 tag）？"
             exit 1
@@ -216,9 +216,14 @@ jobs:
           SHA: ${{ needs.build.outputs.sha }}
         run: |
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            existing="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null || true)"
-            if [[ -n "$existing" && "$existing" != "$SHA" ]]; then
-              echo "::error::tag $TAG 已指向 $existing，与本次构建的 $SHA 不一致，拒绝创建指向其他提交的 Release"
+            if ref_out="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" 2>&1)"; then
+              target="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+              if [[ "$target" != "$SHA" ]]; then
+                echo "::error::tag $TAG 已指向 $target，与本次构建的 $SHA 不一致，拒绝创建指向其他提交的 Release"
+                exit 1
+              fi
+            elif [[ "$ref_out" != *"HTTP 404"* ]]; then
+              echo "::error::查询 tag $TAG 失败：$ref_out"
               exit 1
             fi
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$SHA" \

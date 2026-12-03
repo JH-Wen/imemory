@@ -23,6 +23,8 @@ just apk            # 触发 main 上的 imemory android，等它结束并把 AP
 just apk <分支>     # 构建某个分支（工作流文件本身要已经在这个分支上）
 ```
 
+`just apk` 用 `gh workflow run` 返回的 run URL 定位本次运行（gh 2.8x 起会打印），拿不到时会提示去网页看。
+
 也可以去 GitHub 网页 Actions → `imemory android` → Run workflow，或：
 
 ```bash
