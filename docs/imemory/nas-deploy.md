@@ -103,7 +103,7 @@ just nas-release    # 等当前提交的 CI 构建完成 → 让 NAS 拉取并�
 | `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`                         |
 | `just nas-images`       | NAS 上已有的 imemory 镜像                                                                                 |
 | `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及当前和各部署记录用到的）；不碰 NAS 上其他应用的镜像 |
-| `just nas-down`         | 停止服务（不删数据）                                                                                      |
+| `just nas-down`         | 停止服务（`compose stop`：保留容器、数据和待处理任务；再启动用 `just nas-deploy`）                        |
 
 UGOS 的 Docker 应用里能在「容器」页看到 `imemory_*` 容器并查看日志、启停；但它们是 compose 命令行创建的，
 不会出现在「项目」页，升级请用上面的指令。

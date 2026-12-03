@@ -472,7 +472,11 @@ EOF
 
 # 读取 .restored-db 标记里的某个键
 marker_get() {
-    remote "sed -n 's/^$1=//p' $(q "$NAS_DIR/.restored-db") | tail -n1" || die "读取 .restored-db 失败"
+    remote_script "$NAS_DIR/.restored-db" "$1" <<'EOF' || die "读取 .restored-db 失败"
+set -euo pipefail
+[ -f "$1" ] || { echo "标记文件不存在：$1" >&2; exit 1; }
+sed -n "s/^$2=//p" "$1" | tail -n1
+EOF
 }
 
 # restore-db 标记的状态，结果放在全局变量 RESTORE_STATE（不用命令替换，这样里面的 die 能直接终止脚本）：
@@ -499,7 +503,9 @@ check_restored_db() {
 # 恢复已切库但还没收尾时，启动任何 worker 之前确保遗留队列已清空：标记里没有 QUEUE_CLEARED=1 就移除
 # server / ML / redis 并记下来。已经清过就不再清——那之后 redis 里可能已有恢复后新产生的任务
 clear_restored_queue() {
-    [ "$(marker_get QUEUE_CLEARED)" = 1 ] && return 0
+    local cleared
+    cleared="$(marker_get QUEUE_CLEARED)"
+    [ "$cleared" = 1 ] && return 0
     log "restore-db 已切换数据库，但遗留的任务队列还没确认清空：先移除 server / ML / redis"
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose -p $COMPOSE_PROJECT rm -s -f immich-server immich-machine-learning redis </dev/null && printf 'QUEUE_CLEARED=1\n' >>.restored-db" ||
         die "清空任务队列失败，没有继续部署"
@@ -522,7 +528,9 @@ cmd_deploy() {
         elif [ "$tag" != "$mtag" ]; then
             die "数据库已由 restore-db 恢复到 $mtag 的备份，恢复还没收尾。部署 $tag 会再次迁移刚恢复的数据库。
   先执行 just nas-rollback 完成恢复（启动 $mtag），之后再决定是否升级。"
-        elif [ -z "$record" ]; then
+        elif [ -n "$mrec" ] && [ "$record" != "$mrec" ]; then
+            # 同一个 tag 可能有多条部署记录（编排不同）；恢复前校验过的是 mrec 那份，只能用它
+            [ -z "$record" ] || log "恢复时选定的是部署记录 $mrec，改用它（而不是 $record）"
             record="$mrec"
         fi
     fi
@@ -634,6 +642,7 @@ resolve_rollback_record() {
 cmd_rollback() {
     local arg="${1:-}" record tag
     require_ssh
+    check_restored_db
     record="$(resolve_rollback_record "$arg")"
     warn "immich 的数据库迁移只能前进：如果要回滚的新版本带了迁移，用 just nas-restore-db（见 docs/imemory/nas-deploy.md「回滚」）。"
     if [ -n "$record" ]; then
@@ -824,7 +833,8 @@ EOF
 }
 
 cmd_down() {
-    remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose down"
+    # 用 stop 而不是 down：down 会移除容器，redis 没有持久化，待处理的任务（缩略图、识别等）会随之丢失
+    remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose stop"
 }
 
 # 本地自测时 compose 的 extends 按 compose 文件所在目录找硬件加速片段，复制一份到 nas/（已被 gitignore）
@@ -869,7 +879,7 @@ usage() {
   logs [service]      跟踪日志
   images              列出 NAS 上的 imemory 镜像
   prune               清理旧的 imemory 镜像
-  down                停止 NAS 上的服务（不删数据）
+  down                停止 NAS 上的服务（compose stop，保留容器与待处理任务）
   build [all|server|ml]   本地构建镜像（自测用）
   local-up / local-down   在本机用同一份 compose 跑本地构建的镜像
 EOF

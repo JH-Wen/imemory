@@ -298,7 +298,7 @@ nas-prune:
 
 alias ndown := nas-down
 
-# 停止 NAS 上的服务（不删除数据）
+# 停止 NAS 上的服务（compose stop：保留容器、数据和待处理任务；再启动用 just nas-deploy）
 nas-down:
     @bash nas/scripts/nas.sh down
 
