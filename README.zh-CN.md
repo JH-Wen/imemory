@@ -14,7 +14,7 @@ imemory 是 [Immich](https://github.com/immich-app/immich)（高性能的自托�
 - **多语言智能搜索**：默认的 CLIP 模型从只适合英文的 `ViT-B-32__openai` 换成
   `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`，可以直接用中文、日文、英文（甚至混着用）搜照片。
   OCR 默认的 `PP-OCRv5_mobile` 本身支持中日英，人脸识别与语言无关，二者保持不变。
-- **自建自部署**：`.github/workflows/imemory-images.yml` 在每次推送 main 时构建镜像；`nas/` 目录与 `justfile` 提供「等 CI → NAS 拉取 → compose 启动 → 失败回滚」的一条龙指令。
+- **自建自部署**：`.github/workflows/imemory-images.yml` 在推送 main 且改动了应用代码时构建镜像（只改文档、`nas/`、`mobile/` 不触发）；`nas/` 目录与 `justfile` 提供「等 CI → NAS 拉取 → compose 启动 → 失败回滚」的一条龙指令。
 - 完整的改动清单见 [docs/imemory/README.md](docs/imemory/README.md#定制清单)。
 
 ## 快速开始
@@ -31,7 +31,12 @@ just nas-check
 just nas-init                       # 仅首次
 git push                            # CI 自动构建镜像推到 GHCR
 just nas-release                    # 等 CI 完成 → NAS 拉取 → 启动
-just nas-rollback                   # 回滚到上一个版本
+```
+
+新版本有问题时回滚（跨数据库迁移的回滚要先恢复数据库，见 [nas-deploy.md](docs/imemory/nas-deploy.md#3-回滚与数据库备份)）：
+
+```bash
+just nas-rollback
 ```
 
 `just` 可列出全部指令。

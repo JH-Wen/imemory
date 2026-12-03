@@ -45,6 +45,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `justfile`                             | 常用指令                                                                                                                                                       |
 | `.github/workflows/imemory-images.yml` | 构建 NAS 用的镜像并推到 GHCR（上游不会有同名文件，不会冲突）                                                                                                   |
 | `nas/`                                 | NAS 编排文件、部署脚本、配置模板                                                                                                                               |
+| `.claude/skills/codex-review-loop/`    | Codex 循环外审的项目级 skill（从个人 skill 复制，末尾加了本项目的审查要点）                                                                                    |
 | `docs/imemory/`                        | 本分支文档                                                                                                                                                     |
 
 ### 仓库设置（不在文件里）

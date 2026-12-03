@@ -19,17 +19,21 @@ default:
 
 alias setup := dev-setup
 
-# 首次准备：信任并安装 mise 管理的工具链（node / pnpm / java 等），再装 JS 依赖
+# 首次准备：信任并安装 mise 管理的工具链（node / pnpm / java 等），装 JS 依赖，
+
+# 并构建 server / web 测试依赖的工作区包（@immich/sdk、@immich/plugin-sdk 等）
 dev-setup:
     mise trust
     mise install
     mise exec -- pnpm install
+    mise //:plugins
 
 alias refresh := dev-refresh
 
 # 切换分支或同步上游之后跑一次：重装依赖并重新生成 OpenAPI 客户端
 dev-refresh:
     mise exec -- pnpm install
+    mise //:plugins
     mise //:open-api
 
 # ---------------------------------------------------------------------------
@@ -149,9 +153,9 @@ web-fix:
 
 alias mlinstall := ml-install
 
-# 用 uv 安装 ML 依赖
+# 用 uv 安装 ML 依赖（含 CPU 版 onnxruntime，与 CI 一致；测试收集阶段就需要它）
 ml-install:
-    mise //machine-learning:install
+    mise //machine-learning:install --extra cpu
 
 alias mltest := ml-test
 
@@ -334,11 +338,14 @@ alias up-merge := upstream-merge
 
 # 合并上游的某个发布 tag 到当前分支：just upstream-merge v3.5.0
 upstream-merge tag:
+    @[[ "{{ tag }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "只能合并上游的正式发布 tag（vX.Y.Z），收到：{{ tag }}" >&2; exit 1; }
     @test -z "$(git status --porcelain)" || { echo "工作区不干净，先提交或 stash" >&2; exit 1; }
     git fetch upstream --tags --quiet
-    git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" {{ tag }} || true
+    @git rev-parse -q --verify "refs/tags/{{ tag }}" >/dev/null || { echo "上游没有 tag {{ tag }}" >&2; exit 1; }
+    @git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" "refs/tags/{{ tag }}" || [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] || { echo "合并失败（不是冲突），见上面的 git 输出" >&2; exit 1; }
     @for f in $(git status --porcelain | awk '$1 == "DU" && $2 ~ /^\.github\/workflows\// {print $2}'); do echo "上游改了已删除的工作流 $f，保持删除"; git rm -q "$f"; done
-    @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单）：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
+    @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单），解决后 git commit：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
     @if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit --no-edit -q; fi
+    @git merge-base --is-ancestor "refs/tags/{{ tag }}" HEAD || { echo "合并没有完成：{{ tag }} 还不是 HEAD 的祖先" >&2; exit 1; }
     @git diff --name-only --diff-filter=A ORIG_HEAD HEAD -- .github/workflows | sed 's/^/注意：上游新增了工作流 /'
     @git log --oneline -1

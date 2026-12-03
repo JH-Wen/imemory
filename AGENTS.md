@@ -88,7 +88,7 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 
 ## 生成文件（不要手改）
 
-`open-api/immich-openapi-specs.json`、`packages/sdk/src/fetch-client.ts`、`mobile/openapi/`、`server/src/queries/*.sql`、
+`open-api/immich-openapi-specs.json`、`packages/sdk/src/fetch-client.ts`、`mobile/generated/openapi/`、`server/src/queries/*.sql`、
 Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.dart`、`lib/generated/`）。
 改了 server 的 controller / DTO 后运行 `just oapi` 统一重新生成。
 
@@ -104,7 +104,8 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
   否则每次合并都会多出无谓的冲突。imemory 自有的文件（`nas/`、`justfile`、`docs/imemory/`、新增的模块）用中文注释，
   说明「为什么」而不是复述代码。
 - **翻译**：上游只允许改 `i18n/en.json`，其他语言由 Weblate 同步。本分支新增的 key 同时写进
-  `en.json`、`zh_Hans.json`、`ja.json`，然后 `just i18n`；不要改上游已有 key 的译文（会和上游的翻译更新冲突）。
+  `en.json`、`zh_Hans.json`、`ja.json`，然后 `just i18n`（它对整个 `i18n/` 目录做排序格式化，提交前用 `git diff --stat i18n/`
+  确认只动了这三个文件）；不要改上游已有 key 的译文（会和上游的翻译更新冲突）。
 - **数据库迁移只能前进**。NAS 上是真实的照片库：新增迁移前想清楚存量数据如何回填 / 给默认值；
   上线带迁移的版本前先确认有数据库备份（immich 自带每日备份，见 `docs/imemory/nas-deploy.md`）。
   自己新增的迁移文件名带上 `Imemory` 前缀，便于和上游的迁移区分。

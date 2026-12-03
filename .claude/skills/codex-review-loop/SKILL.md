@@ -130,4 +130,6 @@ resume 时的结构：
 - 本机没有装 mise，上游的 `mise //...` 任务跑不了；需要时直接用 `pnpm exec` / `uv run`。
 - **不要执行任何会连 NAS 或改远端状态的命令**：`just nas-*`、`nas/scripts/nas.sh` 的 deploy / release / rollback / prune / down、`git push`、`gh workflow run` 等。只读的 `gh run list` / `gh run view` 可以。
 
-审查范围：本分支相对上游基线的改动用 `git diff v3.4.2...HEAD` 看（`docs/` 里上游的文档改动除外）；只审某个 PR 时用 `git diff origin/main...HEAD`。
+审查范围：审某个 PR / 分支时用 `git diff origin/main...HEAD`；要审本分支相对上游的全部定制时，用
+`git diff <上游基线 tag>...HEAD`（基线 tag 见 `docs/imemory/README.md` 的「基线」一节，升级上游后会变），
+并对照同一文件的「定制清单」——清单里登记的上游文件改动（包括 `docs/docs/` 下的）都在审查范围内。

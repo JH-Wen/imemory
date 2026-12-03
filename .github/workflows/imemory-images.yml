@@ -3,7 +3,8 @@
 # 多种 ML 加速版本、自托管 runner），这里只构建 NAS 需要的 linux/amd64 + cpu。
 #
 # 镜像：ghcr.io/<owner 小写>/imemory-server、ghcr.io/<owner 小写>/imemory-machine-learning
-# tag：<server/package.json 的版本>-<8 位提交 sha>（与 nas/scripts/nas.sh 的本地构建一致），外加 main
+# tag：<server/package.json 的版本>-<8 位提交 sha>（与 nas/scripts/nas.sh 的本地构建一致）。
+# 不发布 main / latest 这类可变 tag：部署与回滚只认不可变的提交 tag，避免两个镜像指向不同提交。
 name: imemory images
 
 on:
@@ -85,9 +86,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:${{ needs.meta.outputs.tag }}
-            ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:main
+          tags: ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:${{ needs.meta.outputs.tag }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

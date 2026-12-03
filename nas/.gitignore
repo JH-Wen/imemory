@@ -2,3 +2,6 @@
 nas.env
 local.env
 .local/
+# local-up 时从 docker/ 复制过来的硬件加速片段
+hwaccel.ml.yml
+hwaccel.transcoding.yml
