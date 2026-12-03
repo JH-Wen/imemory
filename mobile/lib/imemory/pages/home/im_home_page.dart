@@ -30,7 +30,7 @@ class ImHomePage extends StatelessWidget {
     required this.onOpenSearch,
     required this.onOpenPhoto,
     required this.onOpenMemory,
-    required this.onSetUpBackup,
+    this.onSetUpBackup,
   });
 
   final ImHomeData data;
@@ -41,7 +41,7 @@ class ImHomePage extends StatelessWidget {
   final VoidCallback onOpenSearch;
   final void Function(List<ImPhotoRef> photos, int index) onOpenPhoto;
   final void Function(ImMemoryRef memory) onOpenMemory;
-  final VoidCallback onSetUpBackup;
+  final VoidCallback? onSetUpBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -615,9 +615,9 @@ class _HeroSkeleton extends StatelessWidget {
 }
 
 class _EmptyHero extends StatelessWidget {
-  const _EmptyHero({required this.onSetUpBackup});
+  const _EmptyHero({this.onSetUpBackup});
 
-  final VoidCallback onSetUpBackup;
+  final VoidCallback? onSetUpBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -643,8 +643,10 @@ class _EmptyHero extends StatelessWidget {
             textAlign: TextAlign.center,
             style: ImType.bodySmall.copyWith(color: colors.inkFaint),
           ),
-          const SizedBox(height: ImSpace.lg),
-          FilledButton(onPressed: onSetUpBackup, child: Text(strings('library.emptyAction'))),
+          if (onSetUpBackup != null) ...[
+            const SizedBox(height: ImSpace.lg),
+            FilledButton(onPressed: onSetUpBackup, child: Text(strings('library.emptyAction'))),
+          ],
         ],
       ),
     );

@@ -14,6 +14,7 @@ import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/providers/websocket.provider.dart';
@@ -92,13 +93,15 @@ class ImSettingsScreen extends StatelessWidget {
             padding: EdgeInsets.zero,
             child: Column(
               children: [
-                _SettingRow(
-                  icon: ImGlyph.cloud,
-                  title: strings('settings.backup'),
-                  subtitle: strings('settings.backupCaption'),
-                  onTap: onOpenBackup,
-                ),
-                const _RowDivider(),
+                if (onOpenBackup != null) ...[
+                  _SettingRow(
+                    icon: ImGlyph.cloud,
+                    title: strings('settings.backup'),
+                    subtitle: strings('settings.backupCaption'),
+                    onTap: onOpenBackup,
+                  ),
+                  const _RowDivider(),
+                ],
                 _SettingRow(
                   icon: ImGlyph.bell,
                   title: strings('settings.notifications'),
@@ -435,6 +438,7 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
     final user = ref.watch(currentUserProvider);
     final themeMode = ref.watch(appConfigProvider.select((config) => config.theme.mode));
     final moments = ref.watch(imHomeProvider).valueOrNull?.totalPhotos ?? 0;
+    final readOnly = ref.watch(readonlyModeProvider);
 
     return ImSettingsScreen(
       user: ImUserSummary(
@@ -447,7 +451,7 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
       themeMode: themeMode,
       version: _version,
       onThemeChanged: (mode) => unawaited(ref.read(settingsProvider).write(.themeMode, mode)),
-      onOpenBackup: () => unawaited(context.pushRoute(const BackupRoute())),
+      onOpenBackup: readOnly ? null : () => unawaited(context.pushRoute(const BackupRoute())),
       onOpenNotifications: () => unawaited(context.pushRoute(const SettingsRoute())),
       onOpenLanguage: () => unawaited(context.pushRoute(const SettingsRoute())),
       onOpenMore: () => unawaited(context.pushRoute(const SettingsRoute())),

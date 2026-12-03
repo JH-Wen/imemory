@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
@@ -15,6 +16,7 @@ import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/routing/im_navigation.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 
 /// 这些页面把「预览用的纯 UI」接到真实 provider 与导航上。
@@ -27,10 +29,11 @@ class ImemoryLibraryPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // 不传 previewData：页面自己 watch provider，滚动到底才能真正触发 loadMore。
+    final readOnly = ref.watch(readonlyModeProvider);
     return ImLibraryPage(
       initialFilter: initialFilter,
       onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
-      onSetUpBackup: () => unawaited(context.pushRoute(const BackupRoute())),
+      onSetUpBackup: readOnly ? null : () => unawaited(context.pushRoute(const BackupRoute())),
     );
   }
 }
@@ -112,6 +115,16 @@ class ImemoryAlbumPage extends ConsumerWidget {
       AssetSelectionTimelineRoute(lockedSelectionAssets: members.toSet()),
     );
     if (selected == null || selected.isEmpty || !context.mounted) {
+      return;
+    }
+    // 选择期间相册可能被降权；先复查角色，避免本地照片先上传、再关联失败。
+    final userId = ref.read(currentUserProvider)?.id;
+    final role = userId == null ? null : await ref.read(remoteAlbumServiceProvider).getUserRole(album.id, userId);
+    if (!context.mounted) {
+      return;
+    }
+    if (role != AlbumUserRole.owner && role != AlbumUserRole.editor) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
       return;
     }
     try {

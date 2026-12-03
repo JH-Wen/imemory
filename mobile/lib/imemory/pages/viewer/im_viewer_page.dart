@@ -115,25 +115,32 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
             itemBuilder: (context, index) {
               final photo = widget.photos[index];
               final image = ImFullPhoto(photo: photo);
-              return Padding(
-                padding: EdgeInsets.only(bottom: _expanded ? _expandedHeight(context) : _sheetHeight(context)),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Center(
-                    // 视频交给上游的播放器，图片仍是原来的全屏照片；测试里的演示数据没有视频。
-                    child: photo.isVideo && photo.asset != null
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              NativeVideoViewer(asset: photo.asset!, image: image, isCurrent: index == _index),
-                              // 关闭自动播放时也要能手动播 / 暂停 / 定位，否则视频只是一张静态预览。
-                              VideoControls(videoPlayerName: photo.id),
-                            ],
-                          )
-                        : image,
+              final sheet = _expanded ? _expandedHeight(context) : _sheetHeight(context);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(bottom: sheet),
+                    child: InteractiveViewer(
+                      minScale: 1,
+                      maxScale: 4,
+                      child: Center(
+                        // 视频交给上游的播放器，图片仍是原来的全屏照片；测试里的演示数据没有视频。
+                        child: photo.isVideo && photo.asset != null
+                            ? NativeVideoViewer(asset: photo.asset!, image: image, isCurrent: index == _index)
+                            : image,
+                      ),
+                    ),
                   ),
-                ),
+                  // 控制条放在缩放子树之外、纸卡上方：不会被双指放大带走，也不与顶部返回键重叠。
+                  if (photo.isVideo && photo.asset != null && index == _index)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: sheet + 8,
+                      child: SizedBox(height: 112, child: VideoControls(videoPlayerName: photo.id)),
+                    ),
+                ],
               );
             },
           ),
@@ -288,96 +295,102 @@ class _ViewerSheet extends StatelessWidget {
         ),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(color: colors.line, borderRadius: BorderRadius.circular(4)),
-                  ),
+          child: Column(
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(color: colors.line, borderRadius: BorderRadius.circular(4)),
                 ),
-                const SizedBox(height: ImSpace.lg),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: ImSpace.lg),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            imRelativeDay(context, photo.createdAt, includeYear: true),
-                            style: ImType.title.copyWith(color: colors.ink, fontSize: 21),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  imRelativeDay(context, photo.createdAt, includeYear: true),
+                                  style: ImType.title.copyWith(color: colors.ink, fontSize: 21),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${imTime(context, photo.createdAt)} · ${photo.isVideo ? strings('viewer.video') : strings('viewer.photo')}',
+                                  style: ImType.caption.copyWith(color: colors.inkFaint),
+                                ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 3),
                           Text(
-                            '${imTime(context, photo.createdAt)} · ${photo.isVideo ? strings('viewer.video') : strings('viewer.photo')}',
-                            style: ImType.caption.copyWith(color: colors.inkFaint),
+                            '${photo.width ?? '—'} × ${photo.height ?? '—'}',
+                            style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
                           ),
                         ],
                       ),
-                    ),
-                    Text(
-                      '${photo.width ?? '—'} × ${photo.height ?? '—'}',
-                      style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: ImSpace.lg),
-                Row(
-                  spacing: ImSpace.sm,
-                  children: [
-                    Expanded(
-                      child: _ViewerAction(
-                        icon: favorite ? ImGlyph.heartFilled : ImGlyph.heart,
-                        label: favorite ? strings('viewer.favorited') : strings('viewer.favorite'),
-                        active: favorite,
-                        onTap: onFavorite,
+                      const SizedBox(height: ImSpace.lg),
+                      Row(
+                        spacing: ImSpace.sm,
+                        children: [
+                          Expanded(
+                            child: _ViewerAction(
+                              icon: favorite ? ImGlyph.heartFilled : ImGlyph.heart,
+                              label: favorite ? strings('viewer.favorited') : strings('viewer.favorite'),
+                              active: favorite,
+                              onTap: onFavorite,
+                            ),
+                          ),
+                          Expanded(
+                            child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: () {}),
+                          ),
+                          Expanded(
+                            child: _ViewerAction(
+                              icon: ImGlyph.info,
+                              label: strings('viewer.info'),
+                              active: expanded,
+                              onTap: onToggleExpand,
+                            ),
+                          ),
+                          Expanded(
+                            child: _ViewerAction(
+                              icon: ImGlyph.trash,
+                              label: strings('viewer.delete'),
+                              danger: true,
+                              onTap: onDelete,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    Expanded(
-                      child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: () {}),
-                    ),
-                    Expanded(
-                      child: _ViewerAction(
-                        icon: ImGlyph.info,
-                        label: strings('viewer.info'),
-                        active: expanded,
-                        onTap: onToggleExpand,
-                      ),
-                    ),
-                    Expanded(
-                      child: _ViewerAction(
-                        icon: ImGlyph.trash,
-                        label: strings('viewer.delete'),
-                        danger: true,
-                        onTap: onDelete,
-                      ),
-                    ),
-                  ],
-                ),
-                if (expanded) ...[
-                  const SizedBox(height: ImSpace.lg),
-                  Divider(color: colors.line),
-                  const SizedBox(height: ImSpace.md),
-                  _DetailRow(
-                    icon: ImGlyph.calendar,
-                    label: strings('viewer.taken'),
-                    value: imDateLine(context, photo.createdAt),
+                      if (expanded) ...[
+                        const SizedBox(height: ImSpace.lg),
+                        Divider(color: colors.line),
+                        const SizedBox(height: ImSpace.md),
+                        _DetailRow(
+                          icon: ImGlyph.calendar,
+                          label: strings('viewer.taken'),
+                          value: imDateLine(context, photo.createdAt),
+                        ),
+                        _DetailRow(icon: ImGlyph.pin, label: strings('viewer.place'), value: '—'),
+                        _DetailRow(
+                          icon: ImGlyph.photo,
+                          label: strings('viewer.camera'),
+                          value: photo.isVideo ? strings('viewer.video') : '—',
+                        ),
+                      ],
+                    ],
                   ),
-                  _DetailRow(icon: ImGlyph.pin, label: strings('viewer.place'), value: '—'),
-                  _DetailRow(
-                    icon: ImGlyph.photo,
-                    label: strings('viewer.camera'),
-                    value: photo.isVideo ? strings('viewer.video') : '—',
-                  ),
-                ],
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

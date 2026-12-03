@@ -38,7 +38,7 @@ class ImShellActions {
   final VoidCallback openSettings;
   final void Function(List<ImPhotoRef> photos, int index) openPhoto;
   final void Function(ImMemoryRef memory) openMemory;
-  final VoidCallback setUpBackup;
+  final VoidCallback? setUpBackup;
   final int? albumCount;
   final int? peopleCount;
 }
@@ -96,6 +96,8 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
   }
 
   void _closeMenu() {
+    // 菜单里的焦点节点即将被卸载；先释放焦点，避免它留在已消失的控件上。
+    FocusManager.instance.primaryFocus?.unfocus();
     unawaited(_menu.reverse());
     setState(() {});
   }
@@ -173,8 +175,8 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
               children: [
                 ImBackdropFocus(
                   progress: _menu,
-                  child: ExcludeFocus(
-                    excluding: _isOpen,
+                  child: AnimatedBuilder(
+                    animation: _menu,
                     child: GestureDetector(
                       onHorizontalDragUpdate: (details) {
                         if (details.primaryDelta != null && details.primaryDelta! < -6 && !_isOpen) {
@@ -190,9 +192,12 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
                         onOpenSearch: () => _select(widget.actions.openSearch),
                         onOpenPhoto: widget.actions.openPhoto,
                         onOpenMemory: widget.actions.openMemory,
-                        onSetUpBackup: () => _select(widget.actions.setUpBackup),
+                        onSetUpBackup: widget.actions.setUpBackup == null
+                            ? null
+                            : () => _select(widget.actions.setUpBackup!),
                       ),
                     ),
+                    builder: (context, child) => ExcludeFocus(excluding: _menu.value > 0, child: child!),
                   ),
                 ),
                 // 面板从第一帧起就随动画挂载，否则「点一下只看到背景模糊、菜单没出现」。

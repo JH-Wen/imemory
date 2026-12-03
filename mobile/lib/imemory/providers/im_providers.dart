@@ -35,13 +35,49 @@ Future<List<BaseAsset>> _loadTimeline(TimelineService service, int start, int re
         continue;
       }
     }
-    if (total == 0 && attempt < 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (total == 0) {
+      await _waitForTimeline(service);
       continue;
     }
     return const [];
   }
   return const [];
+}
+
+/// 新建的 TimelineService 要等 bucket 流首批查询完成才写入 totalAssets。
+/// 在大相册 / 同步期间，这个查询可能超过几百毫秒；直接读取会得到空数组。
+/// 这里等首批 bucket（空相册立即返回）或最多约 2 秒，再让调用方重试。
+Future<void> _waitForTimeline(TimelineService service) async {
+  if (service.totalAssets > 0) {
+    return;
+  }
+  try {
+    final buckets = await service.watchBuckets().first.timeout(const Duration(milliseconds: 300));
+    final count = buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
+    if (count == 0) {
+      return;
+    }
+  } catch (_) {
+    // 拿不到 bucket 快照就退回轮询 totalAssets。
+  }
+
+  final completer = Completer<void>();
+  final subscription = EventStream.shared.listen<TimelineReloadEvent>((_) {
+    if (service.totalAssets > 0 && !completer.isCompleted) {
+      completer.complete();
+    }
+  });
+  final timer = Timer.periodic(const Duration(milliseconds: 60), (_) {
+    if (service.totalAssets > 0 && !completer.isCompleted) {
+      completer.complete();
+    }
+  });
+  try {
+    await completer.future.timeout(const Duration(milliseconds: 2000), onTimeout: () {});
+  } finally {
+    timer.cancel();
+    await subscription.cancel();
+  }
 }
 
 /// 图库内容一旦变化（后台同步、上传、删除），上游会发出 [TimelineReloadEvent]。
@@ -187,9 +223,14 @@ class ImLibraryNotifier extends AutoDisposeAsyncNotifier<ImLibraryData> {
       final total = service.totalAssets;
       state = AsyncData(_toData(merged, total).copyWith(hasMore: merged.length < total, loadingMore: false));
     } catch (_) {
-      state = AsyncData(current.copyWith(loadingMore: false));
+      if (generation != _generation) {
+        return;
+      }
+      state = AsyncData(current.copyWith(loadingMore: false, loadFailed: true));
     } finally {
-      _loadingMore = false;
+      if (generation == _generation) {
+        _loadingMore = false;
+      }
     }
   }
 }
@@ -314,9 +355,14 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
         ImAlbumPhotosData(photos: photos, total: total, hasMore: photos.length < total, loadingMore: false),
       );
     } catch (_) {
+      if (generation != _generation) {
+        return;
+      }
       state = AsyncData(current.copyWith(loadingMore: false));
     } finally {
-      _loadingMore = false;
+      if (generation == _generation) {
+        _loadingMore = false;
+      }
     }
   }
 }
@@ -342,15 +388,18 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
   TimelineService? _service;
   int _requested = 0;
   bool _loadingMore = false;
+  int _generation = 0;
 
   @override
   Future<ImAlbumPhotosData> build(String personId) async {
-    final user = ref.watch(currentUserProvider);
-    if (user == null) {
+    final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+    if (userId == null) {
       return const ImAlbumPhotosData.empty();
     }
+    _generation++;
+    _loadingMore = false;
     try {
-      final service = ref.watch(timelineFactoryProvider).person(user.id, personId);
+      final service = ref.watch(timelineFactoryProvider).person(userId, personId);
       // factory 每次都新建一个会订阅 bucket 流的 TimelineService；不释放的话，
       // 离开人物页后图库更新仍会触发查询。
       _service = service;
@@ -376,9 +425,13 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
       return;
     }
     _loadingMore = true;
+    final generation = _generation;
     state = AsyncData(current.copyWith(loadingMore: true));
     try {
       final more = await _loadTimeline(service, _requested, 90);
+      if (generation != _generation) {
+        return;
+      }
       if (more.isEmpty) {
         state = AsyncData(current.copyWith(loadingMore: false, hasMore: false));
         return;
@@ -391,9 +444,14 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
         ImAlbumPhotosData(photos: photos, total: total, hasMore: photos.length < total, loadingMore: false),
       );
     } catch (_) {
+      if (generation != _generation) {
+        return;
+      }
       state = AsyncData(current.copyWith(loadingMore: false));
     } finally {
-      _loadingMore = false;
+      if (generation == _generation) {
+        _loadingMore = false;
+      }
     }
   }
 }

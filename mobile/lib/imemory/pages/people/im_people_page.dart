@@ -313,6 +313,7 @@ class ImPersonDetailPage extends StatelessWidget {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final count = total ?? photos.length;
+    final chunks = imPhotoChunks(photos).toList(growable: false);
     return ImPage(
       title: person.name.isEmpty ? strings('people.unnamed') : person.name,
       eyebrow: 'iMEMORY · PERSON',
@@ -377,10 +378,12 @@ class ImPersonDetailPage extends StatelessWidget {
                 ),
               )
             else
-              for (final (start, chunk) in imPhotoChunks(photos))
-                SliverToBoxAdapter(
-                  child: ImPhotoMosaic(photos: chunk, onOpen: (index) => onOpenPhotos?.call(photos, start + index)),
-                ),
+              SliverList(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final (start, chunk) = chunks[index];
+                  return ImPhotoMosaic(photos: chunk, onOpen: (i) => onOpenPhotos?.call(photos, start + i));
+                }, childCount: chunks.length),
+              ),
             if (loadingMore)
               const SliverToBoxAdapter(
                 child: Padding(

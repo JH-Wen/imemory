@@ -272,6 +272,7 @@ class ImAlbumDetailPage extends StatelessWidget {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final cover = album.cover ?? photos.firstOrNull;
+    final chunks = imPhotoChunks(photos).toList(growable: false);
 
     return Scaffold(
       backgroundColor: colors.canvas,
@@ -393,20 +394,14 @@ class ImAlbumDetailPage extends StatelessWidget {
                   )
                 else if (photos.isEmpty)
                   SliverToBoxAdapter(child: _AlbumEmpty(onAddPhotos: onAddPhotos))
-                else ...[
-                  for (final (start, chunk) in imPhotoChunks(photos))
-                    SliverToBoxAdapter(
-                      child: ImPhotoMosaic(photos: chunk, onOpen: (index) => onOpenPhotos?.call(photos, start + index)),
-                    ),
-                  if (loadingMore)
-                    const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: ImSpace.xl),
-                        child: Center(child: ImSpinner(size: 16)),
-                      ),
-                    ),
-                ],
-                const SliverToBoxAdapter(child: SizedBox(height: 130)),
+                else
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final (start, chunk) = chunks[index];
+                      return ImPhotoMosaic(photos: chunk, onOpen: (i) => onOpenPhotos?.call(photos, start + i));
+                    }, childCount: chunks.length),
+                  ),
+                if (loadingMore) const SliverToBoxAdapter(child: SizedBox(height: 130)),
               ],
             ),
           ),

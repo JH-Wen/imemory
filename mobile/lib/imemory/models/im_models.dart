@@ -209,20 +209,30 @@ class ImDayGroup {
 
 @immutable
 class ImLibraryData {
-  const ImLibraryData({required this.groups, required this.total, required this.hasMore, this.loadingMore = false});
+  const ImLibraryData({
+    required this.groups,
+    required this.total,
+    required this.hasMore,
+    this.loadingMore = false,
+    this.loadFailed = false,
+  });
 
-  const ImLibraryData.empty() : groups = const [], total = 0, hasMore = false, loadingMore = false;
+  const ImLibraryData.empty() : groups = const [], total = 0, hasMore = false, loadingMore = false, loadFailed = false;
 
   final List<ImDayGroup> groups;
   final int total;
   final bool hasMore;
   final bool loadingMore;
 
-  ImLibraryData copyWith({int? total, bool? hasMore, bool? loadingMore}) => ImLibraryData(
+  /// 上一页读取失败时置真：收藏 / 视频筛选不要在同一页上无限自动重试。
+  final bool loadFailed;
+
+  ImLibraryData copyWith({int? total, bool? hasMore, bool? loadingMore, bool? loadFailed}) => ImLibraryData(
     groups: groups,
     total: total ?? this.total,
     hasMore: hasMore ?? this.hasMore,
     loadingMore: loadingMore ?? this.loadingMore,
+    loadFailed: loadFailed ?? this.loadFailed,
   );
 
   bool get isEmpty => groups.isEmpty;

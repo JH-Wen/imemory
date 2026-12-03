@@ -77,7 +77,12 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
     final groups = _applyFilter(data.groups);
 
     // 收藏 / 视频可能落在还没加载的页里；筛选后为空时继续往后取，而不是立刻报「这里还没有照片」。
-    if (widget.previewData == null && groups.isEmpty && data.hasMore && !data.loadingMore && !loading) {
+    if (widget.previewData == null &&
+        groups.isEmpty &&
+        data.hasMore &&
+        !data.loadingMore &&
+        !data.loadFailed &&
+        !loading) {
       if (!_autoLoading) {
         _autoLoading = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -116,19 +121,19 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
               child: _LibraryEmpty(onSetUpBackup: data.total == 0 ? widget.onSetUpBackup : null),
             )
           else ...[
-            for (final group in groups) ...[
-              SliverToBoxAdapter(
-                child: _DayHeader(day: group.day, count: group.photos.length),
-              ),
-              for (final (start, chunk) in imPhotoChunks(group.photos))
-                SliverToBoxAdapter(
-                  child: ImPhotoMosaic(
-                    photos: chunk,
-                    columns: _dense ? 4 : 3,
-                    onOpen: (index) => widget.onOpenPhotos?.call(group.photos, start + index),
-                  ),
-                ),
-            ],
+            SliverList(
+              delegate: SliverChildListDelegate([
+                for (final group in groups) ...[
+                  _DayHeader(day: group.day, count: group.photos.length),
+                  for (final (start, chunk) in imPhotoChunks(group.photos))
+                    ImPhotoMosaic(
+                      photos: chunk,
+                      columns: _dense ? 4 : 3,
+                      onOpen: (index) => widget.onOpenPhotos?.call(group.photos, start + index),
+                    ),
+                ],
+              ]),
+            ),
             if (data.loadingMore)
               const SliverToBoxAdapter(
                 child: Padding(

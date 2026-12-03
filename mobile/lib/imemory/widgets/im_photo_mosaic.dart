@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
 
 /// 把一段照片按 [size] 切开，供 Sliver 按块懒构建；返回每块的起始下标，便于点击时
 /// 映射回完整列表里的位置。
@@ -101,9 +102,9 @@ class _Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return ImPress(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
+      borderRadius: BorderRadius.circular(radius),
       child: ImPhoto(photo: photo, radius: radius, hero: true),
     );
   }
