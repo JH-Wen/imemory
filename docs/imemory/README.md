@@ -6,6 +6,7 @@ immich 本身的用户 / 开发文档在 `docs/docs/`（即 https://docs.immich.
 | 文档                               | 内容                                                            |
 | ---------------------------------- | --------------------------------------------------------------- |
 | [workflow.md](workflow.md)         | 开发 → 测试 → 发布的完整流程、架构速览、上游 CI、同步上游       |
+| [android.md](android.md)           | 自建安卓 APK：构建、签名、安装与已知限制                        |
 | [nas-deploy.md](nas-deploy.md)     | 部署到 UGREEN NAS：一次性准备、发布、回滚、备份、硬件加速、排错 |
 | [../../AGENTS.md](../../AGENTS.md) | 开发准则（给人和 AI Agent 看的）                                |
 
@@ -32,6 +33,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `server/src/services/smart-info.service.spec.ts`    | 依赖默认模型的断言（模型名、向量维度 512 → 1024）                                                                   | 跟随默认值                                                                                                              | 同上                                                           |
 | `docs/docs/install/config-file.md`                  | 配置示例里的 CLIP 模型名                                                                                            | 跟随默认值                                                                                                              | 同上                                                           |
 | `README.md`                                         | 顶部加 imemory 简介与中文版链接                                                                                     | —                                                                                                                       | 保留顶部这段，其余用上游版本                                   |
+| `mobile/android/app/build.gradle`                   | `defaultConfig` 里 `applicationId` 改为 `com.jhwen.imemory`、`app_name` 改为 `iMemory`；`namespace` 与签名配置不动  | 自建 APK 要和官方 Immich App 共存，显示名也要能区分（见 [android.md](android.md)）                                      | 保留这两处取值；上游若重排 `defaultConfig`，在新位置设成同样的值 |
 | `.github/workflows/test.yml`                        | `Lint Web` 的 runner 从 `mich` 改为 `ubuntu-latest`；删除 `e2e-tests-ml` job 及 `success-check-e2e` 对它的依赖      | 上游自托管 runner / GPU 服务器在本仓库不存在，会一直排队                                                                | 保留我们的改动；上游若新增指定自托管 runner 的 job 也照此处理  |
 | `.github/workflows/static_analysis.yml`             | `mise //mobile:analyze --full` 改为 `mise //mobile:analyze:dart`                                                    | 去掉需要付费授权的 DCM，只用 Dart 官方分析器                                                                            | 保留我们的改动                                                 |
 | `.github/workflows/` 下 23 个上游工作流             | 删除（列表见 workflow.md §7）                                                                                       | 只对 immich 官方仓库有意义，在本仓库失败或排队                                                                          | `just upstream-merge` 自动保持删除；上游新增的工作流需自行判断 |
@@ -44,6 +46,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `README.zh-CN.md`                      | 中文版 README                                                                                                                                                  |
 | `justfile`                             | 常用指令                                                                                                                                                       |
 | `.github/workflows/imemory-images.yml` | 构建 NAS 用的镜像并推到 GHCR（上游不会有同名文件，不会冲突）                                                                                                   |
+| `.github/workflows/imemory-android.yml` | 手动触发、在 `ubuntu-latest` 上构建自建安卓 APK（artifact，可选挂 Release）。详见 [android.md](android.md)                                                     |
 | `nas/`                                 | NAS 编排文件、部署脚本、配置模板                                                                                                                               |
 | `.claude/skills/codex-review-loop/`    | Codex 循环外审的项目级 skill（从个人 skill 复制，末尾加了本项目的审查要点）                                                                                    |
 | `docs/imemory/`                        | 本分支文档                                                                                                                                                     |
