@@ -470,6 +470,25 @@ find releases -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -print
 EOF
 }
 
+# restore-db 留下的标记：数据库确实已经切换（原库 OLD_DB 存在）时，启动任何 worker 之前先移除 server / ML / redis，
+# 保证恢复点之后的遗留任务不会在恢复出的库上执行；切换没有发生（原库不存在）时，标记是残留，清掉
+settle_restored_db() {
+    remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]" || return 0
+    local old user exists
+    old="$(remote "sed -n 's/^OLD_DB=//p' $(q "$NAS_DIR/.restored-db")")" || die "读取 .restored-db 失败"
+    user="$(remote_env_get DB_USERNAME)"
+    exists="$(remote "$NAS_DOCKER exec imemory_postgres psql --username=$(q "${user:-postgres}") --dbname=postgres -tAc \"SELECT count(*) FROM pg_database WHERE datname = '$old'\" </dev/null")" ||
+        die "查询数据库是否已切换失败（数据库容器没在运行？），没有做任何改动"
+    if [ "$exists" = 1 ]; then
+        log "restore-db 已切换数据库（原库保留为 $old）：先移除 server / ML / redis，清空遗留的任务队列"
+        remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose -p $COMPOSE_PROJECT rm -s -f immich-server immich-machine-learning redis </dev/null" ||
+            die "移除容器失败，没有继续部署"
+    else
+        warn "restore-db 没有完成数据库切换（找不到原库 $old），清除残留的标记"
+        remote "rm -f $(q "$NAS_DIR/.restored-db")" || die "清除 .restored-db 失败"
+    fi
+}
+
 # 部署指定 tag（不指定时为 main 上最近一次 CI 构建成功的版本）。第二个参数是部署记录编号（回滚用）
 cmd_deploy() {
     local tag="${1:-}" record="${2:-}" sha id healthy
@@ -485,6 +504,7 @@ cmd_deploy() {
     bootstrap_release
 
     stage_release "$tag" "$record"
+    settle_restored_db
 
     id="$(date +%Y%m%d-%H%M%S)_$tag"
     healthy="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
@@ -539,9 +559,13 @@ cmd_release() {
 }
 
 # NAS 上有效的部署记录编号（目录里有 TAG 文件的才算；旧格式目录与写了一半的 .tmp 不算），每行一个
+# 记录目录还不存在时输出为空、正常返回；目录存在但读取失败时返回非零（调用方必须检查）
 remote_releases() {
-    remote "find $(q "$NAS_DIR/releases") -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -printf '%h\n' 2>/dev/null | sed 's|.*/||' | sort -r; true" ||
-        die "读取部署记录失败"
+    remote_script "$NAS_DIR/releases" <<'EOF'
+set -euo pipefail
+[ -d "$1" ] || exit 0
+find "$1" -mindepth 2 -maxdepth 2 -type f -name TAG ! -path '*.tmp/*' -printf '%h\n' | sed 's|.*/||' | sort -r
+EOF
 }
 
 # 把回滚参数解析成部署记录编号（输出到 stdout）：
@@ -549,7 +573,7 @@ remote_releases() {
 #         上次部署没成功（.deploying 存在）→ 最后健康的记录；否则 → 上一个健康的记录
 #   部署编号：就是它；镜像 tag：该 tag 最新的一条记录；都没有则输出空
 resolve_rollback_record() {
-    local arg="${1:-}" record="" r
+    local arg="${1:-}" record="" r list
     if [ -z "$arg" ]; then
         if remote_yes "[ -f $(q "$NAS_DIR/.restored-db") ]"; then
             record="$(remote "sed -n 's/^RECORD=//p' $(q "$NAS_DIR/.restored-db")")" || die "读取 .restored-db 失败"
@@ -563,12 +587,13 @@ resolve_rollback_record() {
     elif remote_yes "[ -f $(q "$NAS_DIR/releases/$arg/TAG") ]"; then
         record="$arg"
     else
+        list="$(remote_releases)" || die "读取部署记录失败，没有做任何改动"
         while IFS= read -r r; do
             if [[ "$r" == *"_$arg" ]]; then
                 record="$r"
                 break
             fi
-        done <<<"$(remote_releases)"
+        done <<<"$list"
     fi
     echo "$record"
 }
@@ -615,6 +640,14 @@ cmd_restore_db() {
     images="$(remote "cd $(q "$NAS_DIR/.staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config --images")" || die "读取目标编排失败"
     running_db="$(remote "$NAS_DOCKER inspect -f '{{.Config.Image}}' imemory_postgres")" || die "读取当前数据库容器失败"
     grep -qxF "$running_db" <<<"$images" || die "目标版本的数据库镜像与当前运行的不同（$running_db），restore-db 不处理这种情况，线上没有任何改动"
+    local running_dir target_dir
+    running_dir="$(remote "$NAS_DOCKER inspect -f '{{range .Mounts}}{{if eq .Destination \"/var/lib/postgresql/data\"}}{{.Source}}{{end}}{{end}}' imemory_postgres")" ||
+        die "读取当前数据库挂载失败"
+    target_dir="$(remote "cd $(q "$NAS_DIR/.staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config | awk '/source:/{src=\$2} /target: \/var\/lib\/postgresql\/data\$/{print src; exit}'")" ||
+        die "读取目标编排的数据库挂载失败"
+    if [ -z "$running_dir" ] || [ "$running_dir" != "$target_dir" ]; then
+        die "当前数据库挂载的是 ${running_dir:-<无>}，目标编排会挂载 ${target_dir:-<无>}，两者不同（改过 DB_DATA_LOCATION 还没重建容器？）。restore-db 不处理这种情况，线上没有任何改动"
+    fi
     ts="$(date +%Y%m%d%H%M%S)"
     remote_script "$NAS_DIR" "$backup" "$ts" "$NAS_DOCKER" "$COMPOSE_PROJECT" "$SERVER_IMAGE:$tag" "$record" "$tag" <<'EOF' || die "数据库恢复没有完成（见上面的输出）。"
 set -euo pipefail
@@ -659,6 +692,7 @@ fi
 switched=0
 restart_original() {
     if [ "$switched" = 0 ]; then
+        rm -f .restored-db
         echo "恢复中止，重新启动原来的服务（数据库未切换；临时库 $new 不再需要，可以删掉）" >&2
         $dk compose -p "$project" up -d </dev/null || true
     fi
@@ -673,19 +707,21 @@ gzip -t "$snap.tmp"
 mv "$snap.tmp" "$snap"
 echo "当前库已备份到：$snap"
 
-# 4. 同一个事务里完成两次改名：要么都成功，要么正式库名仍属于原库
+# 4. 先写标记再切换：标记里的 OLD_DB 是否存在于 pg_database，就是事务有没有提交的证据。
+#    之后无论哪一步失败（包括 SSH 断开），下一次部署都会据此补做清队列，提示和默认回滚也都指向这个版本。
+#    同一个事务里完成两次改名：要么都成功，要么正式库名仍属于原库
 old="${db}_before_restore_$ts"
+printf 'RECORD=%s\nTAG=%s\nBACKUP=%s\nOLD_DB=%s\n' "$record" "$tag" "$backup" "$old" >.restored-db
 echo "切换：$db → $old，$new → $db"
 pg --dbname=postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$db', '$new') AND pid <> pg_backend_pid();" >/dev/null
 pg --dbname=postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$old\"; ALTER DATABASE \"$new\" RENAME TO \"$db\";"
 switched=1
 
-# 5. .env 指向旧版本；留下标记，部署失败时默认回滚 / 提示都会指向这个版本，而不是会再次迁移数据库的新版本；
-#    最后移除 redis，清空恢复点之后的遗留任务（redis 没有持久化）
+# 5. .env 指向旧版本；移除 redis，清空恢复点之后的遗留任务（redis 没有持久化）。
+#    这一步失败也没关系：下一次部署检测到标记会先补做
 cp .staging/.env .env.new
 chmod 600 .env.new
 mv -f .env.new .env
-printf 'RECORD=%s\nTAG=%s\nBACKUP=%s\nOLD_DB=%s\n' "$record" "$tag" "$backup" "$old" >.restored-db
 $dk compose -p "$project" rm -s -f redis </dev/null
 echo "已切换。原数据库保留为 $old"
 EOF
@@ -702,8 +738,14 @@ $(remote "cat $(q "$NAS_DIR/.restored-db")")"
     if remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
         warn "上一次部署没有通过健康检查：$(remote "cat $(q "$NAS_DIR/.deploying")")"
     fi
+    local list
+    list="$(remote_releases)" || die "读取部署记录失败"
     echo "部署记录："
-    remote_releases | sed 's/^/  /'
+    local r
+    while IFS= read -r r; do
+        [ -n "$r" ] && printf '  %s
+' "$r"
+    done <<<"$list"
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps"
 }
 
