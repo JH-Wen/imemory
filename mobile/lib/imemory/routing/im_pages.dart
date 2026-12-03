@@ -47,7 +47,7 @@ class ImemorySearchPage extends ConsumerWidget {
       onOpenPeople: () => unawaited(openIm(context, const ImemoryPeoplePage())),
       onOpenDates: () => unawaited(openIm(context, const ImemoryLibraryPage())),
       onOpenVideos: () => unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.videos))),
-      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+      onOpenPhotos: (photos, index, live) => unawaited(openImViewer(context, photos, index, live: live)),
     );
   }
 }

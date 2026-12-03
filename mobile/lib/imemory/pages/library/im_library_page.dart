@@ -129,7 +129,18 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
           else if (groups.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _LibraryEmpty(onSetUpBackup: data.total == 0 ? widget.onSetUpBackup : null),
+              // 收藏为空只说明还没收藏，不代表图库没备份，不能再引导去设置备份。
+              child: _scope == ImLibraryScope.favorites
+                  ? _LibraryEmpty(
+                      title: strings('library.favoritesEmptyTitle'),
+                      body: strings('library.favoritesEmptyBody'),
+                    )
+                  : _LibraryEmpty(
+                      title: strings('library.emptyTitle'),
+                      body: strings('library.emptyBody'),
+                      actionLabel: strings('library.emptyAction'),
+                      onSetUpBackup: data.total == 0 ? widget.onSetUpBackup : null,
+                    ),
             )
           else ...[
             SliverList(
@@ -341,14 +352,16 @@ class _LibraryError extends StatelessWidget {
 }
 
 class _LibraryEmpty extends StatelessWidget {
-  const _LibraryEmpty({this.onSetUpBackup});
+  const _LibraryEmpty({required this.title, required this.body, this.actionLabel, this.onSetUpBackup});
 
+  final String title;
+  final String body;
+  final String? actionLabel;
   final VoidCallback? onSetUpBackup;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
-    final strings = ImStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(ImSpace.xxxl, ImSpace.xl, ImSpace.xxxl, 120),
       child: Column(
@@ -362,16 +375,16 @@ class _LibraryEmpty extends StatelessWidget {
             ),
           ),
           const SizedBox(height: ImSpace.xxl),
-          Text(strings('library.emptyTitle'), style: ImType.title.copyWith(color: colors.ink)),
+          Text(title, style: ImType.title.copyWith(color: colors.ink)),
           const SizedBox(height: ImSpace.sm),
           Text(
-            strings('library.emptyBody'),
+            body,
             textAlign: TextAlign.center,
             style: ImType.bodySmall.copyWith(color: colors.inkFaint),
           ),
-          if (onSetUpBackup != null) ...[
+          if (onSetUpBackup != null && actionLabel != null) ...[
             const SizedBox(height: ImSpace.xl),
-            FilledButton(onPressed: onSetUpBackup, child: Text(strings('library.emptyAction'))),
+            FilledButton(onPressed: onSetUpBackup, child: Text(actionLabel!)),
           ],
         ],
       ),

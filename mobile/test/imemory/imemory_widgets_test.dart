@@ -3,8 +3,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:immich_mobile/imemory/design/im_theme.dart';
+import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
+import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
+import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
 
 import 'showcase/sample_data.dart';
@@ -81,6 +84,47 @@ void main() {
     await tester.pumpWidget(host(const ImAlbumsPage(albums: [], loading: true)));
     await tester.pump(const Duration(milliseconds: 100));
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('收藏为空时只提示还没有收藏，不引导去设置备份', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      host(
+        ImLibraryPage(
+          previewData: const ImLibraryData.empty(),
+          initialFilter: ImLibraryFilter.favorites,
+          onSetUpBackup: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 回归：收藏查询为空只说明没收藏，不代表图库没备份；空态文案与行动都必须跟着 scope 走。
+    expect(find.text('还没有收藏'), findsOneWidget);
+    expect(find.text('去设置备份'), findsNothing);
+  });
+
+  testWidgets('查看器会跟随搜索结果移除已隐藏的照片', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [
+      for (final id in ['a', 'b', 'c']) ImPhotoRef(id: id, createdAt: DateTime(2024)),
+    ];
+    final live = ValueNotifier<List<ImPhotoRef>>(photos);
+    addTearDown(live.dispose);
+
+    await tester.pumpWidget(host(ImViewerPage(photos: photos, initialIndex: 1, livePhotos: live)));
+    await tester.pump();
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    live.value = [photos[0], photos[2]];
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // 回归：从搜索进入查看器后，照片被锁定 / 删除不能还能横滑到；当前照片消失时落到相邻一张。
+    expect(find.text('2 / 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

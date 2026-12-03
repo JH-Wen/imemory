@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -38,7 +39,7 @@ class ImSearchPage extends ConsumerStatefulWidget {
   final VoidCallback? onOpenVideos;
   final VoidCallback? onOpenScreenshots;
   final VoidCallback? onOpenThings;
-  final void Function(List<ImPhotoRef> photos, int index)? onOpenPhotos;
+  final void Function(List<ImPhotoRef> photos, int index, ValueListenable<List<ImPhotoRef>>? live)? onOpenPhotos;
 
   @override
   ConsumerState<ImSearchPage> createState() => _ImSearchPageState();
@@ -46,6 +47,7 @@ class ImSearchPage extends ConsumerStatefulWidget {
 
 class _ImSearchPageState extends ConsumerState<ImSearchPage> {
   late final TextEditingController _controller;
+  late final ValueNotifier<List<ImPhotoRef>> _live;
   final List<String> _recent = [];
   String _query = '';
 
@@ -54,11 +56,13 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     super.initState();
     _query = widget.previewQuery ?? '';
     _controller = TextEditingController(text: _query);
+    _live = ValueNotifier(const []);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _live.dispose();
     super.dispose();
   }
 
@@ -66,6 +70,11 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     final text = value.trim();
     if (text.isEmpty) {
       return;
+    }
+    // 同一关键词再次提交也要重新请求：首屏可能正好断网，provider 会复用旧实例。
+    if (widget.previewResults == null) {
+      final language = Localizations.localeOf(context).toLanguageTag();
+      ref.invalidate(imSearchResultsProvider((text: text, language: language)));
     }
     setState(() {
       _query = text;
@@ -97,6 +106,14 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
         : async?.valueOrNull ?? const ImAlbumPhotosData.empty();
     final results = data.photos;
     final searching = _query.isNotEmpty && (async?.isLoading ?? false);
+    if (preview == null) {
+      // 查看器打开后要跟随结果的可见性变化；放到帧末同步，避免在 build 里通知监听者。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _live.value = results;
+        }
+      });
+    }
 
     return ImPage(
       title: strings('search.title'),
@@ -254,7 +271,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                   ),
                   itemCount: results.length,
                   itemBuilder: (context, index) => GestureDetector(
-                    onTap: () => widget.onOpenPhotos?.call(results, index),
+                    onTap: () => widget.onOpenPhotos?.call(results, index, preview == null ? _live : null),
                     child: ImPhoto(photo: results[index], radius: 10, hero: true),
                   ),
                 ),

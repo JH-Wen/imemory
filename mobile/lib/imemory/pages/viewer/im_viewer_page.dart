@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,10 +20,21 @@ import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
 /// 照片查看器：整屏只有照片，信息收在底部一张可拉起的纸里。
 class ImViewerPage extends StatefulWidget {
-  const ImViewerPage({super.key, required this.photos, this.initialIndex = 0, this.onClose, this.onDelete});
+  const ImViewerPage({
+    super.key,
+    required this.photos,
+    this.initialIndex = 0,
+    this.livePhotos,
+    this.onClose,
+    this.onDelete,
+  });
 
   final List<ImPhotoRef> photos;
   final int initialIndex;
+
+  /// 搜索结果会随本地可见性变化（删除 / 锁定文件夹）。传入实时列表后，
+  /// 查看器会跟着更新，而不是继续横滑到已经不可见的照片。
+  final ValueListenable<List<ImPhotoRef>>? livePhotos;
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
 
@@ -32,27 +44,57 @@ class ImViewerPage extends StatefulWidget {
 
 class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderStateMixin {
   late final PageController _controller;
+  late List<ImPhotoRef> _photos;
   late int _index;
   late final Set<String> _favorites;
   var _expanded = false;
+  var _currentId = '';
 
-  ImPhotoRef get _photo => widget.photos[_index];
+  ImPhotoRef get _photo => _photos[_index];
 
   @override
   void initState() {
     super.initState();
-    _index = widget.initialIndex.clamp(0, widget.photos.length - 1);
+    _photos = widget.livePhotos?.value ?? widget.photos;
+    _index = _photos.isEmpty ? 0 : widget.initialIndex.clamp(0, _photos.length - 1);
     _controller = PageController(initialPage: _index);
     _favorites = {
-      for (final photo in widget.photos)
+      for (final photo in _photos)
         if (photo.isFavorite) photo.id,
     };
+    _currentId = _photos.isEmpty ? '' : _photos[_index].id;
+    widget.livePhotos?.addListener(_onLivePhotosChanged);
   }
 
   @override
   void dispose() {
+    widget.livePhotos?.removeListener(_onLivePhotosChanged);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 实时结果变短或当前照片被隐藏时：尽量停在同一张照片上，
+  /// 找不到就落到同位置的相邻照片；全部被隐藏则直接关闭查看器。
+  void _onLivePhotosChanged() {
+    if (!mounted) {
+      return;
+    }
+    final live = widget.livePhotos?.value ?? const <ImPhotoRef>[];
+    if (live.isEmpty) {
+      _close();
+      return;
+    }
+    final kept = live.indexWhere((photo) => photo.id == _currentId);
+    final index = kept >= 0 ? kept : _index.clamp(0, live.length - 1);
+    setState(() {
+      _photos = live;
+      _index = index;
+      _currentId = live[index].id;
+      _favorites.removeWhere((id) => !live.any((photo) => photo.id == id));
+    });
+    if (_controller.hasClients && _controller.page?.round() != _index) {
+      _controller.jumpToPage(_index);
+    }
   }
 
   void _close() {
@@ -97,7 +139,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
-    if (widget.photos.isEmpty) {
+    if (_photos.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -108,13 +150,14 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
         children: [
           PageView.builder(
             controller: _controller,
-            itemCount: widget.photos.length,
+            itemCount: _photos.length,
             onPageChanged: (index) => setState(() {
               _index = index;
+              _currentId = _photos[index].id;
               _expanded = false;
             }),
             itemBuilder: (context, index) {
-              final photo = widget.photos[index];
+              final photo = _photos[index];
               final image = ImFullPhoto(photo: photo);
               final sheet = _sheetHeightFor(context, photo.isVideo);
               return Stack(
@@ -171,7 +214,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                         borderRadius: BorderRadius.circular(ImRadius.pill),
                       ),
                       child: Text(
-                        strings('viewer.of', args: {'i': _index + 1, 'n': widget.photos.length}),
+                        strings('viewer.of', args: {'i': _index + 1, 'n': _photos.length}),
                         style: ImType.caption.copyWith(
                           color: const Color(0xCCFFF9EE),
                           fontFeatures: const [FontFeature.tabularFigures()],

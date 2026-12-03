@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:immich_mobile/imemory/design/im_motion.dart';
@@ -31,7 +32,12 @@ Future<T?> openIm<T>(BuildContext context, Widget page) {
   return Navigator.of(context, rootNavigator: true).push<T>(imPageRoute<T>(page));
 }
 
-Future<void> openImViewer(BuildContext context, List<ImPhotoRef> photos, int index) {
+Future<void> openImViewer(
+  BuildContext context,
+  List<ImPhotoRef> photos,
+  int index, {
+  ValueListenable<List<ImPhotoRef>>? live,
+}) {
   if (photos.isEmpty) {
     return Future<void>.value();
   }
@@ -40,6 +46,7 @@ Future<void> openImViewer(BuildContext context, List<ImPhotoRef> photos, int ind
     ImViewerPage(
       photos: photos,
       initialIndex: index,
+      livePhotos: live,
       onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
     ),
   );

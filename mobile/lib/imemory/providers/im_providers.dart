@@ -56,19 +56,27 @@ Future<List<BaseAsset>> _loadTimeline(TimelineService service, int start, int re
 
 /// 新建的 TimelineService 要等 bucket 流首批查询完成才写入 totalAssets。
 /// 在大相册 / 同步期间，这个查询可能超过几百毫秒；直接读取会得到空数组。
-/// 这里等首批 bucket（空相册立即返回）或最多约 2 秒，再让调用方重试。
+///
+/// 三种结果要分开：bucket 确认为空（立即返回，空库是正常状态）、
+/// 等待超时、查询本身报错。后两种必须抛出去，让上层显示错误页和重试，
+/// 而不是把数据库故障画成「这里还没有照片」。
 Future<void> _waitForTimeline(TimelineService service) async {
   if (service.totalAssets > 0) {
     return;
   }
+  var empty = false;
+  Object? failure;
   try {
     final buckets = await service.watchBuckets().first.timeout(const Duration(milliseconds: 300));
-    final count = buckets.fold<int>(0, (sum, bucket) => sum + bucket.assetCount);
-    if (count == 0) {
-      return;
-    }
-  } catch (_) {
-    // 拿不到 bucket 快照就退回轮询 totalAssets。
+    empty = buckets.every((bucket) => bucket.assetCount == 0);
+  } on TimeoutException {
+    // 大图库的首批查询可能超过 300ms，继续等事件或轮询。
+  } catch (error) {
+    // 先给轮询一次机会；最终仍没就绪再把错误交给上层。
+    failure = error;
+  }
+  if (empty) {
+    return;
   }
 
   final completer = Completer<void>();
@@ -88,6 +96,13 @@ Future<void> _waitForTimeline(TimelineService service) async {
     timer.cancel();
     await subscription.cancel();
   }
+  if (service.totalAssets > 0) {
+    return;
+  }
+  if (failure != null) {
+    throw StateError('timeline buckets failed: $failure');
+  }
+  throw TimeoutException('timeline buckets did not arrive');
 }
 
 /// 图库内容一旦变化（后台同步、上传、删除），上游会发出 [TimelineReloadEvent]。
@@ -522,11 +537,22 @@ class ImSearchResultsNotifier
   SearchFilter? _filter;
   int? _nextPage;
   bool _loadingMore = false;
+  int _generation = 0;
+  bool _disposed = false;
   StreamSubscription<Set<String>>? _hidden;
+
+  /// 完整结果与当前隐藏集合分开保存：可见列表每次都从两者派生。
+  /// 这样分页失败 / 成功都只更新「原始结果」，不会用旧快照把已隐藏的照片写回来。
+  final List<ImPhotoRef> _all = [];
+  Set<String> _hiddenIds = const {};
 
   @override
   Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
-    ref.onDispose(() => unawaited(_hidden?.cancel()));
+    final generation = ++_generation;
+    ref.onDispose(() {
+      _disposed = true;
+      unawaited(_hidden?.cancel());
+    });
     final text = query.text.trim();
     if (text.isEmpty) {
       return const ImAlbumPhotosData.empty();
@@ -546,76 +572,95 @@ class ImSearchResultsNotifier
     );
     _filter = filter;
     _nextPage = 1;
+    _all.clear();
+    _hiddenIds = const {};
     try {
       final result = await ref.watch(searchServiceProvider).search(filter, 1);
-      final photos = result?.assets.map(ImPhotoRef.fromAsset).toList(growable: false) ?? const <ImPhotoRef>[];
+      // 页面已经离开或这一代请求已被新查询取代：不要再订阅数据库、也不要写回结果。
+      if (_disposed || generation != _generation) {
+        return const ImAlbumPhotosData.empty();
+      }
       _nextPage = result?.nextPage;
-      _watchHidden(photos);
-      return ImAlbumPhotosData(photos: photos, total: photos.length, hasMore: _nextPage != null);
+      _all.addAll(result?.assets.map(ImPhotoRef.fromAsset) ?? const <ImPhotoRef>[]);
+      _watchHidden();
+      return _data();
     } catch (error, stack) {
       debugPrint('imemory: search failed: $error\n$stack');
       return const ImAlbumPhotosData.empty();
     }
   }
 
+  ImAlbumPhotosData _data({bool loadingMore = false}) {
+    final visible = _hiddenIds.isEmpty
+        ? List<ImPhotoRef>.unmodifiable(_all)
+        : _all.where((photo) => !_hiddenIds.contains(photo.id)).toList(growable: false);
+    return ImAlbumPhotosData(
+      photos: visible,
+      total: visible.length,
+      hasMore: _nextPage != null,
+      loadingMore: loadingMore,
+    );
+  }
+
   /// 搜索结果是请求时的快照。照片被删除或移入锁定文件夹后，本地库会先知道；
-  /// 跟着本地可见性把结果摘掉，避免新搜索页继续显示、继续能点开已隐藏的照片。
-  void _watchHidden(List<ImPhotoRef> photos) {
+  /// 跟着本地可见性重算可见列表。隐藏集合整批替换而不是累加，
+  /// 照片从回收站恢复 / 解除锁定后还能重新出现。
+  void _watchHidden() {
     unawaited(_hidden?.cancel());
-    final ids = photos.map((photo) => photo.id).toList(growable: false);
+    if (_disposed) {
+      return;
+    }
+    final ids = _all.map((photo) => photo.id).toList(growable: false);
     _hidden = ref
         .read(driftProvider)
         .remoteAssetRepository
         .watchDeletedAssetIds(ids, AssetVisibility.timeline)
-        .listen(_dropHidden);
+        .listen(_applyHidden);
   }
 
-  void _dropHidden(Set<String> hiddenIds) {
+  void _applyHidden(Set<String> hiddenIds) {
+    if (_disposed) {
+      return;
+    }
+    _hiddenIds = hiddenIds;
     final current = state.valueOrNull;
-    if (current == null || hiddenIds.isEmpty) {
+    if (current == null) {
       return;
     }
-    final visible = current.photos.where((photo) => !hiddenIds.contains(photo.id)).toList(growable: false);
-    if (visible.length == current.photos.length) {
-      return;
-    }
-    state = AsyncData(
-      ImAlbumPhotosData(
-        photos: visible,
-        total: visible.length,
-        hasMore: current.hasMore,
-        loadingMore: current.loadingMore,
-      ),
-    );
+    state = AsyncData(_data(loadingMore: current.loadingMore));
   }
 
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     final filter = _filter;
     final page = _nextPage;
-    if (current == null || filter == null || page == null || !current.hasMore || _loadingMore) {
+    if (current == null || filter == null || page == null || !current.hasMore || _loadingMore || _disposed) {
       return;
     }
     _loadingMore = true;
-    state = AsyncData(current.copyWith(loadingMore: true));
+    final generation = _generation;
+    state = AsyncData(_data(loadingMore: true));
     try {
       final result = await ref.read(searchServiceProvider).search(filter, page);
+      if (_disposed || generation != _generation) {
+        return;
+      }
       if (result == null) {
         // 上游把超时 / 断网吞成 null。保留当前页游标，网络恢复后继续滚动还能重试，
         // 不能把它当成「没有下一页」，否则要重开搜索才能恢复。
-        state = AsyncData(current.copyWith(loadingMore: false));
+        state = AsyncData(_data());
         return;
       }
       _nextPage = result.nextPage;
-      final seen = {for (final photo in current.photos) photo.id};
-      final photos = [
-        ...current.photos,
-        ...result.assets.map(ImPhotoRef.fromAsset).where((photo) => seen.add(photo.id)),
-      ];
-      _watchHidden(photos);
-      state = AsyncData(ImAlbumPhotosData(photos: photos, total: photos.length, hasMore: _nextPage != null));
+      final seen = {for (final photo in _all) photo.id};
+      _all.addAll(result.assets.map(ImPhotoRef.fromAsset).where((photo) => seen.add(photo.id)));
+      _watchHidden();
+      state = AsyncData(_data());
     } catch (_) {
-      state = AsyncData(current.copyWith(loadingMore: false));
+      if (_disposed || generation != _generation) {
+        return;
+      }
+      state = AsyncData(_data());
     } finally {
       _loadingMore = false;
     }
