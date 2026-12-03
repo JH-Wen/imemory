@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 远程命令字符串里的变量（NAS_DIR、NAS_DOCKER 等）本来就要在本机展开后再发给 NAS，忽略 SC2029
+# shellcheck disable=SC2029
 # imemory 的 NAS 部署脚本。justfile 里的 nas-* / local-* 指令都转到这里。
 #
 # 流程：push 到 main → GitHub Actions（.github/workflows/imemory-images.yml）构建镜像推到 GHCR
