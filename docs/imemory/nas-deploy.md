@@ -74,33 +74,36 @@ just nas-release    # 等当前提交的 CI 构建完成 → 让 NAS 拉取并�
 只改了文档、`nas/`、`justfile`、`mobile/` 的推送不触发构建，这时 `nas-release` 会确认改动确实都不需要构建，
 再部署上一次构建成功的镜像（编排文件用当前的）。
 
-`nas-release` / `nas-deploy` 的步骤，前两步失败时线上的编排文件和 `.env` 都不会被改动：
+`nas-release` / `nas-deploy` 的步骤（前两步失败时线上的编排文件和 `.env` 都不会被改动）：
 
-1. 把 `nas/compose.yaml` 和上游的硬件加速片段传到 `/volume1/docker/imemory/.staging/` 并校验；
+1. 把 `nas/compose.yaml`、上游的硬件加速片段和「只改了 tag 的候选 `.env`」放进 `/volume1/docker/imemory/.staging/`，
+   校验编排解析出的两个应用镜像确实是目标 tag；
 2. 只拉取 NAS 上还没有的镜像（已有的直接用，GHCR 暂时不可用也不影响已有版本）；
-3. 替换线上编排文件，把 `.env` 的 `IMEMORY_TAG` 改成新 tag，`docker compose up -d`；
+3. 替换线上编排文件和 `.env`，`docker compose up -d`；
 4. 等**全部容器**都在运行、带健康检查的都变成 healthy（`imemory_server` 首次启动要跑数据库迁移）；
-5. 通过后才更新回滚记录，并把这次用的编排文件存到 `releases/<tag>/`。
+5. 通过后把这次实际用的编排文件存进 `releases/<部署编号>/`，再更新回滚记录。
 
-NAS 的 `.env` 里记着三个 tag（`just nas-status` 可看）：
+每次部署都有一个部署编号 `<时间>_<tag>`，同一个镜像 tag 的多次发布（比如只改了编排）也能区分。
 
-| 键                     | 含义                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `IMEMORY_TAG`          | compose 当前使用的 tag。NAS 重启或在 NAS 上手动 `docker compose up -d` 都会起它 |
-| `IMEMORY_HEALTHY_TAG`  | 最后一次通过健康检查的 tag                                                      |
-| `IMEMORY_PREVIOUS_TAG` | 再往前一个通过健康检查的 tag                                                    |
-
-部署失败时脚本会停下，并打印最后一次健康的版本和恢复方法；回滚记录不会被这次失败的部署冲掉。
-
-| 指令                    | 作用                                                                                            |
+| 位置                    | 内容                                                                                            |
 | ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `just ci`               | 最近几次镜像构建                                                                                |
-| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                                          |
-| `just nas-status`       | 三个 tag 与容器状态                                                                             |
-| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`               |
-| `just nas-images`       | NAS 上已有的 imemory 镜像                                                                       |
-| `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及上表三个 tag）；不碰 NAS 上其他应用的镜像 |
-| `just nas-down`         | 停止服务（不删数据）                                                                            |
+| `.env` 的 `IMEMORY_TAG` | compose 当前使用的 tag。NAS 重启或在 NAS 上手动 `docker compose up -d` 都会起它                 |
+| `deploy.state`          | `IMEMORY_HEALTHY_DEPLOY`（最后一次通过健康检查的部署）、`IMEMORY_PREVIOUS_DEPLOY`（再往前一次） |
+| `.deploying`            | 存在表示上一次部署没有走到健康检查通过                                                          |
+| `releases/<部署编号>/`  | 那次部署实际使用的编排文件与 tag，保留最近 `KEEP_RELEASES`（默认 5）份                          |
+
+回滚记录不放在 `.env` 里：`.env` 会作为环境变量文件传进容器，改它会让容器被重建。
+部署失败时脚本会停下，并打印最后一次健康的部署和恢复方法，回滚记录不会被这次失败冲掉。
+
+| 指令                    | 作用                                                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `just ci`               | 最近几次镜像构建                                                                                          |
+| `just nas-deploy [tag]` | 部署指定 tag（不传则为 main 上最近一次构建成功的版本）                                                    |
+| `just nas-status`       | 当前 tag、回滚记录、部署记录与容器状态                                                                    |
+| `just nas-logs [服务]`  | 跟踪日志，服务名：`immich-server`、`immich-machine-learning`、`database`、`redis`                         |
+| `just nas-images`       | NAS 上已有的 imemory 镜像                                                                                 |
+| `just nas-prune`        | 删除旧的 imemory 镜像（保留最近 `KEEP_IMAGES` 个，以及当前和各部署记录用到的）；不碰 NAS 上其他应用的镜像 |
+| `just nas-down`         | 停止服务（不删数据）                                                                                      |
 
 UGOS 的 Docker 应用里能在「容器」页看到 `imemory_*` 容器并查看日志、启停；但它们是 compose 命令行创建的，
 不会出现在「项目」页，升级请用上面的指令。
@@ -119,41 +122,42 @@ just local-down      # 停掉，数据保留
 ## 3. 回滚与数据库备份
 
 ```bash
-just nas-rollback            # 上次部署失败 → 回到最后健康的版本；否则 → 回到上一个健康版本
-just nas-rollback <tag>      # 回到指定 tag
+just nas-rollback                 # 上次部署失败 → 回到最后健康的部署；否则 → 回到上一个健康部署
+just nas-rollback <部署编号或 tag>  # 回到指定的部署（tag 取该 tag 最新的一次部署）
 ```
 
-回滚优先使用 NAS 上 `releases/<tag>/` 里保存的、当时实际用的编排文件；NAS 上已有的镜像不会重新拉取。
+回滚使用部署记录里保存的、当时实际用的编排文件；NAS 上已有的镜像不会重新拉取。
 
 ### 跨数据库迁移的回滚
 
 **immich 的数据库迁移只能前进。** 新版本如果带了迁移（合并了上游新版本，或自己加了迁移），旧版本面对迁移后的数据库
-可能无法启动，必须先把数据库恢复到迁移前的备份。顺序很重要：**先让 `.env` 指向旧版本、再恢复数据库、最后启动旧版**，
-否则新版一启动又会把恢复出来的库迁移一遍。
-
-备份在 `/volume1/photos/imemory/backups/`：immich 自动生成的 `immich-db-backup-<时间>-v<版本>-pg<版本>.sql.gz`，
-默认每天 02:00，保留 14 份。上线带迁移的版本前，先在「管理 → 任务」手动触发一次数据库备份。
-
-在 NAS 上（`ssh wen@wengreen.local`）：
+可能无法启动，必须把数据库恢复到迁移前的备份。这件事用一条命令完成，不要手敲删库命令：
 
 ```bash
-cd /volume1/docker/imemory
-# 1. 停应用，只留数据库
-docker compose stop immich-server immich-machine-learning
-# 2. 保存一份当前数据库，万一要回头
-docker exec -t imemory_postgres pg_dump --clean --if-exists --dbname=immich --username=postgres \
-  | gzip > /volume1/photos/imemory/backups/before-rollback-$(date +%Y%m%d%H%M%S).sql.gz
-# 3. 先把 .env 指向旧版本，避免误启动新版
-sed -i 's/^IMEMORY_TAG=.*/IMEMORY_TAG=<旧 tag>/' .env
-# 4. 重建空库并恢复迁移前的备份（文件名里的 -v<版本> 要和旧 tag 的版本一致）
-docker exec -t imemory_postgres psql --username=postgres --dbname=postgres \
-  -c 'DROP DATABASE immich WITH (FORCE);' -c 'CREATE DATABASE immich;'
-gunzip --stdout /volume1/photos/imemory/backups/<备份文件>.sql.gz \
-  | sed "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" \
-  | docker exec -i imemory_postgres psql --dbname=immich --username=postgres --single-transaction --set ON_ERROR_STOP=on
+just nas-restore-db <备份文件名> [部署编号或 tag]
 ```
 
-然后回到本机执行 `just nas-rollback <旧 tag>` 启动旧版本。用户名 / 库名以 NAS 上 `.env` 的 `DB_USERNAME` / `DB_DATABASE_NAME` 为准。
+备份在 `/volume1/photos/imemory/backups/`：immich 自动生成的 `immich-db-backup-<时间>-v<版本>-pg<版本>.sql.gz`，
+默认每天 02:00，保留 14 份。选文件名里 `-v<版本>` 与要回到的版本一致、时间在升级之前的那份。
+**上线带迁移的版本前，先在「管理 → 任务」手动触发一次数据库备份。**
+
+`nas-restore-db` 依次做这些事，任何一步失败都会停下：
+
+1. 准备好旧版本的编排与镜像（拉不到镜像就什么都不动）；
+2. 检查备份文件存在且压缩包完好；
+3. **移除** server、机器学习、redis 三个容器：新版容器不会再被重启策略拉起；redis 没有持久化，
+   移除它也清空了遗留的任务队列（避免恢复后旧任务按路径删掉照片）；
+4. 把 `.env` 指向旧版本，之后任何 compose 操作都只会启动旧版本；
+5. 把当前数据库完整备份成 `backups/before-restore-<时间>.sql.gz`（整条管道成功、压缩包校验通过才落盘）；
+6. 把备份恢复到一个新的临时库，核验管理员数、资源数和最后一个迁移，没有管理员就放弃切换；
+7. 改名切换：原库保留为 `immich_before_restore_<时间>`，临时库改名为 `immich`；
+8. 用旧版本的编排启动全部服务并等健康检查通过。
+
+确认旧版本工作正常后，删除保留的原库（在 NAS 上执行，库名换成实际的）：
+
+```bash
+docker exec imemory_postgres psql -U postgres -d postgres -c 'DROP DATABASE "immich_before_restore_<时间>";'
+```
 
 备份时间点之后上传的照片，文件还在磁盘上，但数据库里没有记录：手机 App 会把它们当成未备份的重新上传；
 其他来源的需要重新导入。

@@ -135,7 +135,7 @@ imemory 不使用这套流程，只跟随它产出的正式 tag。
    `just ci` 查看进度。
 3. `just nas-release`：等当前提交的构建完成，然后让 NAS 拉取并启动这个提交的镜像，等全部容器健康。
 4. 验证：打开 http://wengreen.local:2283 ，看「管理 → 服务器状态」、跑一下相关功能；`just nas-logs immich-server` 看日志。
-5. 出问题：`just nas-rollback`（部署失败时回到最后健康的版本，否则回到上一个健康版本）。**跨数据库迁移的回滚要先恢复数据库**，步骤见 `nas-deploy.md`。
+5. 出问题：`just nas-rollback`（部署失败时回到最后健康的部署，否则回到上一个健康部署）。**跨数据库迁移的回滚用 `just nas-restore-db <迁移前的备份>`**，见 `nas-deploy.md`。
 6. 定期 `just nas-prune` 清理 NAS 上的旧镜像。
 
 想在推送之前先验证生产镜像：`just local-build` 在本机构建同名镜像，`just local-up` 用同一份 `nas/compose.yaml`

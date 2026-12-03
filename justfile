@@ -260,13 +260,21 @@ nas-deploy tag="":
 
 alias nrb := nas-rollback
 
-# 回滚到上一个 tag（或指定 tag）。注意数据库迁移只能前进
+# 回滚：上次部署失败则回到最后健康的部署，否则回到上一个健康部署；也可指定部署记录或 tag
 nas-rollback tag="":
     @bash nas/scripts/nas.sh rollback {{ tag }}
 
+alias nrestore := nas-restore-db
+
+# 用法：just nas-restore-db immich-db-backup-<时间>-v<版本>-pg<版本>.sql.gz [部署记录或 tag]
+
+# 跨数据库迁移的回滚：恢复迁移前的数据库备份并启动旧版本（不传目标则同 nas-rollback 的默认目标）
+nas-restore-db backup target="":
+    @bash nas/scripts/nas.sh restore-db {{ backup }} {{ target }}
+
 alias nps := nas-status
 
-# 当前运行的 tag 与容器状态
+# 当前 tag、回滚记录与容器状态
 nas-status:
     @bash nas/scripts/nas.sh status
 
@@ -340,12 +348,12 @@ alias up-merge := upstream-merge
 upstream-merge tag:
     @[[ "{{ tag }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "只能合并上游的正式发布 tag（vX.Y.Z），收到：{{ tag }}" >&2; exit 1; }
     @test -z "$(git status --porcelain)" || { echo "工作区不干净，先提交或 stash" >&2; exit 1; }
-    git fetch upstream --tags --quiet
-    @git rev-parse -q --verify "refs/tags/{{ tag }}" >/dev/null || { echo "上游没有 tag {{ tag }}" >&2; exit 1; }
-    @git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" "refs/tags/{{ tag }}" || [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] || { echo "合并失败（不是冲突），见上面的 git 输出" >&2; exit 1; }
+    @# 直接从 upstream 取这个 tag 到独立的引用下，确保合并的是上游真实发布的提交，而不是本地同名 tag
+    git fetch --no-tags upstream "+refs/tags/{{ tag }}:refs/imemory/upstream/{{ tag }}"
+    @git merge --no-ff --no-edit -m "chore: merge upstream {{ tag }}" "refs/imemory/upstream/{{ tag }}" || [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ] || { echo "合并失败（不是冲突），见上面的 git 输出" >&2; exit 1; }
     @for f in $(git status --porcelain | awk '$1 == "DU" && $2 ~ /^\.github\/workflows\// {print $2}'); do echo "上游改了已删除的工作流 $f，保持删除"; git rm -q "$f"; done
     @if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "还有冲突需要手动解决（对照 docs/imemory/README.md 的定制清单），解决后 git commit：" >&2; git diff --name-only --diff-filter=U >&2; exit 1; fi
     @if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then git commit --no-edit -q; fi
-    @git merge-base --is-ancestor "refs/tags/{{ tag }}" HEAD || { echo "合并没有完成：{{ tag }} 还不是 HEAD 的祖先" >&2; exit 1; }
+    @git merge-base --is-ancestor "refs/imemory/upstream/{{ tag }}" HEAD || { echo "合并没有完成：{{ tag }} 还不是 HEAD 的祖先" >&2; exit 1; }
     @git diff --name-only --diff-filter=A ORIG_HEAD HEAD -- .github/workflows | sed 's/^/注意：上游新增了工作流 /'
     @git log --oneline -1

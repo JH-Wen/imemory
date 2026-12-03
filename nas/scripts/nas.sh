@@ -8,13 +8,16 @@
 #
 # 设计要点：
 # - 镜像 tag = `<server/package.json 的版本>-<8 位提交 sha>`，能从 tag 反查到源码提交。
-# - NAS 上 $NAS_DIR/.env 记录三个 tag：
-#     IMEMORY_TAG           compose 当前使用的 tag（在 NAS 上直接 `docker compose up -d` 也会起它）
-#     IMEMORY_HEALTHY_TAG   最后一次通过健康检查的 tag
-#     IMEMORY_PREVIOUS_TAG  再往前一个通过健康检查的 tag
-#   只有健康检查通过后才轮换后两个，所以部署失败不会冲掉可用的回滚目标。
-# - 部署先把编排文件传到暂存目录并拉取镜像，都成功后才替换线上文件、改 .env；
-#   每次成功部署的编排文件存一份在 releases/<tag>/，回滚时用它而不是当前工作区的版本。
+# - 每次部署都有一个部署编号 `<时间>_<tag>`。通过健康检查后，这次实际使用的编排文件和 tag 存进
+#   $NAS_DIR/releases/<部署编号>/，同一个镜像 tag 的多次发布（例如只改了编排）也能区分。
+# - $NAS_DIR/.env 的 IMEMORY_TAG 是 compose 当前使用的 tag（在 NAS 上直接 `docker compose up -d` 也会起它）。
+# - 回滚记录放在 $NAS_DIR/deploy.state（不放 .env：.env 会作为环境变量文件传进容器，改它会让容器被重建）：
+#     IMEMORY_HEALTHY_DEPLOY   最后一次通过健康检查的部署编号
+#     IMEMORY_PREVIOUS_DEPLOY  再往前一次通过健康检查的部署编号
+#   $NAS_DIR/.deploying 存在表示上一次部署没有走到健康检查通过。
+# - 部署先在 .staging/ 里准备好编排文件和候选 .env，校验并拉取镜像，这一步失败时线上什么都没动；
+#   只有全部容器健康后才登记部署记录、轮换回滚目标。
+# - restore-db 把「跨数据库迁移的回滚」做成一条带检查的命令，不靠手敲删库命令。
 # - 本地也能用同名镜像构建（build / local-up），推到 NAS 之前在本机自测。
 #
 # 配置来自 nas/nas.env（参考 nas/nas.env.example）。已经在环境变量里设了的键以环境变量为准，
@@ -59,6 +62,7 @@ IMEMORY_REGISTRY="${IMEMORY_REGISTRY:-ghcr.io/jh-wen}"
 GITHUB_REPO="${GITHUB_REPO:-JH-Wen/imemory}"
 IMAGES_WORKFLOW="${IMAGES_WORKFLOW:-imemory-images.yml}"
 KEEP_IMAGES="${KEEP_IMAGES:-3}"
+KEEP_RELEASES="${KEEP_RELEASES:-5}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-600}"
 LOCAL_PLATFORM="${LOCAL_PLATFORM:-linux/amd64}"
 
@@ -91,28 +95,42 @@ remote_script() {
     ssh "${SSH_OPTS[@]}" "$NAS_HOST" "bash -s --$args"
 }
 
-# 把本地文件内容写到 NAS 上的路径（不依赖 scp/sftp）
+# 把本地文件内容写到 NAS 上的路径（不依赖 scp/sftp）。以 umask 077 创建，避免含密码的文件短暂可读
 upload() {
     local src="$1" dst="$2"
-    ssh "${SSH_OPTS[@]}" "$NAS_HOST" "cat > $(q "$dst")" <"$src"
+    ssh "${SSH_OPTS[@]}" "$NAS_HOST" "umask 077 && cat > $(q "$dst")" <"$src"
 }
 
-# 确认 SSH 可用；把「连不上」与「文件不存在」区分开，避免把连接失败当成需要初始化
+# 确认 SSH 可用
 require_ssh() {
     remote true || die "SSH 连不上 $NAS_HOST。确认 NAS 已开启 SSH、能免密登录（见 docs/imemory/nas-deploy.md）。"
 }
 
-# NAS 上 .env 是否存在：输出 yes / no；SSH 失败直接退出
-remote_env_exists() {
+# 在 NAS 上做一次是 / 否判断（参数是 test 表达式）。只接受明确的 yes / no，
+# SSH 失败或输出异常直接退出——不能把「连不上」当成「不存在」
+remote_yes() {
     local out
-    out="$(remote "if [ -f $(q "$NAS_DIR/.env") ]; then echo yes; else echo no; fi")" || die "SSH 连不上 $NAS_HOST"
-    [ "$out" = yes ] || [ "$out" = no ] || die "无法判断 $NAS_DIR/.env 是否存在（输出：$out）"
-    echo "$out"
+    out="$(remote "if $1; then echo yes; else echo no; fi")" || die "SSH 查询失败：$1"
+    case "$out" in
+    yes) return 0 ;;
+    no) return 1 ;;
+    *) die "无法判断：$1（输出：$out）" ;;
+    esac
 }
 
-# 读取 NAS 上 .env 里某个键的值（不存在则为空）
+# 读取 NAS 上 .env 里某个键的值（不存在则为空）；SSH 失败直接退出
 remote_env_get() {
-    remote "sed -n 's/^$1=//p' $(q "$NAS_DIR/.env") | tail -n1"
+    remote "sed -n 's/^$1=//p' $(q "$NAS_DIR/.env") | tail -n1" || die "读取 NAS 上的 .env 失败"
+}
+
+# 读取 NAS 上 deploy.state 里某个键的值（文件或键不存在则为空）；SSH 失败直接退出
+remote_state_get() {
+    remote "sed -n 's/^$1=//p' $(q "$NAS_DIR/deploy.state") 2>/dev/null | tail -n1; true" || die "读取 NAS 上的 deploy.state 失败"
+}
+
+# 读取某条部署记录对应的镜像 tag
+release_tag() {
+    remote "cat $(q "$NAS_DIR/releases/$1/TAG")" || die "读取部署记录 $1 失败"
 }
 
 # 某个提交对应的镜像 tag
@@ -124,9 +142,9 @@ tag_for_commit() {
 
 # 当前工作区对应的 tag。有未提交的改动或未跟踪（且未被忽略）的文件时默认拒绝——
 # 这些文件会被 docker build 的 COPY 带进镜像，却不属于这个提交。
-# ALLOW_DIRTY=1 可强制，tag 带 -dirty-<改动哈希> 后缀（哈希包含未跟踪文件的内容）。
+# ALLOW_DIRTY=1 可强制，tag 带 -dirty-<改动哈希> 后缀（哈希包含未跟踪文件的路径与内容）。
 compute_local_tag() {
-    local tag
+    local tag f
     tag="$(tag_for_commit "$(git rev-parse HEAD)")"
     if [ -n "$(git status --porcelain)" ]; then
         if [ "${ALLOW_DIRTY:-0}" != "1" ]; then
@@ -134,7 +152,9 @@ compute_local_tag() {
         fi
         tag="${tag}-dirty-$({
             git diff HEAD --binary
-            git ls-files --others --exclude-standard -z | xargs -0 -r git hash-object --
+            git ls-files --others --exclude-standard | while IFS= read -r f; do
+                printf '%s %s\n' "$(git hash-object -- "$f")" "$f"
+            done
         } | git hash-object --stdin | cut -c1-8)"
     fi
     echo "$tag"
@@ -178,6 +198,7 @@ NAS_DOCKER=$NAS_DOCKER
 IMEMORY_REGISTRY=$IMEMORY_REGISTRY
 GITHUB_REPO=$GITHUB_REPO
 KEEP_IMAGES=$KEEP_IMAGES
+KEEP_RELEASES=$KEEP_RELEASES
 当前提交对应的 tag=$(ALLOW_DIRTY=1 compute_local_tag)
 EOF
 }
@@ -195,7 +216,7 @@ cmd_check() {
     esac
     remote "$NAS_DOCKER version --format 'docker: {{.Server.Version}}'" || die "NAS 上无法执行 '$NAS_DOCKER'。把 SSH 用户加入 docker 组（sudo usermod -aG docker \$USER，重新登录生效）。"
     remote "$NAS_DOCKER compose version" || die "NAS 上没有 docker compose 插件"
-    if [ "$(remote_env_exists)" = yes ]; then
+    if remote_yes "[ -f $(q "$NAS_DIR/.env") ]"; then
         echo "部署目录：$NAS_DIR（.env 已存在）"
     else
         warn "$NAS_DIR/.env 不存在，先执行 just nas-init"
@@ -203,11 +224,11 @@ cmd_check() {
 }
 
 # 第一次部署前在 NAS 上建目录并生成 .env（随机数据库密码）。
-# 先写临时文件，再以「目标已存在就不覆盖」的方式放到位，绝不截断已有的 .env。
+# 先以 umask 077 写临时文件，校验完整后以「目标已存在就不覆盖」的方式放到位，绝不截断已有的 .env。
 cmd_init() {
     require_ssh
-    remote "mkdir -p $(q "$NAS_DIR")"
-    if [ "$(remote_env_exists)" = yes ]; then
+    remote "mkdir -p $(q "$NAS_DIR")" || die "创建 $NAS_DIR 失败"
+    if remote_yes "[ -f $(q "$NAS_DIR/.env") ]"; then
         log "$NAS_DIR/.env 已存在，不覆盖"
         return
     fi
@@ -217,17 +238,17 @@ cmd_init() {
     tmp="$(mktemp)"
     sed "s/__DB_PASSWORD__/$password/" nas/example.env >"$tmp"
     remote_tmp="$NAS_DIR/.env.init.$$"
-    upload "$tmp" "$remote_tmp" || {
+    if ! upload "$tmp" "$remote_tmp"; then
         rm -f "$tmp"
-        die "上传 .env 失败，NAS 上没有任何改动（可能残留 $remote_tmp，可删除）"
-    }
+        remote "rm -f $(q "$remote_tmp")" || true
+        die "上传 .env 失败，NAS 上没有任何改动"
+    fi
     rm -f "$tmp"
     result="$(remote_script "$NAS_DIR" "$remote_tmp" "$(wc -l <nas/example.env)" <<'EOF'
 set -eu
 cd "$1"
 tmp="$2"
 expected="$3"
-chmod 600 "$tmp"
 if [ "$(wc -l <"$tmp")" -ne "$expected" ] || ! grep -q '^DB_PASSWORD=[A-Za-z0-9]\{32\}$' "$tmp"; then
     rm -f "$tmp"
     echo incomplete
@@ -239,10 +260,14 @@ if [ -e .env ]; then
     exit 0
 fi
 mv -n "$tmp" .env
-[ -e "$tmp" ] && { rm -f "$tmp"; echo exists; exit 0; }
+if [ -e "$tmp" ]; then
+    rm -f "$tmp"
+    echo exists
+    exit 0
+fi
 echo created
 EOF
-)"
+)" || die "初始化失败（SSH 中断？），重新执行 just nas-init"
     case "$result" in
     created)
         log "已生成 $NAS_DIR/.env（数据库密码已随机生成）"
@@ -280,14 +305,23 @@ cmd_build() {
     log "构建完成：tag=$tag"
 }
 
-# 等待本项目的全部容器都在运行，且带 healthcheck 的都是 healthy（首次启动要跑数据库迁移，可能较慢）。
-# 成功返回 0；失败或超时返回 1 并打印各容器状态，由调用方决定怎么提示恢复。
+# 本项目全部容器的「服务 状态 健康」列表
+container_states() {
+    remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps -a --format '{{.Service}} {{.State}} {{.Health}}'"
+}
+
+# 全部容器都在运行，且带 healthcheck 的都是 healthy
+all_healthy() {
+    [ -n "$1" ] && ! grep -qvE '^[^ ]+ running (healthy)?$' <<<"$1"
+}
+
+# 等待全部容器就绪（首次启动要跑数据库迁移，可能较慢）。成功返回 0；失败或超时返回 1 并打印状态
 wait_healthy() {
     local waited=0 states=""
     log "等待全部容器就绪（最多 ${HEALTH_TIMEOUT}s）"
     while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
-        states="$(remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps -a --format '{{.Service}} {{.State}} {{.Health}}'" || true)"
-        if [ -n "$states" ] && ! grep -qvE '^[^ ]+ running (healthy)?$' <<<"$states"; then
+        states="$(container_states || true)"
+        if all_healthy "$states"; then
             log "已就绪"
             return 0
         fi
@@ -302,10 +336,133 @@ ${states:-<无法获取>}"
     return 1
 }
 
-# 部署指定 tag（不指定时为 main 上最近一次 CI 构建成功的版本）。
-# 第二个参数 snapshot=1 表示使用 NAS 上 releases/<tag>/ 里保存的编排文件（回滚用）。
+# 旧版本脚本部署的实例没有部署记录：第一次用本脚本部署前，如果当前运行的版本是健康的，
+# 先把它（连同线上编排文件）登记为一条部署记录，作为回滚目标
+bootstrap_release() {
+    local healthy current states id
+    healthy="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
+    [ -z "$healthy" ] || return 0
+    current="$(remote_env_get IMEMORY_TAG)"
+    [ -n "$current" ] || return 0
+    states="$(container_states || true)"
+    if ! all_healthy "$states"; then
+        warn "当前运行的 $current 不是全部健康，不登记为回滚目标；这次部署失败时没有自动回滚目标"
+        return 0
+    fi
+    id="$(date +%Y%m%d-%H%M%S)_$current"
+    remote_script "$NAS_DIR" "$id" "$current" <<'EOF' || die "登记当前版本 $current 为部署记录失败"
+set -euo pipefail
+cd "$1"
+mkdir -p releases
+rm -rf "releases/$2.tmp"
+mkdir "releases/$2.tmp"
+cp compose.yaml hwaccel.*.yml "releases/$2.tmp/"
+printf '%s\n' "$3" >"releases/$2.tmp/TAG"
+mv "releases/$2.tmp" "releases/$2"
+printf 'IMEMORY_HEALTHY_DEPLOY=%s\n' "$2" >deploy.state.new
+mv -f deploy.state.new deploy.state
+EOF
+    log "已把当前运行的 $current 登记为部署记录 $id"
+}
+
+# 准备阶段：编排文件与候选 .env 放进 .staging/，校验镜像引用，并拉取缺少的镜像。
+# 失败时线上文件与 .env 都没动。第二个参数是部署记录编号（回滚时用记录里的编排文件）
+stage_release() {
+    local tag="$1" record="${2:-}" staging="$NAS_DIR/.staging" f images
+    remote_script "$NAS_DIR" "$tag" "$IMEMORY_REGISTRY" "$record" <<'EOF' || die "准备暂存目录失败，线上没有任何改动"
+set -euo pipefail
+cd "$1"
+rm -rf .staging
+mkdir .staging
+if [ -n "$4" ]; then
+    for f in "releases/$4"/*.yml "releases/$4"/*.yaml; do
+        [ -e "$f" ] && cp "$f" .staging/
+    done
+    [ -s .staging/compose.yaml ]
+fi
+# 候选 .env：线上 .env 的副本，只改 tag 与镜像仓库。compose 直接读它，不依赖环境变量能否穿过 sudo
+umask 077
+sed -e '/^IMEMORY_TAG=/d' -e '/^IMEMORY_REGISTRY=/d' .env >.staging/.env
+printf 'IMEMORY_TAG=%s\nIMEMORY_REGISTRY=%s\n' "$2" "$3" >>.staging/.env
+EOF
+    if [ -n "$record" ]; then
+        log "使用部署记录 $record 的编排文件"
+    else
+        log "上传编排文件到 $NAS_HOST:$staging"
+        for f in "${COMPOSE_FILES[@]}"; do
+            upload "$f" "$staging/$(basename "$f")" || die "上传 $f 失败，线上没有任何改动"
+        done
+    fi
+    images="$(remote "cd $(q "$staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT config --images")" ||
+        die "编排文件校验失败，线上没有任何改动"
+    if ! grep -qxF "$SERVER_IMAGE:$tag" <<<"$images" || ! grep -qxF "$ML_IMAGE:$tag" <<<"$images"; then
+        die "编排解析出的应用镜像不是 $tag：
+$images"
+    fi
+    log "拉取 $tag 缺少的镜像"
+    remote "cd $(q "$staging") && $NAS_DOCKER compose -p $COMPOSE_PROJECT pull --policy missing" ||
+        die "拉取失败，线上没有任何改动。镜像不存在（CI 还没构建完？just ci 查看）或 GHCR 不可访问"
+}
+
+# 切换阶段：用 .staging/ 替换线上编排文件与 .env。每一步失败都立即停下并说明替换到了哪里
+activate_release() {
+    remote_script "$NAS_DIR" "$1" <<'EOF' || die "切换编排文件失败（见上面的输出）；.env 没被替换时线上仍是原来的版本"
+set -euo pipefail
+cd "$1"
+printf '%s\n' "$2" >.deploying
+for f in .staging/*.yml .staging/*.yaml; do
+    [ -e "$f" ] || continue
+    name="$(basename "$f")"
+    cp "$f" "$name.new" || { echo "复制 $name 失败" >&2; exit 1; }
+    mv -f "$name.new" "$name" || { echo "替换 $name 失败" >&2; exit 1; }
+    echo "已替换 $name"
+done
+cp .staging/.env .env.new || { echo "复制 .env 失败" >&2; exit 1; }
+chmod 600 .env.new
+mv -f .env.new .env || { echo "替换 .env 失败" >&2; exit 1; }
+EOF
+}
+
+# 登记阶段：健康检查通过后，先把编排快照完整写好，再更新回滚记录，最后清理旧记录
+record_release() {
+    local id="$1" tag="$2"
+    remote_script "$NAS_DIR" "$id" "$tag" "$KEEP_RELEASES" <<'EOF' || die "部署已健康，但登记部署记录失败；回滚目标没有更新"
+set -euo pipefail
+cd "$1"
+id="$2"; tag="$3"; keep="$4"
+mkdir -p releases
+rm -rf "releases/$id.tmp"
+mkdir "releases/$id.tmp"
+for f in .staging/*.yml .staging/*.yaml; do
+    [ -e "$f" ] && cp "$f" "releases/$id.tmp/"
+done
+printf '%s\n' "$tag" >"releases/$id.tmp/TAG"
+[ -s "releases/$id.tmp/compose.yaml" ]
+mv "releases/$id.tmp" "releases/$id"
+state_get() { sed -n "s/^$1=//p" deploy.state 2>/dev/null | tail -n1 || true; }
+old="$(state_get IMEMORY_HEALTHY_DEPLOY)"
+prev="$(state_get IMEMORY_PREVIOUS_DEPLOY)"
+if [ -n "$old" ] && [ "$old" != "$id" ]; then
+    prev="$old"
+fi
+{
+    printf 'IMEMORY_HEALTHY_DEPLOY=%s\n' "$id"
+    if [ -n "$prev" ]; then printf 'IMEMORY_PREVIOUS_DEPLOY=%s\n' "$prev"; fi
+} >deploy.state.new
+mv -f deploy.state.new deploy.state
+rm -f .deploying
+rm -rf .staging
+# 只保留最近 keep 条记录，以及健康 / 上一个健康的记录
+find releases -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '%f\n' | sort -r | tail -n +"$((keep + 1))" |
+    while read -r r; do
+        if [ "$r" != "$id" ] && [ "$r" != "$prev" ]; then rm -rf "releases/$r"; fi
+    done
+EOF
+}
+
+# 部署指定 tag（不指定时为 main 上最近一次 CI 构建成功的版本）。第二个参数是部署记录编号（回滚用）
 cmd_deploy() {
-    local tag="${1:-}" use_snapshot="${2:-0}" sha f staging
+    local tag="${1:-}" record="${2:-}" sha id healthy
     if [ -z "$tag" ]; then
         sha="$(latest_built_sha)"
         [ -n "$sha" ] || die "main 上还没有构建成功的镜像，先看 GitHub Actions 的 imemory images"
@@ -314,79 +471,23 @@ cmd_deploy() {
         log "main 上最近构建成功的提交：${sha:0:8}（$(git log -1 --format=%s "$sha")）"
     fi
     require_ssh
-    [ "$(remote_env_exists)" = yes ] || die "$NAS_DIR/.env 不存在，先执行 just nas-init"
+    remote_yes "[ -f $(q "$NAS_DIR/.env") ]" || die "$NAS_DIR/.env 不存在，先执行 just nas-init"
+    bootstrap_release
 
-    # 1. 暂存编排文件并校验、拉取镜像。这一步失败时线上文件与 .env 都没动
-    staging="$NAS_DIR/.staging"
-    remote "rm -rf $(q "$staging") && mkdir -p $(q "$staging") && ln -s ../.env $(q "$staging/.env")"
-    if [ "$use_snapshot" = 1 ]; then
-        log "使用 NAS 上保存的 $tag 的编排文件"
-        remote "cp $(q "$NAS_DIR/releases/$tag")/* $(q "$staging")/"
-    else
-        log "上传编排文件到 $NAS_HOST:$staging"
-        for f in "${COMPOSE_FILES[@]}"; do
-            upload "$f" "$staging/$(basename "$f")"
-        done
-    fi
-    remote "cd $(q "$staging") && IMEMORY_TAG=$(q "$tag") IMEMORY_REGISTRY=$(q "$IMEMORY_REGISTRY") $NAS_DOCKER compose -p $COMPOSE_PROJECT config -q" ||
-        die "编排文件校验失败，线上没有任何改动"
-    log "拉取 $tag 缺少的镜像"
-    remote "cd $(q "$staging") && IMEMORY_TAG=$(q "$tag") IMEMORY_REGISTRY=$(q "$IMEMORY_REGISTRY") $NAS_DOCKER compose -p $COMPOSE_PROJECT pull --policy missing" ||
-        die "拉取失败，线上没有任何改动。镜像不存在（CI 还没构建完？just ci 查看）或 GHCR 不可访问"
+    stage_release "$tag" "$record"
 
-    # 2. 切换：替换线上编排文件、写 .env，然后启动
-    log "切换到 $tag"
-    remote_script "$NAS_DIR" "$tag" "$IMEMORY_REGISTRY" <<'EOF'
-set -eu
-cd "$1"
-for f in .staging/*.yml .staging/*.yaml; do
-    [ -e "$f" ] || continue
-    cp "$f" "$(basename "$f").new" && mv -f "$(basename "$f").new" "$(basename "$f")"
-done
-set_key() {
-    if grep -q "^$1=" .env; then
-        sed -i "s|^$1=.*|$1=$2|" .env
-    else
-        printf '%s=%s\n' "$1" "$2" >>.env
-    fi
-}
-echo "IMEMORY_TAG: $(sed -n 's/^IMEMORY_TAG=//p' .env | tail -n1) -> $2"
-set_key IMEMORY_TAG "$2"
-set_key IMEMORY_REGISTRY "$3"
-EOF
-    local healthy
-    healthy="$(remote_env_get IMEMORY_HEALTHY_TAG)"
+    id="$(date +%Y%m%d-%H%M%S)_$tag"
+    healthy="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
+    log "切换到 $tag（部署编号 $id）"
+    activate_release "$id"
     if ! remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose up -d --remove-orphans" || ! wait_healthy; then
-        die "部署 $tag 失败。最后一次健康的版本是 ${healthy:-<无记录>}。
+        die "部署 $tag 失败。最后一次健康的部署是 ${healthy:-<无记录>}。
   查看日志：just nas-logs immich-server
-  如果新版本已经执行了数据库迁移，先按 docs/imemory/nas-deploy.md「回滚」一节恢复数据库，再回滚；
+  如果新版本已经执行了数据库迁移：just nas-restore-db <迁移前的备份文件>（见 docs/imemory/nas-deploy.md「回滚」）；
   否则直接执行 just nas-rollback 回到 ${healthy:-上一个版本}。"
     fi
-
-    # 3. 健康检查通过：轮换健康记录，并保存这次实际使用的编排文件
-    remote_script "$NAS_DIR" "$tag" "$healthy" <<'EOF'
-set -eu
-cd "$1"
-tag="$2"
-old="$3"
-set_key() {
-    if grep -q "^$1=" .env; then
-        sed -i "s|^$1=.*|$1=$2|" .env
-    else
-        printf '%s=%s\n' "$1" "$2" >>.env
-    fi
-}
-if [ -n "$old" ] && [ "$old" != "$tag" ]; then
-    set_key IMEMORY_PREVIOUS_TAG "$old"
-fi
-set_key IMEMORY_HEALTHY_TAG "$tag"
-mkdir -p "releases/$tag"
-for f in .staging/*.yml .staging/*.yaml; do
-    [ -e "$f" ] && cp "$f" "releases/$tag/"
-done
-rm -rf .staging
-EOF
-    log "部署完成：$tag"
+    record_release "$id" "$tag"
+    log "部署完成：$tag（部署编号 $id）"
 }
 
 # 推送后的一条龙：确认已推送 → 等 CI 构建当前提交 → 部署这个提交的镜像
@@ -409,7 +510,7 @@ cmd_release() {
         cmd_deploy "$(tag_for_commit "$head")"
         return
     fi
-    # 没有运行：只有当自上次成功构建以来的改动都不触发构建时，才部署上次构建的版本
+    # 没有运行：只有当自上次成功构建以来的改动都不触发构建时，才部署上次构建的镜像
     last="$(latest_built_sha)"
     [ -n "$last" ] || die "找不到任何构建成功的镜像"
     git cat-file -e "$last" 2>/dev/null || git fetch --quiet origin main
@@ -422,33 +523,124 @@ cmd_release() {
     cmd_deploy "$(tag_for_commit "$last")"
 }
 
-# 回滚。不传 tag 时：上次部署失败（当前 tag ≠ 最后健康的 tag）就回到最后健康的版本，否则回到上一个健康版本。
-# 优先使用 NAS 上为该 tag 保存的编排文件；本地已有的镜像不会重新拉取（GHCR 不可用时也能回滚）。
-cmd_rollback() {
-    local tag="${1:-}" current healthy previous
-    require_ssh
-    if [ -z "$tag" ]; then
-        current="$(remote_env_get IMEMORY_TAG)"
-        healthy="$(remote_env_get IMEMORY_HEALTHY_TAG)"
-        previous="$(remote_env_get IMEMORY_PREVIOUS_TAG)"
-        if [ -n "$healthy" ] && [ "$current" != "$healthy" ]; then
-            tag="$healthy"
+# 把回滚参数解析成部署记录编号（输出到 stdout）：
+#   不传：上次部署没成功（.deploying 存在）→ 最后健康的记录；否则 → 上一个健康的记录
+#   部署编号：就是它；镜像 tag：该 tag 最新的一条记录；都没有则输出空
+resolve_rollback_record() {
+    local arg="${1:-}" record=""
+    if [ -z "$arg" ]; then
+        if remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
+            record="$(remote_state_get IMEMORY_HEALTHY_DEPLOY)"
         else
-            tag="$previous"
+            record="$(remote_state_get IMEMORY_PREVIOUS_DEPLOY)"
         fi
-        [ -n "$tag" ] || die "NAS 上没有可回滚的版本记录，请显式指定 tag（just nas-images 可列出）"
-    fi
-    warn "immich 的数据库迁移只能前进：如果要回滚的新版本带了迁移，需要先按 docs/imemory/nas-deploy.md「回滚」一节恢复数据库。"
-    if remote "test -d $(q "$NAS_DIR/releases/$tag")"; then
-        cmd_deploy "$tag" 1
+        [ -n "$record" ] || die "NAS 上没有可回滚的部署记录，请显式指定 tag（just nas-status 可列出记录）"
+    elif remote_yes "[ -d $(q "$NAS_DIR/releases/$arg") ]"; then
+        record="$arg"
     else
-        warn "NAS 上没有保存 $tag 的编排文件，使用当前工作区的 nas/compose.yaml"
-        cmd_deploy "$tag"
+        record="$(remote "find $(q "$NAS_DIR/releases") -mindepth 1 -maxdepth 1 -type d -name $(q "*_$arg") ! -name '*.tmp' -printf '%f\n' 2>/dev/null | sort -r | head -n1")" ||
+            die "读取部署记录失败"
+    fi
+    echo "$record"
+}
+
+# 回滚到某条部署记录（或某个 tag）。用记录里保存的编排文件；NAS 上已有的镜像不会重新拉取
+cmd_rollback() {
+    local arg="${1:-}" record tag
+    require_ssh
+    record="$(resolve_rollback_record "$arg")"
+    warn "immich 的数据库迁移只能前进：如果要回滚的新版本带了迁移，用 just nas-restore-db（见 docs/imemory/nas-deploy.md「回滚」）。"
+    if [ -n "$record" ]; then
+        tag="$(release_tag "$record")"
+        log "回滚到部署记录 $record（$tag）"
+        cmd_deploy "$tag" "$record"
+    else
+        warn "NAS 上没有 $arg 的部署记录，使用当前工作区的 nas/compose.yaml"
+        cmd_deploy "$arg"
     fi
 }
 
+# 跨数据库迁移的回滚：把数据库恢复到迁移前的备份，再启动旧版本。
+#   $1 备份文件（UPLOAD_LOCATION/backups 下的文件名，或 NAS 上的绝对路径）
+#   $2 目标部署记录或 tag（不传则同 rollback 的默认目标）
+# 步骤：先准备好旧版本（编排 + 镜像）→ 移除 server / ML / redis 容器（避免新版被重启、清空遗留任务队列）
+# → .env 指向旧版本 → 备份当前库 → 恢复到新的临时库并核验 → 改名切换（原库保留）→ 启动旧版本
+cmd_restore_db() {
+    local backup="${1:-}" arg="${2:-}" record tag ts
+    [ -n "$backup" ] || die "用法：just nas-restore-db <备份文件> [部署记录或 tag]"
+    require_ssh
+    record="$(resolve_rollback_record "$arg")"
+    if [ -n "$record" ]; then
+        tag="$(release_tag "$record")"
+    else
+        [ -n "$arg" ] || die "需要指定要回到的 tag"
+        tag="$arg"
+        warn "NAS 上没有 $arg 的部署记录，使用当前工作区的 nas/compose.yaml"
+    fi
+    log "目标版本：$tag${record:+（部署记录 $record）}"
+    stage_release "$tag" "$record"
+    ts="$(date +%Y%m%d%H%M%S)"
+    log "停止应用并恢复数据库"
+    remote_script "$NAS_DIR" "$backup" "$ts" "$NAS_DOCKER" "$COMPOSE_PROJECT" <<'EOF' || die "数据库恢复失败（见上面的输出）。原数据库没有被改名时仍是原样；应用容器已移除，排查后可用 just nas-deploy <tag> 重新启动"
+set -euo pipefail
+cd "$1"
+backup="$2"; ts="$3"; dk="$4"; project="$5"
+get() { sed -n "s/^$1=//p" .env | tail -n1; }
+db="$(get DB_DATABASE_NAME)"; user="$(get DB_USERNAME)"; upload="$(get UPLOAD_LOCATION)"
+db="${db:-immich}"; user="${user:-postgres}"
+case "$backup" in /*) ;; *) backup="$upload/backups/$backup" ;; esac
+[ -r "$backup" ] || { echo "备份文件不存在或不可读：$backup" >&2; exit 1; }
+gzip -t "$backup" || { echo "备份文件损坏：$backup" >&2; exit 1; }
+echo "备份文件：$backup"
+
+# 1. 移除应用容器与 redis：新版不会被重启策略拉起，遗留的任务队列（redis 没有持久化）随之清空
+$dk compose -p "$project" rm -s -f immich-server immich-machine-learning redis </dev/null
+# 2. .env 指向旧版本，之后任何 compose 操作都只会启动旧版本
+cp .staging/.env .env.new
+chmod 600 .env.new
+mv -f .env.new .env
+# 注意：这段脚本本身是经 stdin（bash -s）传给 NAS 的。只有明确从管道喂数据的命令才能用 docker exec -i，
+# 其他 docker exec 一律不带 -i 并把 stdin 接到 /dev/null，否则会吞掉脚本的剩余部分
+pg() { $dk exec imemory_postgres psql --username="$user" --set ON_ERROR_STOP=1 "$@" </dev/null; }
+pg_in() { $dk exec -i imemory_postgres psql --username="$user" --set ON_ERROR_STOP=1 "$@"; }
+# 3. 先备份当前库：整条管道成功、压缩包校验通过才落盘
+snap="$upload/backups/before-restore-$ts.sql.gz"
+$dk exec imemory_postgres pg_dump --clean --if-exists --dbname="$db" --username="$user" </dev/null | gzip >"$snap.tmp"
+gzip -t "$snap.tmp"
+mv "$snap.tmp" "$snap"
+echo "当前库已备份到：$snap"
+# 4. 恢复到新的临时库，并核验
+new="${db}_restore_$ts"
+pg --dbname=postgres -c "CREATE DATABASE \"$new\";"
+gunzip --stdout "$backup" |
+    sed "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" |
+    pg_in --dbname="$new" --single-transaction >/dev/null
+admins="$(pg --dbname="$new" -tAc 'SELECT count(*) FROM "user" WHERE "isAdmin"')"
+assets="$(pg --dbname="$new" -tAc 'SELECT count(*) FROM asset')"
+last_migration="$(pg --dbname="$new" -tAc 'SELECT name FROM kysely_migrations ORDER BY name DESC LIMIT 1')"
+echo "恢复出的库：管理员 $admins 个，资源 $assets 个，最后一个迁移 $last_migration"
+if [ "$admins" -lt 1 ]; then
+    echo "恢复出的库没有管理员，放弃切换（临时库 $new 保留以便排查）" >&2
+    exit 1
+fi
+# 5. 改名切换，原库保留为 <库名>_before_restore_<时间>
+old="${db}_before_restore_$ts"
+pg --dbname=postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$db', '$new') AND pid <> pg_backend_pid();" >/dev/null
+pg --dbname=postgres -c "ALTER DATABASE \"$db\" RENAME TO \"$old\";"
+pg --dbname=postgres -c "ALTER DATABASE \"$new\" RENAME TO \"$db\";"
+echo "已切换。原数据库保留为 $old"
+EOF
+    cmd_deploy "$tag" "$record"
+    log "恢复完成。确认旧版本工作正常后，可以删除保留的原数据库（见 docs/imemory/nas-deploy.md「回滚」）"
+}
+
 cmd_status() {
-    remote "grep -E '^IMEMORY_(HEALTHY_|PREVIOUS_)?TAG=' $(q "$NAS_DIR/.env") || true"
+    remote "grep -E '^IMEMORY_TAG=' $(q "$NAS_DIR/.env"); cat $(q "$NAS_DIR/deploy.state") 2>/dev/null; true"
+    if remote_yes "[ -f $(q "$NAS_DIR/.deploying") ]"; then
+        warn "上一次部署没有通过健康检查：$(remote "cat $(q "$NAS_DIR/.deploying")")"
+    fi
+    echo "部署记录："
+    remote "find $(q "$NAS_DIR/releases") -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '  %f\n' 2>/dev/null | sort -r" || true
     remote "cd $(q "$NAS_DIR") && $NAS_DOCKER compose ps"
 }
 
@@ -461,20 +653,17 @@ cmd_images() {
     remote "$NAS_DOCKER images --format 'table {{.Repository}}\t{{.Tag}}\t{{.CreatedSince}}\t{{.Size}}' | grep -E '^(REPOSITORY|$IMEMORY_REGISTRY/imemory-)'"
 }
 
-# 只保留最近 KEEP_IMAGES 个 tag，以及当前 / 最后健康 / 上一个健康的 tag。只动 imemory 自己的镜像
+# 只保留最近 KEEP_IMAGES 个 tag，以及当前在用、各部署记录用到的 tag。只动 imemory 自己的镜像
 cmd_prune() {
     remote_script "$NAS_DIR" "$NAS_DOCKER" "$KEEP_IMAGES" "$SERVER_IMAGE" "$ML_IMAGE" <<'EOF'
-set -eu
+set -euo pipefail
 dir="$1"; dk="$2"; keep="$3"; shift 3
-get() { sed -n "s/^$1=//p" "$dir/.env" | tail -n1; }
-cur="$(get IMEMORY_TAG)"
-healthy="$(get IMEMORY_HEALTHY_TAG)"
-prev="$(get IMEMORY_PREVIOUS_TAG)"
+used=" $(sed -n 's/^IMEMORY_TAG=//p' "$dir/.env" | tail -n1) $(cat "$dir"/releases/*/TAG 2>/dev/null | tr '\n' ' ') "
 for repo in "$@"; do
     n=0
     $dk images --format '{{.Tag}}' "$repo" | grep -v -e '^main$' -e '^<none>$' | while read -r t; do
         n=$((n + 1))
-        if [ "$n" -le "$keep" ] || [ "$t" = "$cur" ] || [ "$t" = "$healthy" ] || [ "$t" = "$prev" ]; then continue; fi
+        if [ "$n" -le "$keep" ] || [[ "$used" == *" $t "* ]]; then continue; fi
         echo "删除 $repo:$t"
         $dk rmi "$repo:$t" >/dev/null
     done
@@ -523,8 +712,9 @@ usage() {
   init                首次部署：在 NAS 上建目录并生成 .env（已存在则不动）
   deploy [tag]        让 NAS 拉取并启动指定 tag（默认 main 上最近一次 CI 构建成功的版本）
   release             等 CI 构建完当前提交后部署它
-  rollback [tag]      回滚（默认：上次部署失败则回到最后健康的版本，否则回到上一个健康版本）
-  status              当前 / 健康 / 上一个 tag 与容器状态
+  rollback [记录|tag] 回滚（默认：上次部署失败则回到最后健康的记录，否则回到上一个健康记录）
+  restore-db <备份> [记录|tag]  跨数据库迁移的回滚：恢复数据库备份并启动旧版本
+  status              当前 tag、回滚记录与容器状态
   logs [service]      跟踪日志
   images              列出 NAS 上的 imemory 镜像
   prune               清理旧的 imemory 镜像
@@ -543,7 +733,8 @@ main() {
     init) cmd_init ;;
     deploy) cmd_deploy "${1:-}" ;;
     release) cmd_release ;;
-    rollback) cmd_rollback "$@" ;;
+    rollback) cmd_rollback "${1:-}" ;;
+    restore-db) cmd_restore_db "${1:-}" "${2:-}" ;;
     status) cmd_status ;;
     logs) cmd_logs "$@" ;;
     images) cmd_images ;;
