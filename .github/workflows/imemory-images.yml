@@ -1,0 +1,109 @@
+# imemory 自己的镜像构建：push 到 main 时构建 server 与 machine-learning（cpu）两个镜像，推到 GHCR。
+# NAS 上通过 `just nas-deploy <tag>` 拉取。上游的 docker.yml 是为 immich 官方仓库设计的（多架构、
+# 多种 ML 加速版本、自托管 runner），这里只构建 NAS 需要的 linux/amd64 + cpu。
+#
+# 镜像：ghcr.io/<owner 小写>/imemory-server、ghcr.io/<owner 小写>/imemory-machine-learning
+# tag：<server/package.json 的版本>-<8 位提交 sha>（与 nas/scripts/nas.sh 的本地构建一致），外加 main
+name: imemory images
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'readme_i18n/**'
+      - 'design/**'
+      - 'mobile/**'
+      - 'fastlane/**'
+      - 'nas/**'
+      - 'justfile'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  meta:
+    name: Compute tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      registry: ${{ steps.tag.outputs.registry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          version="$(jq -r .version server/package.json)"
+          echo "tag=${version}-${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+          echo "registry=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image }}
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: imemory-server
+            context: .
+            dockerfile: server/Dockerfile
+            build-args: ''
+          - image: imemory-machine-learning
+            context: machine-learning
+            dockerfile: machine-learning/Dockerfile
+            build-args: DEVICE=cpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:${{ needs.meta.outputs.tag }}
+            ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.meta.outputs.tag }}
+          build-args: |
+            ${{ matrix.build-args }}
+            BUILD_IMAGE=${{ needs.meta.outputs.tag }}
+            BUILD_SOURCE_REF=${{ github.ref_name }}
+            BUILD_SOURCE_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+      - name: Summary
+        env:
+          IMAGE: ${{ needs.meta.outputs.registry }}/${{ matrix.image }}:${{ needs.meta.outputs.tag }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          echo "### ${IMAGE}" >> "$GITHUB_STEP_SUMMARY"
+          echo "部署：\`just nas-deploy ${TAG}\`" >> "$GITHUB_STEP_SUMMARY"

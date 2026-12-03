@@ -1,11 +1,11 @@
 # imemory 在 NAS 上的编排文件（基于上游 docker/docker-compose.yml 改写）。
 #
-# 由 `just nas-up` / `just nas-release` 上传到 NAS 的 $NAS_DIR 并执行。不要在 NAS 上手改这份文件，
+# 由 `just nas-deploy` / `just nas-release` 上传到 NAS 的 $NAS_DIR 并执行。不要在 NAS 上手改这份文件，
 # 下次部署会被覆盖；要改就改仓库里的 nas/compose.yaml。
 #
 # 与上游的区别：
-# - immich-server / immich-machine-learning 使用本地构建并直传到 NAS 的 imemory/* 镜像，
-#   pull_policy: never 保证永远不会去镜像仓库拉官方镜像。
+# - immich-server / immich-machine-learning 使用本仓库 CI 构建、推到自己 GHCR 的 imemory-* 镜像，
+#   不使用任何官方 immich 镜像。
 # - 镜像 tag 由 .env 里的 IMEMORY_TAG 决定（部署脚本自动维护）。
 # - 容器名改成 imemory_*，项目名 imemory，避免与 NAS 上可能存在的官方 immich 冲突。
 # - redis / postgres 仍使用上游锁定 digest 的镜像（基础设施，不含 immich 代码）。
@@ -15,9 +15,8 @@ name: imemory
 services:
   immich-server:
     container_name: imemory_server
-    image: imemory/immich-server:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-up 部署}
-    pull_policy: never
-    # 硬件转码（Intel 核显的 UGREEN 机型可用 quicksync 或 vaapi），取消注释后重新部署：
+    image: ${IMEMORY_REGISTRY:-ghcr.io/jh-wen}/imemory-server:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-deploy 部署}
+    # 硬件转码（DXP8800 Plus 的 Intel 核显可用 quicksync 或 vaapi），取消注释后重新部署：
     # extends:
     #   file: hwaccel.transcoding.yml
     #   service: quicksync # 可选 [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl]
@@ -37,9 +36,8 @@ services:
 
   immich-machine-learning:
     container_name: imemory_machine_learning
-    # ML_DEVICE 不是 cpu 时（如 openvino），同时取消下面 extends 的注释并选择对应 service
-    image: imemory/immich-machine-learning:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-up 部署}
-    pull_policy: never
+    # CI 构建的是 cpu 版本；要用 openvino 等加速需改 CI 的 DEVICE 构建参数，并取消下面 extends 的注释
+    image: ${IMEMORY_REGISTRY:-ghcr.io/jh-wen}/imemory-machine-learning:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-deploy 部署}
     # extends:
     #   file: hwaccel.ml.yml
     #   service: openvino # 可选 [armnn, cuda, rocm, openvino, rknn]

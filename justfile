@@ -208,10 +208,10 @@ e2e-test:
     mise //e2e:test
 
 # ---------------------------------------------------------------------------
-# 构建与部署到 NAS（逻辑都在 nas/scripts/nas.sh，配置在 nas/nas.env）
+# 发布到 NAS（逻辑都在 nas/scripts/nas.sh，配置在 nas/nas.env）
 # ---------------------------------------------------------------------------
-# 流程：just nas-check → just nas-init（仅首次）→ just nas-release
-# 详见 docs/imemory/nas-deploy.md
+# 流程：git push → GitHub Actions 构建镜像推到 GHCR → just nas-release（等 CI 完成后让 NAS 拉取并启动）
+# 首次：just nas-check → just nas-init → just nas-deploy。详见 docs/imemory/nas-deploy.md
 
 alias nconf := nas-config
 
@@ -231,29 +231,17 @@ alias ninit := nas-init
 nas-init:
     @bash nas/scripts/nas.sh init
 
-alias nbuild := nas-build
-
-# 本地构建镜像（all / server / ml），tag = <版本>-<提交 sha>
-nas-build target="all":
-    @bash nas/scripts/nas.sh build {{ target }}
-
-alias npush := nas-push
-
-# 把本地镜像直传到 NAS（docker save | ssh docker load），NAS 已有同 tag 时跳过
-nas-push target="all":
-    @bash nas/scripts/nas.sh push {{ target }}
-
-alias nup := nas-up
-
-# 上传编排文件并以当前提交（或指定 tag）启动
-nas-up tag="":
-    @bash nas/scripts/nas.sh up {{ tag }}
-
 alias nrel := nas-release
 
-# 一条龙：检查 → 构建 → 直传 → 启动并等待 healthy
+# 推送之后执行：等 CI 构建完当前提交的镜像，再让 NAS 拉取并启动
 nas-release:
     @bash nas/scripts/nas.sh release
+
+alias ndeploy := nas-deploy
+
+# 让 NAS 拉取并启动指定 tag（不传则为 main 上最近一次 CI 构建成功的版本）
+nas-deploy tag="":
+    @bash nas/scripts/nas.sh deploy {{ tag }}
 
 alias nrb := nas-rollback
 
@@ -291,9 +279,21 @@ alias ndown := nas-down
 nas-down:
     @bash nas/scripts/nas.sh down
 
+alias ci := ci-status
+
+# 查看 GitHub Actions 上最近的镜像构建
+ci-status:
+    gh run list -R JH-Wen/imemory -w imemory-images.yml -L 5
+
+alias lbuild := local-build
+
+# 本地构建与 CI 同名的镜像（all / server / ml），用于推送前自测
+local-build target="all":
+    @bash nas/scripts/nas.sh build {{ target }}
+
 alias lup := local-up
 
-# 推到 NAS 之前，在本机用同一份 nas/compose.yaml 跑刚构建的镜像自测（http://localhost:2283）
+# 在本机用同一份 nas/compose.yaml 跑本地构建的镜像（http://localhost:2283）
 local-up:
     @bash nas/scripts/nas.sh local-up
 
