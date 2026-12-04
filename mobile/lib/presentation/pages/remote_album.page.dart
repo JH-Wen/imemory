@@ -15,6 +15,7 @@ import 'package:immich_mobile/presentation/widgets/remote_album/album_option.wid
 import 'package:immich_mobile/presentation/widgets/timeline/timeline.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
@@ -434,17 +435,19 @@ class _AlbumKebabMenu extends ConsumerWidget {
 
     final user = ref.watch(currentUserProvider);
     final isOwner = user != null && user.id == album.ownerId;
+    // 只读模式下相册只能浏览：删除、共享、改成员都会真正写服务器。
+    final readOnly = ref.watch(readonlyModeProvider);
 
     return RemoteAlbumOption(
       iconColor: iconColor,
       iconShadows: iconShadows,
-      onDeleteAlbum: isOwner ? onDeleteAlbum : null,
-      onAddUsers: isOwner ? onAddUsers : null,
-      onAddPhotos: onAddPhotos,
-      onToggleAlbumOrder: isOwner ? onToggleAlbumOrder : null,
-      onEditAlbum: onEditAlbum,
-      onCreateSharedLink: isOwner ? onCreateSharedLink : null,
-      onShowOptions: onShowOptions,
+      onDeleteAlbum: isOwner && !readOnly ? onDeleteAlbum : null,
+      onAddUsers: isOwner && !readOnly ? onAddUsers : null,
+      onAddPhotos: readOnly ? null : onAddPhotos,
+      onToggleAlbumOrder: isOwner && !readOnly ? onToggleAlbumOrder : null,
+      onEditAlbum: readOnly ? null : onEditAlbum,
+      onCreateSharedLink: isOwner && !readOnly ? onCreateSharedLink : null,
+      onShowOptions: readOnly ? null : onShowOptions,
     );
   }
 }

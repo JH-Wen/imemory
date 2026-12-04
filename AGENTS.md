@@ -88,6 +88,24 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 - 手机上也可能继续用官方 Immich App，因此**服务端 API 必须保持对官方 App 兼容**（见下文「API 兼容」）。
 - 将来要改 App 时：切分支后先 `mise //mobile:checkout`；生成的 Dart 代码都被 gitignore，不要手改；
   新代码按 `lib/domain` → `lib/infrastructure` → `lib/presentation` 分层，顶层 `lib/pages` 等目录是遗留代码。
+- **新 UI 在 `mobile/lib/imemory/`**，上游页面只保留最小接入点（`TabShellPage`、`LoginPage` 委托给新页面）。
+  改 UI 前先读 `docs/imemory/design/`；截图基准在 `docs/imemory/design/screenshots/mobile/`。
+- UI 只使用 `design/im_theme.dart` 的 `ImColors` / `ImType` / `ImSpace` / `ImRadius` / `ImShadow` /
+  `ImMotion`，**不写死颜色、字号、圆角**；页面骨架用 `ImPage` / `ImPageHeader` / `ImWash`，
+  卡片用 `ImPaper`，图标用 `ImIcon`（`ImGlyph`，不引入 Material / Cupertino 图标），
+  照片用 `ImPhoto`（生产）或测试里的 `FileImage` 演示数据。
+- 导航保持「首页 + 光圈菜单」，**不要加回底部 Tab / NavigationRail**；二级页面用
+  `imemory/routing/im_navigation.dart` 的 `imPageRoute` / `openIm` 打开。
+- 新 UI 的文案走 `ImStrings`（中 / 英 / 日三套，写在 `design/im_strings.dart`），不往上游 `i18n/*.json`
+  里加新 key；上游页面仍用 `context.t`。
+- 动效统一用 `ImMotion` 的时长与曲线；所有呼吸 / 倾斜 / 错峰动画必须在 `ImMotion.reduced(context)`
+  为真时停用。可点区域 ≥ 44×44。
+- 改完 UI 后跑 `just mlint` 和相关测试，并重出截图：
+  `flutter test test/imemory/showcase/shots.dart`（图片输出在 `docs/imemory/design/screenshots/mobile/`，
+  需要逐张看过再提交）。新增静态中文文案后跑
+  `uv run --with fonttools python tool/gen_imemory_fonts.py` 重做字体子集，避免豆腐块。
+- 演示照片只在 `mobile/test/imemory/samples/`，**不要打进 APK**；生产图片一律用上游的
+  `Thumbnail` / `FullImage`。
 
 ## 生成文件（不要手改）
 

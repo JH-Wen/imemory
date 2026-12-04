@@ -26,6 +26,8 @@ dependencies:
   ffi: ^2.2.0
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   flutter_displaymode: ^0.7.0
   flutter_hooks: ^0.21.3+1
   flutter_local_notifications: ^17.2.4
@@ -128,7 +130,17 @@ flutter:
   assets:
     - assets/
     - assets/feature_message/
+    - assets/imemory/illustrations/
   fonts:
+    - family: ImSerif
+      fonts:
+        - asset: assets/imemory/fonts/Fraunces.ttf
+    - family: ImSerifSC
+      fonts:
+        - asset: assets/imemory/fonts/ImSerifSC-subset.ttf
+    - family: ImSansSC
+      fonts:
+        - asset: assets/imemory/fonts/ImSansSC-subset.ttf
     - family: GoogleSans
       fonts:
         - asset: fonts/GoogleSans/GoogleSans-Regular.ttf

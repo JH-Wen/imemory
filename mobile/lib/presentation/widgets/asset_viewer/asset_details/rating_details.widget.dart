@@ -8,6 +8,7 @@ import 'package:immich_mobile/extensions/theme_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/rating_bar.widget.dart';
 import 'package:immich_mobile/providers/infrastructure/action.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 
 class RatingDetails extends ConsumerWidget {
   final ExifInfo? exifInfo;
@@ -23,6 +24,8 @@ class RatingDetails extends ConsumerWidget {
     if (!isRatingEnabled) {
       return const SizedBox.shrink();
     }
+    // 只读模式下星级只能看：上游查看器仍可能从收藏 / 归档直接进入。
+    final readOnly = ref.watch(readonlyModeProvider);
 
     return Padding(
       padding: const EdgeInsets.only(left: 16.0, top: 16.0),
@@ -35,17 +38,20 @@ class RatingDetails extends ConsumerWidget {
             context.t.rating,
             style: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.onSurfaceSecondary),
           ),
-          RatingBar(
-            initialRating: exifInfo?.rating?.toDouble() ?? 0,
-            filledColor: context.themeData.colorScheme.primary,
-            unfilledColor: context.themeData.colorScheme.onSurface.withAlpha(100),
-            itemSize: 40,
-            onRatingUpdate: (rating) async {
-              await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, rating);
-            },
-            onClearRating: () async {
-              await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, null);
-            },
+          IgnorePointer(
+            ignoring: readOnly,
+            child: RatingBar(
+              initialRating: exifInfo?.rating?.toDouble() ?? 0,
+              filledColor: context.themeData.colorScheme.primary,
+              unfilledColor: context.themeData.colorScheme.onSurface.withAlpha(100),
+              itemSize: 40,
+              onRatingUpdate: (rating) async {
+                await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, rating);
+              },
+              onClearRating: () async {
+                await ref.read(actionProvider.notifier).updateRating(ActionSource.viewer, null);
+              },
+            ),
           ),
         ],
       ),

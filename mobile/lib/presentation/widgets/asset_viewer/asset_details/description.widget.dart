@@ -5,6 +5,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/models/exif.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/providers/infrastructure/action.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/widgets/common/immich_toast.dart';
 
@@ -30,6 +31,10 @@ class _SheetAssetDescriptionState extends ConsumerState<SheetAssetDescription> {
   }
 
   Future<void> saveDescription(String? previousDescription) async {
+    // 只读模式下描述只能看；上游查看器从收藏 / 归档进入时也要挡住这条写入。
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
     final newDescription = _controller.text.trim();
 
     if (newDescription == previousDescription) {
@@ -59,6 +64,7 @@ class _SheetAssetDescriptionState extends ConsumerState<SheetAssetDescription> {
   Widget build(BuildContext context) {
     final asset = widget.asset;
     final isOwner = ref.watch(currentUserProvider)?.id == (asset is RemoteAsset ? asset.ownerId : null);
+    final isReadonlyMode = ref.watch(readonlyModeProvider);
 
     final currentDescription = widget.exifInfo?.description ?? '';
     final hintText = isOwner ? context.t.exif_bottom_sheet_description : context.t.exif_bottom_sheet_no_description;
@@ -69,8 +75,9 @@ class _SheetAssetDescriptionState extends ConsumerState<SheetAssetDescription> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
       child: IgnorePointer(
-        ignoring: !isOwner,
+        ignoring: !isOwner || isReadonlyMode,
         child: TextField(
+          readOnly: isReadonlyMode,
           controller: _controller,
           keyboardType: TextInputType.multiline,
           maxLines: null,
