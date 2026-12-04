@@ -73,7 +73,11 @@ void main() {
   });
 
   testWidgets('library', (tester) async {
-    await captureImShot(tester, '06-library', ImLibraryPage(previewData: sampleLibraryData(), onOpenPhotos: (_, _) {}));
+    await captureImShot(
+      tester,
+      '06-library',
+      ImLibraryPage(previewData: sampleLibraryData(), onOpenPhotos: (_, _, {includeArchive = false}) {}),
+    );
   });
 
   testWidgets('library empty', (tester) async {

@@ -298,9 +298,23 @@ final imFavoriteTimelineProvider = Provider.autoDispose<TimelineService?>((ref) 
 
 /// 查看器用的隐藏集合。family 参数是照片 ID 以 NUL 连接：同一批照片共用一条订阅，
 /// 照片被锁定 / 删除 / 清空回收站后，查看器能立即撤下它。
-final imHiddenAssetIdsProvider = StreamProvider.autoDispose.family<Set<String>, String>((ref, key) {
+/// 缺行与归档的判定跟随入口的查询范围（搜索 / 普通时间线与收藏墙不同）。
+typedef ImVisibilityKey = ({String ids, bool missingIsHidden, bool includeArchive});
+
+final imHiddenAssetIdsProvider = StreamProvider.autoDispose.family<Set<String>, ImVisibilityKey>((ref, key) {
+  final ids = key.ids.isEmpty ? const <String>[] : key.ids.split('\u0000');
+  return watchHiddenAssetIds(
+    ref.watch(driftProvider),
+    ids,
+    missingIsHidden: key.missingIsHidden,
+    includeArchive: key.includeArchive,
+  );
+});
+
+/// 纯本地照片的可见性：系统相册同步删除后，查看器也不能继续停在旧图上。
+final imHiddenLocalAssetIdsProvider = StreamProvider.autoDispose.family<Set<String>, String>((ref, key) {
   final ids = key.isEmpty ? const <String>[] : key.split('\u0000');
-  return watchHiddenAssetIds(ref.watch(driftProvider), ids);
+  return watchHiddenLocalAssetIds(ref.watch(driftProvider), ids);
 });
 
 ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
@@ -398,12 +412,13 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
     }
   }
 
-  /// 重试首屏：复用当前 TimelineService。首批查询可能只是超过了等待上限，
-  /// 直接 invalidate 会丢掉它已经填好的缓冲区，让超时的详情页永远重试不过去。
+  /// 重试首屏：优先复用当前 TimelineService。
+  /// 超时可能只是首批读取慢——立即 invalidate 会在用户每次点重试时把仍在工作的查询
+  /// 从头再来，4 秒的相册永远等不到结果。这里先再等一轮；仍然失败（查询真的报错，
+  /// 或确实等不到）才重建服务，重建会重新发起那次失败的资产读取。
   Future<void> retry() async {
     final service = _service;
-    // 总数仍为 0 说明资产读取本身失败过，原服务不会自己恢复；重建一个再读。
-    if (service == null || service.totalAssets == 0) {
+    if (service == null) {
       ref.invalidateSelf();
       return;
     }
@@ -429,7 +444,7 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
       if (generation != _generation) {
         return;
       }
-      state = AsyncData(const ImAlbumPhotosData.empty().copyWith(loadFailed: true));
+      ref.invalidateSelf();
     }
   }
 
@@ -532,10 +547,10 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
     }
   }
 
-  /// 与相册详情相同的重试语义：优先复用已经就绪的 TimelineService。
+  /// 与相册详情相同：先再等一轮慢查询，仍然失败才重建服务。
   Future<void> retry() async {
     final service = _service;
-    if (service == null || service.totalAssets == 0) {
+    if (service == null) {
       ref.invalidateSelf();
       return;
     }
@@ -561,7 +576,7 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
       if (generation != _generation) {
         return;
       }
-      state = AsyncData(const ImAlbumPhotosData.empty().copyWith(loadFailed: true));
+      ref.invalidateSelf();
     }
   }
 
@@ -631,6 +646,10 @@ class ImSearchResultsNotifier
   final List<ImPhotoRef> _all = [];
   Set<String> _hiddenIds = const {};
 
+  /// 本机同步表里见过的远端 ID。搜索翻页会重建可见性订阅，隐藏判定必须跨订阅保留，
+  /// 否则新订阅会把已永久删除的上一页照片当成「尚未同步」而重新放出来。
+  final Set<String> _knownRemote = {};
+
   @override
   Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
     // invalidate 之后可能复用同一个 notifier 重新 build；旧回调置过的标记必须复位，
@@ -662,6 +681,7 @@ class ImSearchResultsNotifier
     _nextPage = 1;
     _all.clear();
     _hiddenIds = const {};
+    _knownRemote.clear();
     try {
       final result = await ref.watch(searchServiceProvider).search(filter, 1);
       // 页面已经离开或这一代请求已被新查询取代：不要再订阅数据库、也不要写回结果。
@@ -704,6 +724,9 @@ class ImSearchResultsNotifier
       ids,
       // 搜索结果是服务端刚确认的；首次同步尚未写入本地表时不能当成已删除。
       missingIsHidden: false,
+      // 搜索查询本身排除了归档照片（display.isArchive == false），归档后应从结果里消失。
+      includeArchive: false,
+      seen: _knownRemote,
     ).listen(_applyHidden);
   }
 

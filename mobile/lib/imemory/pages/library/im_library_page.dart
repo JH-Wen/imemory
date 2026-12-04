@@ -33,7 +33,7 @@ class ImLibraryPage extends ConsumerStatefulWidget {
   final ImLibraryData? previewData;
   final bool previewLoading;
   final ImLibraryFilter initialFilter;
-  final void Function(List<ImPhotoRef> photos, int index)? onOpenPhotos;
+  final void Function(List<ImPhotoRef> photos, int index, {bool includeArchive})? onOpenPhotos;
   final VoidCallback? onSetUpBackup;
 
   @override
@@ -151,7 +151,12 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
                     ImPhotoMosaic(
                       photos: chunk,
                       columns: _dense ? 4 : 3,
-                      onOpen: (index) => widget.onOpenPhotos?.call(group.photos, start + index),
+                      onOpen: (index) => widget.onOpenPhotos?.call(
+                        group.photos,
+                        start + index,
+                        // 收藏墙的查询包含归档照片，普通时间线不含。
+                        includeArchive: _scope == ImLibraryScope.favorites,
+                      ),
                     ),
                 ],
               ]),

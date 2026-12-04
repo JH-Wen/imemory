@@ -24,7 +24,7 @@ import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
 /// 生产环境的查看器入口：先跟随本地可见性撤下被锁定 / 删除的照片，
 /// 再把可见列表交给 [ImViewerPage]。首页、时光流、相册、人物、搜索都从这里打开。
-class ImLiveViewer extends ConsumerWidget {
+class ImLiveViewer extends ConsumerStatefulWidget {
   const ImLiveViewer({
     super.key,
     required this.photos,
@@ -32,6 +32,8 @@ class ImLiveViewer extends ConsumerWidget {
     this.livePhotos,
     this.onClose,
     this.onDelete,
+    this.missingIsHidden = true,
+    this.includeArchive = true,
   });
 
   final List<ImPhotoRef> photos;
@@ -40,47 +42,125 @@ class ImLiveViewer extends ConsumerWidget {
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
 
+  /// 跟随入口的查询范围：搜索保留「服务端刚返回、本机还没同步」的照片；
+  /// 普通搜索只看时间线，收藏墙才允许归档照片。
+  final bool missingIsHidden;
+  final bool includeArchive;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final live = livePhotos;
+  ConsumerState<ImLiveViewer> createState() => _ImLiveViewerState();
+}
+
+class _ImLiveViewerState extends ConsumerState<ImLiveViewer> {
+  /// 已经画过一次查看器。之后列表变空要交给 ImViewerPage 的关闭逻辑
+  /// （它会先收掉「更多」菜单 / 删除确认框），只有首帧就为空才直接关闭路由。
+  var _rendered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = widget.livePhotos;
     if (live == null) {
-      return _buildFor(context, ref, photos);
+      return _buildFor(context);
     }
     return ValueListenableBuilder<List<ImPhotoRef>>(
       valueListenable: live,
-      builder: (context, value, _) => _buildFor(context, ref, value),
+      builder: (context, _, _) => _buildFor(context),
     );
   }
 
-  Widget _buildFor(BuildContext context, WidgetRef ref, List<ImPhotoRef> source) {
-    // 本地未上传的照片没有远端行；只用 remoteId 核验，纯本地资产按本地记录处理。
-    final ids = <String>{
-      for (final photo in source)
+  Widget _buildFor(BuildContext context) {
+    final opened = widget.photos;
+    // 核验的 ID 固定在打开时的列表上：实时列表增长 / 缩短不应换 provider key，
+    // 否则等待期间占位会销毁查看器，把用户滑到的照片、缩放和播放状态一起丢掉。
+    final remoteIds = <String>{
+      for (final photo in opened)
         if (photo.remoteId != null) photo.remoteId!,
     }.toList(growable: false);
-    final key = ids.join('\u0000');
-    final async = ids.isEmpty ? const AsyncData<Set<String>>(<String>{}) : ref.watch(imHiddenAssetIdsProvider(key));
-    // 首次查询完成前不显示大图：否则已在本机同步中隐藏的照片仍可能先被画出来。
-    final hidden = async.valueOrNull;
-    if (hidden == null) {
-      return _ViewerGuard(
-        failed: async.hasError,
-        onRetry: ids.isEmpty ? null : () => ref.invalidate(imHiddenAssetIdsProvider(key)),
-      );
+    final localIds = <String>{
+      for (final photo in opened)
+        if (photo.remoteId == null) photo.id,
+    }.toList(growable: false);
+    final remoteKey = (
+      ids: remoteIds.join('\u0000'),
+      missingIsHidden: widget.missingIsHidden,
+      includeArchive: widget.includeArchive,
+    );
+    final localKey = localIds.join('\u0000');
+    final remoteAsync = remoteIds.isEmpty
+        ? const AsyncData<Set<String>>(<String>{})
+        : ref.watch(imHiddenAssetIdsProvider(remoteKey));
+    final localAsync = localIds.isEmpty
+        ? const AsyncData<Set<String>>(<String>{})
+        : ref.watch(imHiddenLocalAssetIdsProvider(localKey));
+    void retry() {
+      if (remoteIds.isNotEmpty) {
+        ref.invalidate(imHiddenAssetIdsProvider(remoteKey));
+      }
+      if (localIds.isNotEmpty) {
+        ref.invalidate(imHiddenLocalAssetIdsProvider(localKey));
+      }
     }
-    final visible = hidden.isEmpty
-        ? source
-        : source.where((photo) => photo.remoteId == null || !hidden.contains(photo.remoteId)).toList(growable: false);
+
+    // Riverpod 2 会在 AsyncError 里保留上一次成功值：先判错误，
+    // 否则「核验成功过一次、随后查询失败」仍会继续展示上次放行的旧照片。
+    if (remoteAsync.hasError || localAsync.hasError) {
+      return _ViewerGuard(failed: true, onRetry: retry);
+    }
+    final hiddenRemote = remoteAsync.valueOrNull;
+    final hiddenLocal = localAsync.valueOrNull;
+    if (hiddenRemote == null || hiddenLocal == null) {
+      return _ViewerGuard(failed: false, onRetry: retry);
+    }
+    final base = widget.livePhotos?.value ?? opened;
+    final visible = base
+        .where(
+          (photo) => photo.remoteId != null ? !hiddenRemote.contains(photo.remoteId) : !hiddenLocal.contains(photo.id),
+        )
+        .toList(growable: false);
+    if (visible.isEmpty && !_rendered) {
+      return _ViewerCloseOnEmpty(onClose: widget.onClose);
+    }
+    _rendered = _rendered || visible.isNotEmpty;
     // 首帧可能先拿到过滤后的列表；按打开时的照片 ID 重新定位，避免索引整体前移。
-    final targetId = photos.isEmpty ? null : photos[initialIndex.clamp(0, photos.length - 1)].id;
+    final targetId = opened.isEmpty ? null : opened[widget.initialIndex.clamp(0, opened.length - 1)].id;
     final targetIndex = targetId == null ? 0 : visible.indexWhere((photo) => photo.id == targetId);
     return ImViewerPage(
       photos: visible,
       initialIndex: targetIndex < 0 ? 0 : targetIndex,
-      onClose: onClose,
-      onDelete: onDelete,
+      onClose: widget.onClose,
+      onDelete: widget.onDelete,
     );
   }
+}
+
+/// 第一帧核验后一张都不剩：直接弹掉查看器路由，别留下只有深色背景的空白页。
+class _ViewerCloseOnEmpty extends StatefulWidget {
+  const _ViewerCloseOnEmpty({this.onClose});
+
+  final VoidCallback? onClose;
+
+  @override
+  State<_ViewerCloseOnEmpty> createState() => _ViewerCloseOnEmptyState();
+}
+
+class _ViewerCloseOnEmptyState extends State<_ViewerCloseOnEmpty> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (widget.onClose != null) {
+        widget.onClose!();
+      } else {
+        Navigator.of(context).maybePop();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// 可见性核验完成前的深色占位；读取失败时提供重试。
@@ -156,12 +236,14 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   var _currentId = '';
   var _closing = false;
   String? _motionPlayingId;
+  late final IsPlayingMotionVideo _motion;
 
   ImPhotoRef get _photo => _photos[_index];
 
   @override
   void initState() {
     super.initState();
+    _motion = ref.read(isPlayingMotionVideoProvider.notifier);
     _photos = widget.livePhotos?.value ?? widget.photos;
     _index = _photos.isEmpty ? 0 : widget.initialIndex.clamp(0, _photos.length - 1);
     _controller = PageController(initialPage: _index);
@@ -177,7 +259,8 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
     if (_motionPlayingId != null) {
-      ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+      // dispose 时 element 已卸载，ref 不能再读；用 initState 里存下的 notifier。
+      _motion.playing = false;
     }
     _controller.dispose();
     super.dispose();
@@ -215,7 +298,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       _favorites.removeWhere((id) => !live.any((photo) => photo.id == id));
       if (_motionPlayingId != null && _motionPlayingId != live[index].id) {
         _motionPlayingId = null;
-        ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+        _motion.playing = false;
       }
     });
     if (_controller.hasClients && _controller.page?.round() != _index) {
@@ -264,7 +347,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     setState(() {
       _motionPlayingId = playing ? _photo.id : null;
     });
-    ref.read(isPlayingMotionVideoProvider.notifier).playing = playing;
+    _motion.playing = playing;
   }
 
   Future<void> _confirmDelete() async {
@@ -316,7 +399,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               _expanded = false;
               if (_motionPlayingId != null) {
                 _motionPlayingId = null;
-                ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+                _motion.playing = false;
               }
             }),
             itemBuilder: (context, index) {

@@ -37,6 +37,8 @@ Future<void> openImViewer(
   List<ImPhotoRef> photos,
   int index, {
   ValueListenable<List<ImPhotoRef>>? live,
+  bool missingIsHidden = true,
+  bool includeArchive = true,
 }) {
   if (photos.isEmpty) {
     return Future<void>.value();
@@ -47,6 +49,8 @@ Future<void> openImViewer(
       photos: photos,
       initialIndex: index,
       livePhotos: live,
+      missingIsHidden: missingIsHidden,
+      includeArchive: includeArchive,
       onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
     ),
   );

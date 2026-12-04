@@ -266,4 +266,130 @@ void main() {
     expect(find.text('1 / 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('核验成功后再失败会显示重试而不是继续展示旧照片', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024))];
+    final gate = StreamController<Set<String>>();
+    addTearDown(gate.close);
+
+    await tester.pumpWidget(
+      host(ImLiveViewer(photos: photos), overrides: [imHiddenAssetIdsProvider.overrideWith((ref, key) => gate.stream)]),
+    );
+    await tester.pump();
+    gate.add(const <String>{});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ImViewerPage), findsOneWidget);
+
+    gate.addError(StateError('visibility failed'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：Riverpod 2 在 AsyncError 里保留上一次成功值，不能把它当成仍然可见。
+    expect(find.byType(ImViewerPage), findsNothing);
+    expect(find.text('重试'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首帧核验发现全部不可见时关闭查看器而不是留空白页', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024))];
+    var closed = false;
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, onClose: () => closed = true),
+        overrides: [
+          imHiddenAssetIdsProvider.overrideWith((ref, key) => Stream.value(const <String>{'a'})),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：空列表曾渲染成 SizedBox，路由留在深色空白页上。
+    expect(closed, isTrue);
+    expect(find.byType(ImViewerPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('实时列表增长时停在当前照片而不是回到打开的那张', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final a = ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024));
+    final b = ImPhotoRef(id: 'b', remoteId: 'b', image: pixel, createdAt: DateTime(2024));
+    final c = ImPhotoRef(id: 'c', remoteId: 'c', image: pixel, createdAt: DateTime(2024));
+    final live = ValueNotifier<List<ImPhotoRef>>([a, b]);
+    addTearDown(live.dispose);
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: [a, b], initialIndex: 1, livePhotos: live),
+        overrides: [imHiddenAssetIdsProvider.overrideWith((ref, key) => Stream.value(const <String>{}))],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('2 / 2'), findsOneWidget);
+
+    live.value = [a, b, c];
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：列表变化曾换掉 provider key，等待期间销毁查看器，把用户送回打开时的照片。
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索入口沿用搜索自己的缺行与归档规则', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    ImVisibilityKey? seen;
+    final photos = [ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024))];
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, missingIsHidden: false, includeArchive: false),
+        overrides: [
+          imHiddenAssetIdsProvider.overrideWith((ref, key) {
+            seen = key;
+            return Stream.value(const <String>{});
+          }),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    // 回归：搜索列表保留尚未同步的照片，查看器却按时间线规则再次过滤，导致点了打不开。
+    expect(seen?.missingIsHidden, isFalse);
+    expect(seen?.includeArchive, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('本地照片被系统相册删除后会从查看器撤下', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [
+      ImPhotoRef(id: 'l1', image: pixel, createdAt: DateTime(2024)),
+      ImPhotoRef(id: 'l2', image: pixel, createdAt: DateTime(2024)),
+    ];
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, initialIndex: 0),
+        overrides: [
+          imHiddenLocalAssetIdsProvider.overrideWith((ref, key) => Stream.value(const <String>{'l1'})),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：纯本地照片只跳过远端查询，本地行消失后查看器仍停在旧图。
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
