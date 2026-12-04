@@ -16,7 +16,9 @@ import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/providers/im_theme_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_controls.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 
@@ -545,5 +547,41 @@ void main() {
     // 回归：纯本地照片只跳过远端查询，本地行消失后查看器仍停在旧图。
     expect(find.text('1 / 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('状态纸签在窄屏长名称下省略而不是横向溢出', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      host(
+        Center(
+          child: SizedBox(
+            width: 240,
+            child: ImStatusPill(icon: ImGlyph.users, label: '这是一个非常非常长的相册名称，长到不可能塞进一行纸签里', trailing: const Text('12')),
+          ),
+        ),
+      ),
+    );
+
+    // 回归：曾经只给 Text 加 ellipsis，但 Row 给的宽度无界，长名称直接把纸签撑破。
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ImStatusPill), findsOneWidget);
+  });
+
+  test('主题预览只在持久化值追上时退场', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(imThemeModePreviewProvider.notifier);
+
+    notifier.preview(ThemeMode.dark);
+    expect(container.read(imThemeModePreviewProvider), ThemeMode.dark);
+
+    // 回归：上一次写入的旧值回流时不能把刚选的深色撤掉。
+    notifier.settle(ThemeMode.light);
+    expect(container.read(imThemeModePreviewProvider), ThemeMode.dark);
+
+    notifier.settle(ThemeMode.dark);
+    expect(container.read(imThemeModePreviewProvider), isNull);
   });
 }
