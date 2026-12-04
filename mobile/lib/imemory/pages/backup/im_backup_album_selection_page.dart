@@ -44,8 +44,9 @@ class ImBackupAlbumSelectionPage extends ConsumerStatefulWidget {
 class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelectionPage> {
   final _search = TextEditingController();
   String _query = '';
-  Set<String> _initialSelected = const {};
+  Set<String> _initialSignature = const {};
   bool _closing = false;
+  bool _touched = false;
   Future<void>? _pending;
   Future<void> _bulk = Future<void>.value();
   int _bulkGeneration = 0;
@@ -57,7 +58,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     super.initState();
     // 用选中集合而不是照片总数做基线：缓存列表在 getAll 返回前就可点，
     // 计数在用户改动之后才读到的话会把新选择误记成「进入前」。
-    _initialSelected = _selectedIds();
+    _initialSignature = _selectionSignature();
     _load = _loadAlbums();
   }
 
@@ -72,14 +73,29 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     if (!mounted) {
       return;
     }
+    // 冷启动时 provider 还是空列表，基线要等 getAll 返回后再取；用户已经点过则不覆盖。
+    if (!_touched) {
+      _initialSignature = _selectionSignature();
+    }
     setState(() => _loading = false);
   }
 
-  Set<String> _selectedIds() => ref
+  /// 选中与排除都影响备份候选；只比较 selected 会漏掉「把某个相册设为排除」。
+  Set<String> _selectionSignature() => ref
       .read(backupAlbumProvider)
-      .where((album) => album.backupSelection == BackupSelection.selected)
-      .map((album) => album.id)
+      .where((album) => album.backupSelection != BackupSelection.none)
+      .map((album) => '${album.id}:${album.backupSelection.name}')
       .toSet();
+
+  Future<void> _enqueue(Future<void> Function() write) {
+    if (_closing) {
+      return Future<void>.value();
+    }
+    _touched = true;
+    final next = _bulk.catchError((Object _) {}).then((_) => write());
+    _bulk = next;
+    return next;
+  }
 
   @override
   void dispose() {
@@ -124,8 +140,8 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
         return;
       }
       final backupNotifier = container.read(backupProvider.notifier);
-      final selectedNow = _selectedIds();
-      if (user != null && !setEquals(_initialSelected, selectedNow)) {
+      final selectedNow = _selectionSignature();
+      if (user != null && !setEquals(_initialSignature, selectedNow)) {
         // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
         // 让同步完成后排队的重启失效。
         final signal = container.read(imBackupStopSignalProvider.notifier).bump();
@@ -166,6 +182,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     if (_closing) {
       return Future<void>.value();
     }
+    _touched = true;
     final generation = ++_bulkGeneration;
     final next = _bulk.catchError((Object _) {}).then((_) async {
       final notifier = ref.read(backupAlbumProvider.notifier);
@@ -228,7 +245,9 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                     tint: excluded ? null : context.im.terracottaDeep,
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      unawaited(excluded ? notifier.deselectAlbum(album) : notifier.excludeAlbum(album));
+                      unawaited(
+                        _enqueue(() => excluded ? notifier.deselectAlbum(album) : notifier.excludeAlbum(album)),
+                      );
                     },
                   ),
                 ] else ...[
@@ -344,10 +363,9 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                         color: colors.sageDeep,
                                         background: colors.sageWash,
                                         onTap: () {
-                                          if (_closing) {
-                                            return;
-                                          }
-                                          unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album));
+                                          unawaited(
+                                            _enqueue(() => ref.read(backupAlbumProvider.notifier).deselectAlbum(album)),
+                                          );
                                         },
                                         trailing: ImIcon(ImGlyph.close, size: 10, color: colors.sageDeep),
                                       ),
@@ -371,15 +389,14 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                       _AlbumRow(
                                         album: filtered[i],
                                         onTap: () {
-                                          if (_closing) {
-                                            return;
-                                          }
                                           final notifier = ref.read(backupAlbumProvider.notifier);
-                                          if (filtered[i].backupSelection == BackupSelection.selected) {
-                                            unawaited(notifier.deselectAlbum(filtered[i]));
-                                          } else {
-                                            unawaited(notifier.selectAlbum(filtered[i]));
-                                          }
+                                          unawaited(
+                                            _enqueue(
+                                              () => filtered[i].backupSelection == BackupSelection.selected
+                                                  ? notifier.deselectAlbum(filtered[i])
+                                                  : notifier.selectAlbum(filtered[i]),
+                                            ),
+                                          );
                                         },
                                         onLongPress: () => unawaited(_showAlbumActions(filtered[i])),
                                         onMore: () => unawaited(_showAlbumActions(filtered[i])),
@@ -424,11 +441,10 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                           album: excluded[i],
                                           excluded: true,
                                           onTap: () {
-                                            if (_closing) {
-                                              return;
-                                            }
                                             unawaited(
-                                              ref.read(backupAlbumProvider.notifier).deselectAlbum(excluded[i]),
+                                              _enqueue(
+                                                () => ref.read(backupAlbumProvider.notifier).deselectAlbum(excluded[i]),
+                                              ),
                                             );
                                           },
                                           onLongPress: () => unawaited(_showAlbumActions(excluded[i])),

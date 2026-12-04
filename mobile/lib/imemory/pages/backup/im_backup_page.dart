@@ -836,14 +836,16 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         return;
       }
       setState(() => _active = true);
-      ref.read(imBackupRunProvider.notifier).begin();
+      final run = ref.read(imBackupRunProvider.notifier);
+      run.begin();
       // startForegroundBackup 要等整批上传结束才完成；不能 await，否则按钮一直禁用。
       unawaited(
         notifier
             .startForegroundBackup(user.id)
             .whenComplete(() {
+              // 用捕获的 notifier 结算：页面销毁后 ref 不可用，但批次仍然要减掉。
+              run.end();
               // 暂停后立刻重新开始时，旧批次不能把新批次的 active 清掉。
-              ref.read(imBackupRunProvider.notifier).end();
               if (mounted && token == _startToken) {
                 setState(() => _active = false);
               }
@@ -873,7 +875,6 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     _syncFuture = null;
     // 让备份相册页排队中的「同步完成后重新开始」也一起失效。
     ref.read(imBackupStopSignalProvider.notifier).bump();
-    ref.read(imBackupRunProvider.notifier).end();
     // 恢复时必须重新同步；暂停期间别的设备可能已经改过远端。
     _syncSuccess = null;
     if (mounted) {

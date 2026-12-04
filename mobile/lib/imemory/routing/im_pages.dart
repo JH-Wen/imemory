@@ -106,6 +106,8 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
   /// 查看器打开后相册仍可能在下面重新取照片（删除、移出相册）。
   /// 用同一个 notifier 把新列表推给已经打开的查看器，避免它继续停在旧成员上。
   final _live = ValueNotifier<List<ImPhotoRef>>(const []);
+  bool _albumGone = false;
+  bool _gonePopped = false;
 
   @override
   void dispose() {
@@ -135,6 +137,19 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
         }
       });
     });
+    ref.listen(imDeletedAlbumsProvider, (previous, next) {
+      final userId = ref.read(authProvider).userId;
+      if (!_albumGone && next.contains('$userId/${album.id}')) {
+        setState(() => _albumGone = true);
+      }
+    });
+    if (_albumGone) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_gonePopped && (ModalRoute.of(context)?.isCurrent ?? false)) {
+          _popGone();
+        }
+      });
+    }
     final live = ref.watch(imAlbumsProvider).valueOrNull?.where((item) => item.id == album.id).firstOrNull;
     final currentAlbum = ref.watch(remoteAlbumProvider).albums.where((item) => item.id == album.id).firstOrNull;
     final canAdd = ref.watch(imAlbumCanAddProvider(album.id)).valueOrNull ?? false;
@@ -175,9 +190,18 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
     final userId = ref.read(authProvider).userId;
     final gone = deleted == true || ref.read(imDeletedAlbumsProvider).contains('$userId/${current.id}');
     if (gone) {
-      ref.read(imDeletedAlbumsProvider.notifier).clear(userId, current.id);
-      Navigator.of(context).maybePop();
+      _popGone();
     }
+  }
+
+  /// 删除 / 退出的结果可能晚于选项路由返回；只关闭一次详情，避免把下面的页面也弹掉。
+  void _popGone() {
+    if (_gonePopped || !mounted) {
+      return;
+    }
+    _gonePopped = true;
+    ref.read(imDeletedAlbumsProvider.notifier).clear(ref.read(authProvider).userId, album.id);
+    Navigator.of(context).maybePop();
   }
 
   Future<void> _addPhotos(BuildContext context, WidgetRef ref) async {
