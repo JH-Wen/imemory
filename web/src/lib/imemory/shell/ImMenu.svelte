@@ -5,8 +5,12 @@
   import ImServerStatus from '#lib/imemory/components/ImServerStatus.svelte';
   import type { ImGlyph } from '#lib/imemory/design/glyphs.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import AvatarEditModal from '#lib/modals/AvatarEditModal.svelte';
+  import HelpAndFeedbackModal from '#lib/modals/HelpAndFeedbackModal.svelte';
+  import { getAboutInfoQuery } from '#lib/queries/server-info.query.ts';
   import { Route } from '#lib/route.ts';
-  import { ThemePreference, themeManager } from '@immich/ui';
+  import { ThemePreference, modalManager, themeManager } from '@immich/ui';
+  import { createQuery } from '@tanstack/svelte-query';
   import { tick, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -38,6 +42,20 @@
 
   const userInitial = $derived((authManager.user?.name || authManager.user?.email || 'i').slice(0, 1).toUpperCase());
   const isAdmin = $derived(!!authManager.user?.isAdmin);
+  const about = createQuery(getAboutInfoQuery);
+
+  async function editAvatar() {
+    onclose();
+    await modalManager.show(AvatarEditModal);
+  }
+
+  async function openHelp() {
+    if (!about.data) {
+      return;
+    }
+    onclose();
+    await modalManager.show(HelpAndFeedbackModal, { info: about.data });
+  }
 
   const preferences = [
     { value: ThemePreference.Light, glyph: 'sun' as const, label: $t('light') },
@@ -234,7 +252,19 @@
         <ImIcon glyph="leaf" size={16} class="text-(--im-ink-faint)" />
       </a>
 
-      <div class="mt-1 flex justify-end px-3">
+      <div class="mt-1 flex items-center justify-end gap-1 px-3">
+        <button type="button" class="im-menu-action" aria-label={$t('edit_avatar')} onclick={editAvatar}>
+          <ImIcon glyph="edit" size={14} />
+        </button>
+        <button
+          type="button"
+          class="im-menu-action"
+          aria-label={$t('support_and_feedback')}
+          disabled={!about.data}
+          onclick={openHelp}
+        >
+          <ImIcon glyph="info" size={14} />
+        </button>
         <a href={Route.logout()} onclick={(event) => onnavigate(event, Route.logout())} class="im-menu-logout">
           <ImIcon glyph="arrowUpRight" size={12} />
           {$t('log_out')}
@@ -415,6 +445,29 @@
 
   .im-account:hover {
     background: var(--im-surface);
+  }
+
+  .im-menu-action {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--im-ink-faint);
+    transition:
+      color 160ms ease,
+      background-color 160ms ease;
+  }
+
+  .im-menu-action:hover:not(:disabled) {
+    color: var(--im-ink);
+    background: color-mix(in srgb, var(--im-surface) 70%, transparent);
+  }
+
+  .im-menu-action:disabled {
+    opacity: 0.4;
   }
 
   .im-menu-logout {
