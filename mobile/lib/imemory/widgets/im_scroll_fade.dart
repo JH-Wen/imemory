@@ -53,12 +53,17 @@ class _ImScrollFadeState extends State<ImScrollFade> {
   Widget build(BuildContext context) {
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        _sync(notification.metrics);
+        // 只看自己这一层、同一方向的滚动；嵌套列表的指标不能替外层决定遮罩。
+        if (notification.depth == 0 && notification.metrics.axis == widget.axis) {
+          _sync(notification.metrics);
+        }
         return false;
       },
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (notification) {
-          _sync(notification.metrics);
+          if (notification.depth == 0 && notification.metrics.axis == widget.axis) {
+            _sync(notification.metrics);
+          }
           return false;
         },
         child: LayoutBuilder(
@@ -66,7 +71,7 @@ class _ImScrollFadeState extends State<ImScrollFade> {
             final extent = widget.axis == Axis.vertical ? constraints.maxHeight : constraints.maxWidth;
             final leading = widget.leading.clamp(0.0, extent / 2);
             final trailing = widget.trailing.clamp(0.0, extent / 2);
-            if (extent <= 0 || (!_fadeLeading && !_fadeTrailing)) {
+            if (extent <= 0) {
               return widget.child;
             }
 
@@ -94,11 +99,19 @@ class _ImScrollFadeState extends State<ImScrollFade> {
               colors
                 ..add(white)
                 ..add(clear);
-            } else {
-              if (stops.last < 1) {
-                stops.add(1);
-                colors.add(white);
-              }
+            } else if (stops.last < 1) {
+              stops.add(1);
+              colors.add(white);
+            }
+            // 始终返回 ShaderMask：在「内容不足一屏」和「可滚动」之间切换时
+            // 不能更换父节点类型，否则下面的 Scrollable 会被重建，拖动与输入焦点都会断。
+            if (colors.length < 2) {
+              colors
+                ..clear()
+                ..addAll([white, white]);
+              stops
+                ..clear()
+                ..addAll([0, 1]);
             }
 
             return ShaderMask(

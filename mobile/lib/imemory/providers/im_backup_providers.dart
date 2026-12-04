@@ -29,12 +29,14 @@ final imBackupSummaryProvider = Provider.autoDispose<ImBackupSummary>((ref) {
   final config = ref.watch(appConfigProvider);
   final state = ref.watch(backupProvider);
   final current = state.uploadItems.values.lastOrNull;
+  final uploading = state.uploadItems.values.where((item) => item.isFailed != true).length;
   return ImBackupSummary(
     enabled: config.backup.enabled,
     total: state.totalCount,
     backedUp: state.backupCount,
     remaining: state.remainderCount,
-    processing: state.processingCount > 0 ? state.processingCount : state.uploadItems.length,
+    processing: state.processingCount,
+    uploading: uploading,
     syncing: state.isSyncing,
     failed: state.errorCount,
     currentName: current?.filename,

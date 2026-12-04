@@ -54,6 +54,8 @@ class ImBackupScreen extends StatelessWidget {
     this.onStart,
     this.onStop,
     this.onEnable,
+    this.onToggleAutoBackup,
+    this.onOpenRemainder,
     this.onNotification,
     this.onBattery,
   });
@@ -74,6 +76,8 @@ class ImBackupScreen extends StatelessWidget {
   final VoidCallback? onStart;
   final VoidCallback? onStop;
   final VoidCallback? onEnable;
+  final ValueChanged<bool>? onToggleAutoBackup;
+  final VoidCallback? onOpenRemainder;
   final VoidCallback? onNotification;
   final VoidCallback? onBattery;
 
@@ -100,7 +104,15 @@ class ImBackupScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           children: [
-            _HeroCard(summary: summary, busy: busy, onStart: onStart, onStop: onStop, onEnable: onEnable),
+            _HeroCard(
+              summary: summary,
+              busy: busy,
+              onStart: onStart,
+              onStop: onStop,
+              onEnable: onEnable,
+              onToggleAutoBackup: onToggleAutoBackup,
+              onOpenRemainder: onOpenRemainder,
+            ),
             if (summary.error) ...[
               const SizedBox(height: ImSpace.lg),
               _ErrorCard(message: strings('backup.errorSync')),
@@ -155,20 +167,30 @@ class ImBackupScreen extends StatelessWidget {
 }
 
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.summary, required this.busy, this.onStart, this.onStop, this.onEnable});
+  const _HeroCard({
+    required this.summary,
+    required this.busy,
+    this.onStart,
+    this.onStop,
+    this.onEnable,
+    this.onToggleAutoBackup,
+    this.onOpenRemainder,
+  });
 
   final ImBackupSummary summary;
   final bool busy;
   final VoidCallback? onStart;
   final VoidCallback? onStop;
   final VoidCallback? onEnable;
+  final ValueChanged<bool>? onToggleAutoBackup;
+  final VoidCallback? onOpenRemainder;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final percent = summary.total <= 0 ? 0 : (summary.ratio * 100).round();
-    final running = summary.processing > 0 || summary.syncing;
+    final running = summary.uploading > 0 || summary.syncing;
 
     final (statusIcon, statusText) = _status(strings, running);
     final action = _action(context, strings);
@@ -180,7 +202,7 @@ class _HeroCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (busy || running)
+              if (busy || running || summary.processing > 0)
                 SizedBox(
                   width: 15,
                   height: 15,
@@ -255,6 +277,38 @@ class _HeroCard extends StatelessWidget {
           ],
           const SizedBox(height: ImSpace.xxl),
           SizedBox(width: double.infinity, child: action),
+          if (onToggleAutoBackup != null) ...[
+            const SizedBox(height: ImSpace.sm),
+            Row(
+              children: [
+                ImIcon(ImGlyph.cloud, size: 15, color: colors.inkFaint),
+                const SizedBox(width: ImSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(strings('backup.auto'), style: ImType.bodySmall.copyWith(color: colors.ink, fontSize: 13)),
+                      const SizedBox(height: 1),
+                      Text(
+                        strings('backup.autoCaption'),
+                        style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(value: summary.enabled, onChanged: onToggleAutoBackup),
+              ],
+            ),
+          ],
+          if (summary.remaining > 0 && onOpenRemainder != null)
+            Center(
+              child: TextButton.icon(
+                onPressed: onOpenRemainder,
+                icon: ImIcon(ImGlyph.photo, size: 15, color: colors.inkSoft),
+                label: Text(strings('backup.viewRemaining')),
+              ),
+            ),
         ],
       ),
     );
@@ -269,6 +323,12 @@ class _HeroCard extends StatelessWidget {
     }
     if (summary.processing > 0) {
       return (ImGlyph.clock, strings('backup.preparingCount', args: {'n': summary.processing}));
+    }
+    if (summary.uploading > 0) {
+      return (
+        ImGlyph.cloud,
+        strings('backup.uploading', args: {'done': imCount(summary.backedUp), 'total': imCount(summary.total)}),
+      );
     }
     if (running) {
       return (ImGlyph.refresh, strings('backup.checking'));
@@ -290,15 +350,23 @@ class _HeroCard extends StatelessWidget {
     if (!summary.enabled) {
       return FilledButton.icon(
         onPressed: busy ? null : onEnable,
-        icon: const ImIcon(ImGlyph.play, size: 15, color: Color(0xFFFFFDF8)),
+        icon: ImIcon(ImGlyph.play, size: 15, color: colors.onSage),
         label: Text(strings('backup.enable')),
       );
     }
-    if (summary.processing > 0 || summary.syncing || summary.isRunning) {
+    if (summary.uploading > 0 || summary.syncing) {
       return OutlinedButton.icon(
         onPressed: busy ? null : onStop,
         icon: ImIcon(ImGlyph.pause, size: 15, color: colors.inkSoft),
         label: Text(strings('backup.stop')),
+      );
+    }
+    if (summary.processing > 0) {
+      // 哈希还没结束，前台上传尚未开始；这里没有可暂停的对象，安静地说明状态。
+      return FilledButton.icon(
+        onPressed: null,
+        icon: ImIcon(ImGlyph.clock, size: 15, color: colors.inkFaint),
+        label: Text(strings('backup.preparingCount', args: {'n': summary.processing})),
       );
     }
     if (summary.hasData && summary.remaining == 0) {
@@ -310,7 +378,7 @@ class _HeroCard extends StatelessWidget {
     }
     return FilledButton.icon(
       onPressed: busy ? null : onStart,
-      icon: const ImIcon(ImGlyph.play, size: 15, color: Color(0xFFFFFDF8)),
+      icon: ImIcon(ImGlyph.play, size: 15, color: colors.onSage),
       label: Text(strings('backup.start')),
     );
   }
@@ -574,6 +642,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   bool _busy = false;
   bool _permissionsOpen = false;
   bool? _syncSuccess;
+  Timer? _poll;
 
   @override
   void initState() {
@@ -581,13 +650,31 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     unawaited(WakelockPlus.enable());
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_initialize()));
+    // 计数只在 getBackupStatus 时回写；页面前台时每两秒补一次，哈希 / 上传结束能及时反映。
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_refreshCounts()));
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(WakelockPlus.disable());
     super.dispose();
+  }
+
+  Future<void> _refreshCounts() async {
+    if (!mounted) {
+      return;
+    }
+    final user = ref.read(currentUserProvider);
+    if (user == null) {
+      return;
+    }
+    try {
+      await ref.read(backupProvider.notifier).getBackupStatus(user.id);
+    } catch (_) {
+      // 页面前台轮询失败不打扰用户；下一轮再试。
+    }
   }
 
   @override
@@ -638,7 +725,13 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       }
       await notifier.getBackupStatus(user.id);
       if (_syncSuccess == true) {
-        await notifier.startForegroundBackup(user.id);
+        // startForegroundBackup 要等整批上传结束才完成；不能 await，否则 _busy 一直为真，
+        // 用户在上传期间看不到可用的「暂停备份」。
+        unawaited(
+          notifier.startForegroundBackup(user.id).catchError((Object error, StackTrace stack) {
+            debugPrint('imemory: foreground backup failed: $error');
+          }),
+        );
       }
     } finally {
       if (mounted) {
@@ -654,6 +747,18 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   Future<void> _enable() async {
     await ref.read(settingsProvider).write(.backupEnabled, true);
     await _start();
+  }
+
+  Future<void> _toggleAutoBackup(bool value) async {
+    await ref.read(settingsProvider).write(.backupEnabled, value);
+    if (!mounted) {
+      return;
+    }
+    if (value) {
+      await _start();
+    } else {
+      _stop();
+    }
   }
 
   Future<void> _requestNotification() async {
@@ -700,6 +805,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       onStart: () => unawaited(_start()),
       onStop: _stop,
       onEnable: () => unawaited(_enable()),
+      onToggleAutoBackup: (value) => unawaited(_toggleAutoBackup(value)),
+      onOpenRemainder: () => unawaited(context.pushRoute(const BackupAssetDetailRoute())),
       onNotification: () => unawaited(_requestNotification()),
       onBattery: () => unawaited(openAppSettings()),
     );
@@ -714,6 +821,7 @@ extension on ImBackupSummary {
       backedUp: backedUp,
       remaining: remaining,
       processing: processing,
+      uploading: uploading,
       syncing: syncing,
       failed: failed,
       currentName: currentName,

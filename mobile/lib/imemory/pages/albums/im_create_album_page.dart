@@ -57,6 +57,10 @@ class _ImCreateAlbumPageState extends ConsumerState<ImCreateAlbumPage> {
   bool get _canCreate => _name.text.trim().isNotEmpty && !_creating;
 
   Future<void> _pickPhotos() async {
+    // 创建过程中不能再压入选择器：创建完成时的 pop(true) 会弹错页面。
+    if (_creating) {
+      return;
+    }
     final picked = await context.pushRoute<Set<BaseAsset>>(AssetSelectionTimelineRoute(lockedSelectionAssets: _assets));
     if (picked == null || picked.isEmpty || !mounted) {
       return;
@@ -78,7 +82,9 @@ class _ImCreateAlbumPageState extends ConsumerState<ImCreateAlbumPage> {
       }
       ref.invalidate(imAlbumsProvider);
       if (album != null) {
-        Navigator.of(context).pop(true);
+        if (ModalRoute.of(context)?.isCurrent ?? true) {
+          Navigator.of(context).pop(true);
+        }
       } else {
         setState(() => _creating = false);
       }
@@ -190,7 +196,7 @@ class _ImCreateAlbumPageState extends ConsumerState<ImCreateAlbumPage> {
                   ),
                 const Spacer(),
                 ImPress(
-                  onTap: () => unawaited(_pickPhotos()),
+                  onTap: _creating ? null : () => unawaited(_pickPhotos()),
                   borderRadius: ImRadius.brPill,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: ImSpace.sm, vertical: ImSpace.xs),
@@ -212,7 +218,7 @@ class _ImCreateAlbumPageState extends ConsumerState<ImCreateAlbumPage> {
             const SizedBox(height: ImSpace.sm),
             if (_assets.isEmpty)
               ImPress(
-                onTap: () => unawaited(_pickPhotos()),
+                onTap: _creating ? null : () => unawaited(_pickPhotos()),
                 borderRadius: BorderRadius.circular(ImRadius.lg),
                 child: Container(
                   width: double.infinity,

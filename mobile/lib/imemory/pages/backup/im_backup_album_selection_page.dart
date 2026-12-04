@@ -45,11 +45,28 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   String _query = '';
   int _initialTotal = 0;
   Future<void>? _pending;
+  Future<void>? _bulk;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
     _initialTotal = ref.read(backupProvider).totalCount;
+    unawaited(_loadAlbums());
+  }
+
+  /// provider 是常驻的，只在构造时加载一次；每次进入都重新读，避免同一进程里
+  /// 新建的设备相册永远选不到。加载完成前不能把空列表当成「设备上没有相册」。
+  Future<void> _loadAlbums() async {
+    try {
+      await ref.read(backupAlbumProvider.notifier).getAll();
+    } catch (_) {
+      // 读不到设备相册时仍然结束加载态，用户可以返回重试。
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
@@ -59,6 +76,11 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   }
 
   Future<void> _close() async {
+    // 全选 / 全不选是逐项写库；先等它写完，否则离页时只保存了一部分。
+    await _bulk;
+    if (!mounted) {
+      return;
+    }
     final user = ref.read(currentUserProvider);
     if (user != null) {
       final syncAlbums = ref.read(appConfigProvider).backup.syncAlbums;
@@ -101,21 +123,36 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     }
   }
 
-  Future<void> _selectAll(List<LocalAlbum> albums) async {
-    for (final album in albums) {
-      if (album.backupSelection != BackupSelection.selected) {
-        await ref.read(backupAlbumProvider.notifier).selectAlbum(album);
+  Future<void> _selectAll(List<LocalAlbum> albums) {
+    final notifier = ref.read(backupAlbumProvider.notifier);
+    return _bulk = () async {
+      for (final album in albums) {
+        if (!mounted) {
+          return;
+        }
+        if (album.backupSelection != BackupSelection.selected) {
+          await notifier.selectAlbum(album);
+        }
       }
-    }
+    }();
   }
 
-  Future<void> _deselectAll(List<LocalAlbum> albums) async {
-    for (final album in albums) {
-      if (album.backupSelection == BackupSelection.selected) {
-        await ref.read(backupAlbumProvider.notifier).deselectAlbum(album);
+  Future<void> _deselectAll(List<LocalAlbum> albums) {
+    final notifier = ref.read(backupAlbumProvider.notifier);
+    return _bulk = () async {
+      for (final album in albums) {
+        if (!mounted) {
+          return;
+        }
+        if (album.backupSelection == BackupSelection.selected) {
+          await notifier.deselectAlbum(album);
+        }
       }
-    }
+    }();
   }
+
+  /// 包含全部照片的相册不能排除：排除它会连新照片一起挡在备份之外。
+  bool _canExclude(LocalAlbum album) => album.id != 'isAll' && album.name != 'Recents';
 
   Future<void> _showAlbumActions(LocalAlbum album) async {
     final strings = ImStrings.of(context);
@@ -140,16 +177,26 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                     unawaited(context.pushRoute(LocalTimelineRoute(album: album)));
                   },
                 ),
-                const ImRowDivider(),
-                ImActionRow(
-                  icon: excluded ? ImGlyph.check : ImGlyph.close,
-                  title: excluded ? strings('backup.include') : strings('backup.exclude'),
-                  tint: excluded ? null : context.im.terracottaDeep,
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    unawaited(excluded ? notifier.deselectAlbum(album) : notifier.excludeAlbum(album));
-                  },
-                ),
+                if (_canExclude(album)) ...[
+                  const ImRowDivider(),
+                  ImActionRow(
+                    icon: excluded ? ImGlyph.check : ImGlyph.close,
+                    title: excluded ? strings('backup.include') : strings('backup.exclude'),
+                    tint: excluded ? null : context.im.terracottaDeep,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(excluded ? notifier.deselectAlbum(album) : notifier.excludeAlbum(album));
+                    },
+                  ),
+                ] else ...[
+                  const ImRowDivider(),
+                  ImActionRow(
+                    icon: ImGlyph.lock,
+                    title: strings('backup.allAlbumLocked'),
+                    showChevron: false,
+                    onTap: null,
+                  ),
+                ],
               ],
             ),
           ),
@@ -163,7 +210,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     final colors = context.im;
     final strings = ImStrings.of(context);
     final albums = ref.watch(backupAlbumProvider);
-    final loading = albums.isEmpty;
+    final loading = _loading && albums.isEmpty;
     final query = _query.trim().toLowerCase();
     final filtered = query.isEmpty
         ? albums
@@ -211,25 +258,6 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                     ),
                   ),
                 ),
-                if (selected.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.sm),
-                    child: Wrap(
-                      spacing: ImSpace.sm,
-                      runSpacing: ImSpace.xs,
-                      children: [
-                        for (final album in selected)
-                          ImStatusPill(
-                            icon: ImGlyph.check,
-                            label: album.name,
-                            color: colors.sageDeep,
-                            background: colors.sageWash,
-                            onTap: () => unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album)),
-                            trailing: ImIcon(ImGlyph.close, size: 10, color: colors.sageDeep),
-                          ),
-                      ],
-                    ),
-                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.sm),
                   child: Row(
@@ -261,6 +289,25 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                             padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
                             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                             children: [
+                              if (selected.isNotEmpty) ...[
+                                Wrap(
+                                  spacing: ImSpace.sm,
+                                  runSpacing: ImSpace.xs,
+                                  children: [
+                                    for (final album in selected)
+                                      ImStatusPill(
+                                        icon: ImGlyph.check,
+                                        label: album.name,
+                                        color: colors.sageDeep,
+                                        background: colors.sageWash,
+                                        onTap: () =>
+                                            unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album)),
+                                        trailing: ImIcon(ImGlyph.close, size: 10, color: colors.sageDeep),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: ImSpace.sm),
+                              ],
                               ImPaper(
                                 padding: EdgeInsets.zero,
                                 child: Column(
@@ -291,12 +338,16 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                   ],
                                 ),
                               ),
-                              if (query.isNotEmpty && filtered.isEmpty) ...[
+                              if (!loading && filtered.isEmpty) ...[
                                 const SizedBox(height: ImSpace.huge),
                                 ImEmptyState(
                                   icon: ImGlyph.photo,
-                                  title: strings('language.noResults'),
-                                  body: strings('backup.deviceAlbums'),
+                                  title: query.isNotEmpty
+                                      ? strings('language.noResults')
+                                      : strings('albums.emptyTitle'),
+                                  body: query.isNotEmpty
+                                      ? strings('backup.deviceAlbums')
+                                      : strings('backup.noSelection'),
                                 ),
                               ],
                               if (excluded.isNotEmpty) ...[

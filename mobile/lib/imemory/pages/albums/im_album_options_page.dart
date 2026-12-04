@@ -36,13 +36,16 @@ class ImAlbumOptionsPage extends ConsumerWidget {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final userId = ref.watch(authProvider).userId;
-    final isOwner = album.ownerId == userId;
     final readOnly = ref.watch(readonlyModeProvider);
+    final role = ref.watch(imAlbumRoleProvider((albumId: album.id, userId: userId))).valueOrNull;
+    final isOwner = album.ownerId == userId || role == AlbumUserRole.owner;
+    // 角色还没读到、或服务端拒绝时按「只能看」处理；不要先给出按钮再被拒绝。
+    final canManage = !readOnly && isOwner;
+    final canLeave = !readOnly && role != null && !isOwner;
 
     return ImPage(
       title: strings('albums.options'),
       eyebrow: 'iMEMORY · ALBUM',
-      subtitle: album.name,
       padding: false,
       child: ImScrollFade(
         leading: 10,
@@ -121,7 +124,7 @@ class ImAlbumOptionsPage extends ConsumerWidget {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  if (!readOnly) ...[
+                  if (canManage) ...[
                     ImActionRow(
                       icon: ImGlyph.edit,
                       title: strings('albums.rename'),
@@ -142,23 +145,16 @@ class ImAlbumOptionsPage extends ConsumerWidget {
                     ),
                     const ImRowDivider(),
                   ],
-                  ImActionRow(
-                    icon: ImGlyph.bookmark,
-                    title: strings('albums.activity'),
-                    onTap: () => unawaited(context.pushRoute(ActivitiesRoute(album: album))),
-                  ),
-                  if (!readOnly) ...[
-                    const ImRowDivider(),
+                  if (!readOnly && (isOwner || role != null))
                     ImActionRow(
-                      icon: ImGlyph.share,
-                      title: strings('albums.shareLink'),
-                      onTap: () => unawaited(context.pushRoute(const SharedLinkRoute())),
+                      icon: ImGlyph.bookmark,
+                      title: strings('albums.activity'),
+                      onTap: () => unawaited(context.pushRoute(ActivitiesRoute(album: album))),
                     ),
-                  ],
                 ],
               ),
             ),
-            if (!readOnly) ...[
+            if (isOwner || canLeave) ...[
               const SizedBox(height: ImSpace.xl),
               ImPaper(
                 padding: EdgeInsets.zero,
@@ -285,6 +281,12 @@ class ImAlbumOptionsPage extends ConsumerWidget {
         await ref.read(remoteAlbumProvider.notifier).deleteAlbum(album.id);
       } else if (userId != null) {
         await ref.read(remoteAlbumProvider.notifier).leaveAlbum(album.id, userId: userId);
+        if (context.mounted) {
+          // 退出只改了本机成员关系；立刻重读会从本地库把相册再拉回来。
+          // 下次进入相册架时 imAlbumsProvider 自己会刷新。
+          Navigator.of(context).pop(true);
+        }
+        return;
       }
       ref.invalidate(imAlbumsProvider);
       if (context.mounted) {

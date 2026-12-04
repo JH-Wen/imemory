@@ -24,7 +24,6 @@ class ImSettingsSubPage extends ConsumerWidget {
     return ImPage(
       title: section.title(context.t),
       eyebrow: 'iMEMORY · SETTINGS',
-      subtitle: section.subtitle(context.t),
       padding: false,
       child: ImScrollFade(leading: 10, trailing: 0, child: SafeArea(top: false, child: section.widget)),
     );

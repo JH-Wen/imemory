@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -8,16 +10,35 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// 用户会看到分段控件已经动了、整个 App 却还是旧颜色。这里保存一个进程内的预览值，
 /// `MaterialApp` 优先用它，等重启后仍然以持久化的配置为准。
 class ImThemeModeNotifier extends Notifier<ThemeMode?> {
-  @override
-  ThemeMode? build() => null;
+  Timer? _expiry;
 
-  void preview(ThemeMode mode) => state = mode;
+  @override
+  ThemeMode? build() {
+    ref.onDispose(() => _expiry?.cancel());
+    return null;
+  }
+
+  void preview(ThemeMode mode) {
+    state = mode;
+    // 兜底：数据库流长时间不回流时，预览也不能永久盖住持久化设置。
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(seconds: 3), () {
+      if (state == mode) {
+        state = null;
+      }
+    });
+  }
 
   /// 持久化值已经追上时清掉预览，避免它永远盖住配置。
   void settle(ThemeMode persisted) {
     if (state == persisted) {
-      state = null;
+      reset();
     }
+  }
+
+  void reset() {
+    _expiry?.cancel();
+    state = null;
   }
 }
 

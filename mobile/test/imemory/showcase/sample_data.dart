@@ -67,13 +67,20 @@ ImHomeData sampleHomeData({String userName = '家豪'}) {
   );
 }
 
-ImBackupSummary sampleBackup({bool enabled = true, bool syncing = false, int processing = 0, int failed = 0}) {
+ImBackupSummary sampleBackup({
+  bool enabled = true,
+  bool syncing = false,
+  int processing = 0,
+  int uploading = 0,
+  int failed = 0,
+}) {
   return ImBackupSummary(
     enabled: enabled,
     total: 1284,
     backedUp: 1102,
     remaining: 182,
     processing: processing,
+    uploading: uploading,
     syncing: syncing,
     failed: failed,
     currentName: 'IMG_20261124_183201.jpg',

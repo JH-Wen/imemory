@@ -44,7 +44,8 @@ class ImSegmented<T> extends StatelessWidget {
     final selected = index < 0 ? 0 : index;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final segmentWidth = constraints.maxWidth / segments.length;
+        // Stack 在内边距 4 之后，滑块只能用去掉左右内边距的内宽。
+        final segmentWidth = (constraints.maxWidth - 8) / segments.length;
         return Container(
           height: height,
           padding: const EdgeInsets.all(4),

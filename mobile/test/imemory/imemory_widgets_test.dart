@@ -9,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
+import 'package:immich_mobile/imemory/pages/backup/im_backup_page.dart';
 import 'package:immich_mobile/imemory/pages/home/im_home_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
@@ -140,7 +141,7 @@ void main() {
     final segmented = find.byType(ImSegmented<ThemeMode>);
     final width = tester.getSize(segmented).width;
     final thumb = tester.getSize(find.byType(AnimatedPositioned).first).width;
-    expect(thumb, closeTo(width / 3, 1.5));
+    expect(thumb, closeTo((width - 8) / 3, 1.5));
 
     await tester.tap(find.text('深色'));
     expect(changed, ThemeMode.dark);
@@ -172,6 +173,38 @@ void main() {
     await tester.tap(find.text('还有 182 张待备份'));
     await tester.pump();
     expect(opened, isTrue);
+  });
+
+  testWidgets('备份上传中可以暂停，也能关闭自动备份', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var stopped = false;
+    bool? auto;
+    await tester.pumpWidget(
+      host(
+        ImBackupScreen(
+          summary: sampleBackup(uploading: 2),
+          uploads: sampleUploads(),
+          selectedAlbums: 2,
+          onBack: () {},
+          onStop: () => stopped = true,
+          onToggleAutoBackup: (value) => auto = value,
+          onStart: () {},
+          onEnable: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：startForegroundBackup 要等整批上传，不能 await 到按钮一直禁用。
+    expect(find.text('暂停备份'), findsOneWidget);
+    await tester.tap(find.text('暂停备份'));
+    expect(stopped, isTrue);
+
+    // 回归：新页面曾经只能开启自动备份，没有关闭入口。
+    await tester.tap(find.byType(Switch));
+    expect(auto, isFalse);
   });
 
   testWidgets('相册的加载态使用真实 spinner 不会在 initState 触发断言', (tester) async {

@@ -367,6 +367,23 @@ final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) asyn
       .toList(growable: false);
 });
 
+/// 当前用户在某个相册里的角色。拿不到时返回 null：写操作默认隐藏，等确定后再出现。
+final imAlbumRoleProvider = FutureProvider.autoDispose.family<AlbumUserRole?, ({String albumId, String? userId})>((
+  ref,
+  key,
+) async {
+  final userId = key.userId;
+  if (userId == null) {
+    return null;
+  }
+  try {
+    return await ref.watch(remoteAlbumServiceProvider).getUserRole(key.albumId, userId);
+  } catch (error, stack) {
+    debugPrint('imemory: failed to read album role ${key.albumId}: $error\n$stack');
+    return null;
+  }
+});
+
 /// 当前用户是否有权往相册里加照片：所有者或共享编辑者。只读共享成员不该看到添加入口。
 final imAlbumCanAddProvider = FutureProvider.autoDispose.family<bool, String>((ref, albumId) async {
   final user = ref.watch(currentUserProvider);

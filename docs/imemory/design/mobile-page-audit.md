@@ -46,7 +46,7 @@
 | 搜索 / 结果 | `pages/search/im_search_page.dart` | ✓ | `13` `14` | 跟随主题 | 滚动边缘、日期筛选 |
 | 设置 | `pages/settings/im_settings_page.dart` | ✓ | `15` | `19` | 分段控件、头部失衡、主题不生效 |
 | 设置子页 | `pages/settings/im_settings_sub_page.dart` | ✓ | 主题截图 | 跟随主题 | 统一页头与纸面背景 |
-| 备份 | `pages/backup/im_backup_page.dart` | ✓ | `21` | `22` `23` | 状态 / 计数 / 间距 / 权限折叠 |
+| 备份 | `pages/backup/im_backup_page.dart` | ✓ | `21` | `22` `23` | 状态 / 计数 / 间距 / 权限折叠；上传中可暂停、自动备份开关、待备份可点开 |
 | 备份相册 | `pages/backup/im_backup_album_selection_page.dart` | ✓ | 结构截图 | 跟随主题 | 搜索、全选、排除、已选纸签 |
 | 语言 | `pages/language/im_language_page.dart` | ✓ | `24` | `25` | 重做列表与交互 |
 | 更多 | `pages/hub/im_features_page.dart` | ✓ | `features` | 跟随主题 | 入口重新分组、改名、设置子页接入 |

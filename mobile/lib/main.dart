@@ -281,7 +281,12 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
     final router = ref.watch(appRouterProvider);
     // 直接 watch 整个 AppConfig：`select` 只比较 ThemeMode，写入链路中若出现
     // 「值已写入但快照对象没换」的情况，选择器不会重建 MaterialApp，页面就会停在原主题。
-    final themeMode = ref.watch(imThemeModePreviewProvider) ?? ref.watch(appConfigProvider).theme.mode;
+    final configMode = ref.watch(appConfigProvider).theme.mode;
+    // 配置流一旦追上预览值就清掉预览；预览本身也有 3 秒兜底，不会永久覆盖配置。
+    ref.listen(appConfigProvider.select((config) => config.theme.mode), (_, next) {
+      ref.read(imThemeModePreviewProvider.notifier).settle(next);
+    });
+    final themeMode = ref.watch(imThemeModePreviewProvider) ?? configMode;
     return ProviderScope(
       overrides: [localeProvider.overrideWithValue(context.locale)],
       child: MaterialApp.router(

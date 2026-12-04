@@ -176,7 +176,7 @@ void main() {
       tester,
       '21-backup',
       ImBackupScreen(
-        summary: sampleBackup(),
+        summary: sampleBackup(uploading: 3),
         uploads: sampleUploads(),
         selectedAlbums: 2,
         notificationGranted: false,
@@ -189,6 +189,8 @@ void main() {
         onTogglePermissions: () {},
         onStart: () {},
         onStop: () {},
+        onToggleAutoBackup: (_) {},
+        onOpenRemainder: () {},
       ),
     );
   });
@@ -198,7 +200,7 @@ void main() {
       tester,
       '22-backup-dark',
       ImBackupScreen(
-        summary: sampleBackup(),
+        summary: sampleBackup(uploading: 3),
         uploads: sampleUploads(),
         selectedAlbums: 2,
         notificationGranted: true,
@@ -211,6 +213,8 @@ void main() {
         onTogglePermissions: () {},
         onStart: () {},
         onStop: () {},
+        onToggleAutoBackup: (_) {},
+        onOpenRemainder: () {},
       ),
       dark: true,
     );

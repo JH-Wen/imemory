@@ -37,6 +37,7 @@ class ImLanguageScreen extends StatelessWidget {
     required this.onSelect,
     this.applying,
     this.onBack,
+    this.controller,
   });
 
   final List<ImLanguageOption> options;
@@ -45,6 +46,7 @@ class ImLanguageScreen extends StatelessWidget {
   final ValueChanged<Locale> onSelect;
   final Locale? applying;
   final VoidCallback? onBack;
+  final TextEditingController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +66,7 @@ class ImLanguageScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
             child: TextField(
+              controller: controller,
               onChanged: onQueryChanged,
               textInputAction: TextInputAction.search,
               style: ImType.body.copyWith(color: colors.ink),
@@ -74,7 +77,10 @@ class ImLanguageScreen extends StatelessWidget {
                 suffixIcon: query.isEmpty
                     ? null
                     : IconButton(
-                        onPressed: () => onQueryChanged(''),
+                        onPressed: () {
+                          controller?.clear();
+                          onQueryChanged('');
+                        },
                         icon: ImIcon(ImGlyph.close, size: 15, color: colors.inkFaint),
                         tooltip: strings('common.close'),
                       ),
@@ -246,8 +252,15 @@ class ImLanguagePage extends StatefulWidget {
 }
 
 class _ImLanguagePageState extends State<ImLanguagePage> {
+  final _search = TextEditingController();
   String _query = '';
   Locale? _applying;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   List<ImLanguageOption> get _options {
     final current = context.locale;
@@ -286,6 +299,7 @@ class _ImLanguagePageState extends State<ImLanguagePage> {
     return ImLanguageScreen(
       options: _options,
       query: _query,
+      controller: _search,
       applying: _applying,
       onQueryChanged: (value) => setState(() => _query = value),
       onSelect: (locale) => unawaited(_apply(locale)),

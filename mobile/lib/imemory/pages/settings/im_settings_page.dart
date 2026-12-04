@@ -450,9 +450,9 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
         ref.read(imThemeModePreviewProvider.notifier).settle(mode);
       }
     } catch (_) {
-      // 写入失败时不能让界面停在配置之外；回到持久化的模式。
+      // 写入失败时不能让界面停在配置之外；直接撤掉预览。
       if (mounted) {
-        ref.read(imThemeModePreviewProvider.notifier).preview(ref.read(appConfigProvider).theme.mode);
+        ref.read(imThemeModePreviewProvider.notifier).reset();
       }
     }
   }

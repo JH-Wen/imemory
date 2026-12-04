@@ -186,6 +186,7 @@ class ImBackupSummary {
     required this.backedUp,
     required this.remaining,
     required this.processing,
+    required this.uploading,
     required this.syncing,
     required this.failed,
     this.currentName,
@@ -199,6 +200,7 @@ class ImBackupSummary {
       backedUp = 0,
       remaining = 0,
       processing = 0,
+      uploading = 0,
       syncing = false,
       failed = 0,
       currentName = null,
@@ -210,16 +212,21 @@ class ImBackupSummary {
   final int total;
   final int backedUp;
   final int remaining;
+
+  /// 缺少校验和、正在准备的照片数；不是「正在上传」。
   final int processing;
+
+  /// 正在上传的非失败项。
+  final int uploading;
   final bool syncing;
   final int failed;
   final String? currentName;
   final double currentProgress;
   final bool error;
 
-  bool get isRunning => processing > 0 || (syncing && total > 0);
+  bool get isRunning => uploading > 0 || (syncing && total > 0);
 
-  bool get isComplete => total > 0 && remaining == 0 && processing == 0 && !syncing && failed == 0;
+  bool get isComplete => total > 0 && remaining == 0 && processing == 0 && uploading == 0 && !syncing && failed == 0;
 
   double get ratio => total <= 0 ? 0 : (backedUp / total).clamp(0.0, 1.0);
 

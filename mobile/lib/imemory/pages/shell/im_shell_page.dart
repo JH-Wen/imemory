@@ -70,9 +70,6 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
   double _dragStartValue = 0;
   double _dragDistance = 0;
 
-  /// 从右边缘向左拖的暗路：只有从右边缘 30px 内开始才计数，避免和照片的倾斜手势打架。
-  double? _edgeDownX;
-
   @override
   void initState() {
     super.initState();
@@ -109,26 +106,6 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
   void _select(VoidCallback action) {
     _closeMenu();
     WidgetsBinding.instance.addPostFrameCallback((_) => action());
-  }
-
-  void _onEdgeDown(PointerDownEvent event) {
-    final width = MediaQuery.sizeOf(context).width;
-    _edgeDownX = event.position.dx > width - 30 ? event.position.dx : null;
-  }
-
-  void _onEdgeMove(PointerMoveEvent event) {
-    final start = _edgeDownX;
-    if (start == null || _menu.value > 0.001) {
-      return;
-    }
-    if (start - event.position.dx > 18) {
-      _edgeDownX = null;
-      _openMenu();
-    }
-  }
-
-  void _onEdgeUp(PointerEvent event) {
-    _edgeDownX = null;
   }
 
   void _onPanelDragStart(DragStartDetails details) {
@@ -228,29 +205,22 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
                   progress: _menu,
                   child: AnimatedBuilder(
                     animation: _menu,
-                    // 从右边缘向左拖也能打开；Listener 不抢手势，照片的倾斜仍归照片。
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: _onEdgeDown,
-                      onPointerMove: _onEdgeMove,
-                      onPointerUp: _onEdgeUp,
-                      onPointerCancel: _onEdgeUp,
-                      child: ImHomePage(
-                        data: widget.data,
-                        loading: widget.loading,
-                        onOpenMenu: _openMenu,
-                        onOpenSettings: () => _select(widget.actions.openSettings),
-                        onOpenLibrary: () => _select(widget.actions.openLibrary),
-                        onOpenSearch: () => _select(widget.actions.openSearch),
-                        onOpenPhoto: widget.actions.openPhoto,
-                        onOpenMemory: widget.actions.openMemory,
-                        onSetUpBackup: widget.actions.setUpBackup == null
-                            ? null
-                            : () => _select(widget.actions.setUpBackup!),
-                        onOpenBackup: widget.actions.setUpBackup == null
-                            ? null
-                            : () => _select(widget.actions.setUpBackup!),
-                      ),
+                    // 菜单只从光圈打开；边缘拖动会和照片倾斜、横向列表抢手势，不做这条暗路。
+                    child: ImHomePage(
+                      data: widget.data,
+                      loading: widget.loading,
+                      onOpenMenu: _openMenu,
+                      onOpenSettings: () => _select(widget.actions.openSettings),
+                      onOpenLibrary: () => _select(widget.actions.openLibrary),
+                      onOpenSearch: () => _select(widget.actions.openSearch),
+                      onOpenPhoto: widget.actions.openPhoto,
+                      onOpenMemory: widget.actions.openMemory,
+                      onSetUpBackup: widget.actions.setUpBackup == null
+                          ? null
+                          : () => _select(widget.actions.setUpBackup!),
+                      onOpenBackup: widget.actions.setUpBackup == null
+                          ? null
+                          : () => _select(widget.actions.setUpBackup!),
                     ),
                     builder: (context, child) => ExcludeFocus(excluding: _menu.value > 0, child: child!),
                   ),
