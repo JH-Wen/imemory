@@ -15,8 +15,14 @@ import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 
 import 'showcase/sample_data.dart';
+
+class _ReadOnlyOff extends ReadOnlyModeNotifier {
+  @override
+  bool build() => false;
+}
 
 void main() {
   const locale = Locale('zh');
@@ -43,7 +49,8 @@ void main() {
 
   Widget host(Widget child, {bool reduceMotion = false, List<Override> overrides = const []}) {
     return ProviderScope(
-      overrides: overrides,
+      // 只读判断依赖本地设置；测试里固定为关闭，避免每个用例都去初始化 Store。
+      overrides: [readonlyModeProvider.overrideWith(_ReadOnlyOff.new), ...overrides],
       child: MediaQuery(
         data: MediaQueryData(size: const Size(390, 844), disableAnimations: reduceMotion),
         child: MaterialApp(

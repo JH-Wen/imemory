@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,10 +24,11 @@ import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.pag
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
-import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
 /// 生产环境的查看器入口：先跟随本地可见性撤下被锁定 / 删除的照片，
@@ -249,6 +249,8 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   String? _motionPlayingId;
   late final IsPlayingMotionVideo _motion;
   StreamController<int>? _fullCounts;
+  var _upstreamOpen = false;
+  var _closed = false;
 
   ImPhotoRef get _photo => _photos[_index];
 
@@ -330,7 +332,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       _favorites.removeWhere((id) => !live.any((photo) => photo.id == id));
       if (_motionPlayingId != null && _motionPlayingId != live[index].id) {
         _motionPlayingId = null;
-        _motion.playing = false;
+        scheduleMicrotask(() => _motion.playing = false);
       }
     });
     if (_controller.hasClients && _controller.page?.round() != _index) {
@@ -343,6 +345,10 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   }
 
   void _close() {
+    if (_closed) {
+      return;
+    }
+    _closed = true;
     _stopMotion();
     if (widget.onClose != null) {
       widget.onClose!();
@@ -354,7 +360,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   /// 最后一张照片被隐藏时先清空画面，再连同查看器上方的弹层一起关闭。
   /// 只调 maybePop 会先关掉「更多」菜单或删除确认框，下面的查看器还留着旧照片。
   void _closeAfterClearing() {
-    if (_closing) {
+    if (_closing || _closed) {
       return;
     }
     _closing = true;
@@ -389,55 +395,82 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   }
 
   Future<void> _confirmDelete() async {
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
+    // 弹框期间照片可能被另一端锁定 / 删除，查看器会切到相邻一张；
+    // 目标必须在弹框前固定，确认时若已撤下就什么都不做。
+    final target = _photo;
+    final asset = target.asset;
+    final trashEnabled = ref.read(serverInfoProvider).serverFeatures.trash;
+    final willTrash = asset is RemoteAsset && trashEnabled && !asset.isTrashed && !asset.isLocked;
     final strings = ImStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(strings('viewer.delete')),
-        content: Text(strings('viewer.deleteBody')),
+        content: Text(strings(willTrash ? 'viewer.deleteBody' : 'viewer.deletePermanentBody')),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('settings.cancel'))),
           FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(strings('viewer.delete'))),
         ],
       ),
     );
-    if (confirmed == true) {
-      final photo = _photo;
-      final asset = photo.asset;
-      try {
-        if (asset != null) {
-          final service = ref.read(assetServiceProvider);
-          if (asset is RemoteAsset) {
-            final trash = ref.read(serverInfoProvider).serverFeatures.trash;
-            if (trash && !asset.isTrashed && !asset.isLocked) {
-              await service.trash([asset.id]);
-            } else {
-              await service.delete([asset.id]);
+    if (confirmed != true || !mounted || !_photos.any((photo) => photo.id == target.id)) {
+      return;
+    }
+    try {
+      if (asset != null) {
+        final service = ref.read(assetServiceProvider);
+        if (asset is RemoteAsset) {
+          if (willTrash) {
+            await service.trash([asset.id]);
+          } else {
+            await service.delete([asset.id]);
+          }
+          final localId = asset.localId;
+          if (localId != null) {
+            await service.deleteLocal([localId]);
+          }
+        } else if (asset is LocalAsset) {
+          final removed = await service.deleteLocal([asset.id]);
+          if (removed == 0) {
+            if (mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
             }
-          } else if (asset is LocalAsset) {
-            await service.deleteLocal([asset.id]);
+            return;
           }
         }
-        widget.onDelete?.call(photo);
-        if (mounted) {
-          _close();
-        }
-      } catch (error, stack) {
-        debugPrint('imemory: delete failed: $error $stack');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
-        }
+      }
+      widget.onDelete?.call(target);
+      if (mounted) {
+        _close();
+      }
+    } catch (error, stack) {
+      debugPrint('imemory: delete failed: $error $stack');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
       }
     }
   }
 
   Future<void> _share() async {
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
     final asset = _photo.asset;
     if (asset == null) {
       return;
     }
     try {
-      await ref.read(assetMediaRepositoryProvider).shareAssets([asset], context);
+      final count = await ref
+          .read(assetMediaRepositoryProvider)
+          .shareAssets([asset], context, fileType: ref.read(appConfigProvider).share.fileType);
+      if (count == 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+      }
     } catch (error, stack) {
       debugPrint('imemory: share failed: $error $stack');
     }
@@ -471,14 +504,14 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               _expanded = false;
               if (_motionPlayingId != null) {
                 _motionPlayingId = null;
-                _motion.playing = false;
+                scheduleMicrotask(() => _motion.playing = false);
               }
             }),
             itemBuilder: (context, index) {
               final photo = _photos[index];
               final image = ImFullPhoto(photo: photo);
               final sheet = _sheetHeightFor(context, photo.isVideo);
-              final playingMotion = photo.isMotionPhoto && _motionPlayingId == photo.id;
+              final playingMotion = !_upstreamOpen && photo.isMotionPhoto && _motionPlayingId == photo.id;
               return Stack(
                 key: ValueKey('im-view-${photo.id}'),
                 fit: StackFit.expand,
@@ -491,7 +524,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
                       child: Center(
                         // 实时列表变短时，同一位置可能换成另一段视频；key 让播放器重建，
                         // 否则 Flutter 会复用旧播放器状态，画面还停在被隐藏的上一段。
-                        child: (photo.isVideo || playingMotion) && photo.asset != null
+                        child: (photo.isVideo || playingMotion) && photo.asset != null && !_upstreamOpen
                             ? NativeVideoViewer(
                                 key: ValueKey('im-video-${photo.id}'),
                                 asset: photo.asset!,
@@ -604,6 +637,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               onFavorite: _toggleFavorite,
               onShare: () => unawaited(_share()),
               onDelete: _confirmDelete,
+              readOnly: ref.watch(readonlyModeProvider),
             ),
           ),
         ],
@@ -631,7 +665,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
 
   /// 打开上游的完整查看器：编辑、幻灯片、投屏、下载等操作都在那里，
   /// 新界面不重新实现这些工具，但必须能从照片上到达。
-  void _openFullActions() {
+  Future<void> _openFullActions() async {
     final assets = [
       for (final photo in _photos)
         if (photo.asset != null) photo.asset!,
@@ -641,11 +675,10 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     }
     final current = _photo.asset;
     final found = current == null ? -1 : assets.indexWhere((asset) => asset.id == current.id);
+    _stopMotion();
 
-    // 把当前列表的变化也传给上游查看器：照片在打开期间被锁定 / 删除时，
-    // 上层不能继续横滑到它。视频改用 pushReplacement，避免两层播放器抢同一个 controller。
     unawaited(_fullCounts?.close());
-    // 这个 controller 由查看器持有，dispose 时统一关闭，不能在创建它的方法里关掉。
+    // 这个 controller 由查看器持有，dispose 时统一关闭；上游查看器通过它跟随可见性变化。
     // ignore: close_sinks
     final counts = StreamController<int>.broadcast();
     _fullCounts = counts;
@@ -659,14 +692,27 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
           counts.stream,
           TimelineOrigin.remoteAssets,
         );
+    // 大相册深处打开时，新服务的首批缓冲从 0 开始；先把目标段读进来，避免首张一直转圈。
+    try {
+      await service.loadAssets(found < 0 ? 0 : found, 128);
+    } catch (_) {
+      // 预读取失败让上游查看器自己再取一次。
+    }
+    if (!mounted) {
+      return;
+    }
     if (current != null) {
       AssetViewer.setAsset(ref, current);
     }
-    final route = AssetViewerRoute(initialIndex: found < 0 ? 0 : found, timelineService: service);
-    if (_photo.isVideo) {
-      unawaited(context.router.replace(route));
-    } else {
-      unawaited(context.pushRoute(route));
+    setState(() => _upstreamOpen = true);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => AssetViewerPage(initialIndex: found < 0 ? 0 : found, timelineService: service),
+      ),
+    );
+    if (mounted) {
+      setState(() => _upstreamOpen = false);
     }
   }
 
@@ -684,7 +730,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               title: Text(strings('viewer.fullActions')),
               onTap: () {
                 Navigator.of(context).pop();
-                _openFullActions();
+                unawaited(_openFullActions());
               },
             ),
             ListTile(
@@ -695,14 +741,15 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
                 setState(() => _expanded = true);
               },
             ),
-            ListTile(
-              leading: const ImIcon(ImGlyph.trash, size: 20),
-              title: Text(strings('viewer.delete')),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_confirmDelete());
-              },
-            ),
+            if (!ref.read(readonlyModeProvider))
+              ListTile(
+                leading: const ImIcon(ImGlyph.trash, size: 20),
+                title: Text(strings('viewer.delete')),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(_confirmDelete());
+                },
+              ),
             const SizedBox(height: ImSpace.sm),
           ],
         ),
@@ -721,6 +768,7 @@ class _ViewerSheet extends StatelessWidget {
     required this.onFavorite,
     required this.onShare,
     required this.onDelete,
+    this.readOnly = false,
   });
 
   final ImPhotoRef photo;
@@ -731,6 +779,7 @@ class _ViewerSheet extends StatelessWidget {
   final VoidCallback onFavorite;
   final VoidCallback onShare;
   final VoidCallback onDelete;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -817,9 +866,10 @@ class _ViewerSheet extends StatelessWidget {
                               onTap: onFavorite,
                             ),
                           ),
-                          Expanded(
-                            child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: onShare),
-                          ),
+                          if (!readOnly)
+                            Expanded(
+                              child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: onShare),
+                            ),
                           Expanded(
                             child: _ViewerAction(
                               icon: ImGlyph.info,
@@ -828,14 +878,15 @@ class _ViewerSheet extends StatelessWidget {
                               onTap: onToggleExpand,
                             ),
                           ),
-                          Expanded(
-                            child: _ViewerAction(
-                              icon: ImGlyph.trash,
-                              label: strings('viewer.delete'),
-                              danger: true,
-                              onTap: onDelete,
+                          if (!readOnly)
+                            Expanded(
+                              child: _ViewerAction(
+                                icon: ImGlyph.trash,
+                                label: strings('viewer.delete'),
+                                danger: true,
+                                onTap: onDelete,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                       if (expanded) ...[

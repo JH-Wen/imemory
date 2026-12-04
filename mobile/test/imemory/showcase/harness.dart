@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 const Size imShotSize = Size(390, 844);
@@ -16,6 +17,11 @@ const double imShotDpr = 2;
 const String imShotDir = '../docs/imemory/design/screenshots/mobile';
 
 final GlobalKey imShotKey = GlobalKey();
+
+class _ReadOnlyOff extends ReadOnlyModeNotifier {
+  @override
+  bool build() => false;
+}
 
 Future<void> loadImemoryFonts() async {
   Future<void> load(String family, String path) async {
@@ -52,6 +58,7 @@ Future<void> captureImShot(
 
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [readonlyModeProvider.overrideWith(_ReadOnlyOff.new)],
       child: RepaintBoundary(
         key: imShotKey,
         child: MediaQuery(

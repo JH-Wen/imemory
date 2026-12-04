@@ -54,7 +54,9 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
   DateTimeRange? _range;
 
   /// SearchDateFilter 的 takenBefore 是开区间边界：结束日要加一天，否则当天照片会被漏掉。
-  DateTime? get _rangeBefore => _range?.end.add(const Duration(days: 1));
+  DateTime? get _rangeBefore => _range == null
+      ? null
+      : DateTime(_range!.end.year, _range!.end.month, _range!.end.day + 1).subtract(const Duration(milliseconds: 1));
 
   @override
   void initState() {

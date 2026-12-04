@@ -85,11 +85,12 @@ class ImFeaturesPage extends ConsumerWidget {
                   label: strings('features.sharedLinks'),
                   onTap: () => context.pushRoute(const SharedLinkRoute()),
                 ),
-              _Row(
-                glyph: ImGlyph.faces,
-                label: strings('features.partner'),
-                onTap: () => context.pushRoute(const PartnerRoute()),
-              ),
+              if (!readOnly)
+                _Row(
+                  glyph: ImGlyph.faces,
+                  label: strings('features.partner'),
+                  onTap: () => context.pushRoute(const PartnerRoute()),
+                ),
             ],
           ),
           _Group(
@@ -121,12 +122,13 @@ class ImFeaturesPage extends ConsumerWidget {
           _Group(
             title: strings('features.device'),
             rows: [
-              _Row(
-                glyph: ImGlyph.grid,
-                label: strings('features.library'),
-                // 上游时间线自带上传入口与多选工具条；嵌成独立页面，功能不再依赖 TabShell。
-                onTap: () => unawaited(openIm(context, const MainTimelinePage())),
-              ),
+              if (!readOnly)
+                _Row(
+                  glyph: ImGlyph.grid,
+                  label: strings('features.library'),
+                  // 上游时间线自带上传入口与多选工具条；嵌成独立页面，功能不再依赖 TabShell。
+                  onTap: () => unawaited(openIm(context, const MainTimelinePage())),
+                ),
               _Row(
                 glyph: ImGlyph.albums,
                 label: strings('features.localAlbums'),
