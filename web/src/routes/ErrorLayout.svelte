@@ -1,19 +1,9 @@
 <script lang="ts">
+  import ImCircleButton from '#lib/imemory/components/ImCircleButton.svelte';
+  import ImIcon from '#lib/imemory/components/ImIcon.svelte';
+  import ImLogo from '#lib/imemory/components/ImLogo.svelte';
+  import ImWash from '#lib/imemory/components/ImWash.svelte';
   import { copyToClipboard } from '#lib/utils.ts';
-  import {
-    Card,
-    CardBody,
-    CardFooter,
-    CardHeader,
-    CardTitle,
-    Icon,
-    IconButton,
-    Link,
-    Logo,
-    Text,
-    VStack,
-  } from '@immich/ui';
-  import { mdiAlarmLight, mdiCodeTags, mdiContentCopy, mdiMessage, mdiPartyPopper } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -31,61 +21,89 @@
   };
 </script>
 
-<div class="flex h-dvh w-dvw flex-col">
-  <section>
-    <div class="flex place-items-center border-b px-6 py-4 dark:border-b-immich-dark-gray">
-      <Link href="/photos">
-        <Logo variant="inline" />
-      </Link>
-    </div>
-  </section>
+<ImWash accent="terracotta" />
 
-  <div class="flex w-full flex-1 place-content-center place-items-center overflow-hidden bg-black/30">
-    <div class="max-w-[95vw]">
-      <Card color="secondary">
-        <CardHeader class="flex-row justify-between gap-12">
-          <CardTitle tag="h1" size="medium" class="flex place-items-center gap-4 text-primary">
-            <Icon icon={mdiAlarmLight} color="red" size="32" />
-            {$t('error_title')}
-          </CardTitle>
-          <IconButton
-            shape="round"
-            color="primary"
-            icon={mdiContentCopy}
-            aria-label={$t('copy_error')}
-            onclick={handleCopy}
-          />
-        </CardHeader>
+<div class="flex min-h-dvh w-full flex-col text-(--im-ink)">
+  <header class="flex items-center justify-between px-5 pt-5 md:px-10 md:pt-7">
+    <a href="/home" data-sveltekit-preload-data="hover"><ImLogo size="md" /></a>
+    <a href="/home" class="text-[12px] text-(--im-ink-faint) hover:text-(--im-ink)">{$t('imemory_nav_more')}</a>
+  </header>
 
-        <CardBody class="flex flex-col gap-2">
-          <Text color="danger">{error?.message} (HTTP {error?.code})</Text>
-          {#if error?.stack}
-            <label for="stacktrace">{$t('stacktrace')}</label>
-            <pre id="stacktrace" class="text-xs">{error.stack}</pre>
+  <div class="flex flex-1 place-content-center place-items-center px-5 py-10">
+    <div class="im-paper w-full max-w-xl px-7 py-8 md:px-9">
+      <div class="flex items-start justify-between gap-6">
+        <div>
+          <p class="im-eyebrow">IMEMORY · ERROR</p>
+          <h1 class="im-serif mt-2 text-[28px] leading-tight tracking-[-0.3px]">{$t('error_title')}</h1>
+        </div>
+        <ImCircleButton label={$t('copy_error')} onclick={handleCopy} variant="ghost">
+          <ImIcon glyph="share" size={17} />
+        </ImCircleButton>
+      </div>
+
+      <div class="mt-5 rounded-[16px] bg-(--im-terracotta-wash) px-4 py-3">
+        <p class="text-[13px] leading-relaxed text-(--im-terracotta-deep)">
+          {error?.message}
+          {#if error?.code}
+            <span class="opacity-70">· HTTP {error.code}</span>
           {/if}
-        </CardBody>
+        </p>
+      </div>
 
-        <CardFooter class="items-start">
-          <Link href="https://discord.immich.app" class="flex grow basis-0 justify-center">
-            <VStack>
-              <Icon icon={mdiMessage} size="24" />
-              <Text size="small" class="text-center">{$t('get_help')}</Text>
-            </VStack>
-          </Link>
-          <Link href="https://github.com/immich-app/immich/releases" class="flex grow basis-0 justify-center">
-            <VStack>
-              <Icon icon={mdiPartyPopper} size="24" />
-              <Text size="small" class="text-center">{$t('read_changelog')}</Text>
-            </VStack>
-          </Link>
-          <Link href="https://docs.immich.app/guides/docker-help" class="flex grow basis-0 justify-center">
-            <VStack>
-              <Icon icon={mdiCodeTags} size="24" />
-              <Text size="small" class="text-center">{$t('check_logs')}</Text>
-            </VStack>
-          </Link>
-        </CardFooter>
-      </Card>
+      {#if error?.stack}
+        <details class="mt-4">
+          <summary class="cursor-pointer text-[11.5px] text-(--im-ink-faint)">{$t('stacktrace')}</summary>
+          <pre
+            class="mt-2 max-h-64 overflow-auto rounded-[14px] bg-(--im-canvas-deep) p-3 text-[11px] leading-relaxed text-(--im-ink-soft)">{error.stack}</pre>
+        </details>
+      {/if}
+
+      <div class="mt-7 flex flex-wrap gap-2">
+        <a href="/home" class="im-error-action im-press">
+          <ImIcon glyph="chevronLeft" size={15} />
+          {$t('imemory_home_title')}
+        </a>
+        <a
+          href="https://github.com/immich-app/immich/releases"
+          class="im-error-action im-press"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ImIcon glyph="refresh" size={15} />
+          {$t('read_changelog')}
+        </a>
+        <a
+          href="https://docs.immich.app/guides/docker-help"
+          class="im-error-action im-press"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ImIcon glyph="layers" size={15} />
+          {$t('check_logs')}
+        </a>
+      </div>
     </div>
   </div>
 </div>
+
+<style>
+  .im-error-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--im-surface) 75%, transparent);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 75%, transparent);
+    color: var(--im-ink-soft);
+    font-size: 12px;
+    text-decoration: none;
+    transition: background-color 160ms ease;
+  }
+
+  .im-error-action:hover {
+    background: var(--im-surface);
+    color: var(--im-ink);
+  }
+</style>

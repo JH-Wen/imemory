@@ -26,7 +26,7 @@
   import { InvocationTracker } from '#lib/utils/invocationTracker.ts';
   import { navigate } from '#lib/utils/navigation.ts';
   import { SlideshowHistory } from '#lib/utils/slideshow-history.ts';
-  import { toTimelineAsset } from '#lib/utils/timeline-util.ts';
+  import { getDateLocaleString, toTimelineAsset } from '#lib/utils/timeline-util.ts';
   import {
     AssetTypeEnum,
     getAssetInfo,
@@ -37,6 +37,7 @@
     type StackResponseDto,
   } from '@immich/sdk';
   import { CommandPaletteDefaultProvider } from '@immich/ui';
+  import { DateTime } from 'luxon';
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { SwipeCustomEvent } from 'svelte-gestures';
   import { t } from 'svelte-i18n';
@@ -507,7 +508,7 @@
 
 <section
   id="immich-asset-viewer"
-  class="fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[64px_1fr] overflow-hidden bg-black"
+  class="fixed inset-s-0 top-0 grid size-full grid-cols-4 grid-rows-[64px_1fr] overflow-hidden bg-(--im-viewer)"
   use:focusTrap
   bind:this={assetViewerHtmlElement}
 >
@@ -620,6 +621,19 @@
     {/if}
   </div>
 
+  {#if $slideshowState === SlideshowState.None && !showDetailPanel && !assetViewerManager.isShowEditor}
+    <div class="im-viewer-date" data-testid="im-viewer-date">
+      <span class="im-viewer-date-eyebrow">iMEMORY</span>
+      <span class="im-viewer-date-main">{getDateLocaleString(DateTime.fromISO(asset.fileCreatedAt))}</span>
+      <span class="im-viewer-date-sub">
+        {asset.type === AssetTypeEnum.Image ? $t('image') : $t('video')}
+        {#if asset.exifInfo?.exifImageWidth && asset.exifInfo.exifImageHeight}
+          · {asset.exifInfo.exifImageWidth} × {asset.exifInfo.exifImageHeight}
+        {/if}
+      </span>
+    </div>
+  {/if}
+
   {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && nextAsset}
     <div class="col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end">
       <NextAssetAction onNextAsset={() => navigateAsset('next')} />
@@ -631,7 +645,7 @@
       transition:fly={{ duration: 150 }}
       data-testid="detail-panel"
       class={[
-        'row-span-4 row-start-1 overflow-y-auto bg-light transition-all dark:border-l dark:border-s-immich-dark-gray',
+        'im-viewer-panel row-span-4 row-start-1 overflow-y-auto transition-all',
         showDetailPanel ? 'w-90' : 'w-100',
       ]}
       translate="yes"

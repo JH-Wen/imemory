@@ -70,10 +70,7 @@
     onmouseleave={() => (hoveredTimelineDay = null)}
   >
     <!-- Day title -->
-    <div
-      class="flex h-6 place-items-center pt-7 pb-5 text-xs font-medium text-immich-fg max-md:pt-5 max-md:pb-3 md:text-sm dark:text-immich-dark-fg"
-      style:width={timelineDay.width + 'px'}
-    >
+    <div class="im-timeline-day-title flex h-12 items-center gap-3 max-md:h-8" style:width={timelineDay.width + 'px'}>
       {#if !singleSelect}
         {const isTimelineDaySelected = $derived(assetInteraction.selectedGroup.has(timelineDay.groupTitle))}
         <div
@@ -91,9 +88,10 @@
         </div>
       {/if}
 
-      <span class="w-full truncate first-letter:capitalize" title={getTimelineDayFullDate(timelineDay)}>
+      <span class="shrink-0 truncate first-letter:capitalize" title={getTimelineDayFullDate(timelineDay)}>
         {timelineDay.groupTitle}
       </span>
+      <span class="h-px min-w-6 flex-1 bg-linear-to-r from-(--im-line) to-transparent"></span>
     </div>
 
     <AssetLayout

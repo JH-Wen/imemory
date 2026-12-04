@@ -21,6 +21,7 @@ iMemory 不是「换了配色的 Immich」，而是一套按「记忆」重新�
 | [feature-parity.md](feature-parity.md) | 上游每个功能在新 UI 里的入口位置，以及主题色、图标与启动页的处理 |
 | [web-handoff.md](web-handoff.md) | 交给网页端复用的 token 映射、响应式规则与组件配方 |
 | [mobile-page-audit.md](mobile-page-audit.md) | **逐页检查清单**：用户反馈对照、每个页面的浅 / 深色状态、修掉的问题与已知限制 |
+| [web.md](web.md) | 网页端设计：导航结构、关键页面、功能 → 入口对照、基准截图（[`screenshots/web/`](screenshots/web/)） |
 
 ## 一眼看懂
 

@@ -3,18 +3,16 @@
 </script>
 
 <script lang="ts">
-  import NavigationBar from '#lib/components/shared-components/navigation-bar/NavigationBar.svelte';
-  import UserSidebar from '#lib/components/shared-components/side-bar/UserSidebar.svelte';
+  import ImShell from '#lib/imemory/shell/ImShell.svelte';
   import type { HeaderButtonActionItem } from '#lib/types.ts';
-  import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
-  import { Button, ContextMenuButton, HStack, isMenuItemType, type MenuItemType } from '@immich/ui';
+  import { type MenuItemType } from '@immich/ui';
   import type { Snippet } from 'svelte';
-  import { t } from 'svelte-i18n';
 
   interface Props {
     hideNavbar?: boolean;
     title?: string | undefined;
     description?: string | undefined;
+    eyebrow?: string | undefined;
     scrollbar?: boolean;
     actions?: Array<HeaderButtonActionItem | MenuItemType>;
     sidebar?: Snippet;
@@ -26,81 +24,21 @@
     hideNavbar = false,
     title = undefined,
     description = undefined,
+    eyebrow = undefined,
     scrollbar = true,
     actions = [],
-    sidebar,
+    sidebar: _,
     buttons,
     children,
     ...rest
   }: Props = $props();
-
-  const enabledActions = $derived(
-    actions
-      .filter((action): action is HeaderButtonActionItem => !isMenuItemType(action))
-      .filter((action) => action.$if?.() ?? true),
-  );
-
-  let scrollbarClass = $derived(scrollbar ? 'immich-scrollbar' : 'scrollbar-hidden');
-  let hasTitleClass = $derived(title ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
 </script>
 
-<header>
-  {#if !hideNavbar}
-    <NavigationBar onUploadClick={() => openFileUploadDialog()} />
-  {/if}
-</header>
-<div
-  tabindex="-1"
-  class="relative z-0 grid grid-cols-[--spacing(0)_auto] overflow-hidden sidebar:grid-cols-[--spacing(64)_auto]
-    {hideNavbar ? 'h-dvh' : 'h-[calc(100dvh-var(--navbar-height))] max-md:h-[calc(100dvh-var(--navbar-height-md))]'}
-    {hideNavbar ? 'pt-(--navbar-height)' : ''}
-    {hideNavbar ? 'max-md:pt-(--navbar-height-md)' : ''}"
->
-  {#if sidebar}
-    {@render sidebar()}
-  {:else}
-    <UserSidebar />
-  {/if}
-
-  <main class="relative">
-    <div class="{scrollbarClass} absolute {hasTitleClass} w-full overflow-y-auto p-2" {...rest}>
-      {@render children?.()}
-    </div>
-
-    {#if title || buttons}
-      <div class="absolute flex h-16 w-full place-items-center justify-between border-b p-2 text-dark">
-        <div class="flex items-center gap-2">
-          {#if title}
-            <div class="pe-8 outline-none" tabindex="-1" id={headerId}>{title}</div>
-          {/if}
-          {#if description}
-            <p class="text-sm text-gray-400 dark:text-gray-600">{description}</p>
-          {/if}
-        </div>
-
-        {@render buttons?.()}
-
-        {#if enabledActions.length > 0}
-          <div class="hidden md:block">
-            <HStack gap={0}>
-              {#each enabledActions as action, i (i)}
-                <Button
-                  variant="ghost"
-                  size="small"
-                  color={action.color ?? 'secondary'}
-                  leadingIcon={action.icon}
-                  onclick={(event: MouseEvent) => action.onAction({ event, action })}
-                  title={action.data?.title}
-                >
-                  {action.title}
-                </Button>
-              {/each}
-            </HStack>
-          </div>
-
-          <ContextMenuButton aria-label={$t('open')} items={actions} class="md:hidden" />
-        {/if}
-      </div>
-    {/if}
-  </main>
-</div>
+<!--
+  iMemory 外壳：不再渲染上游的常驻顶栏与左侧栏。导航只在右下角的光圈里，
+  页面自己只关心标题、动作与内容。`actions` / `buttons` 的契约与上游一致，
+  所以所有既有页面不用改。
+-->
+<ImShell {title} {description} {eyebrow} {actions} {scrollbar} {buttons} bare={hideNavbar} {...rest}>
+  {@render children?.()}
+</ImShell>

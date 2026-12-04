@@ -322,7 +322,7 @@
 {/if}
 
 <section
-  class="m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg"
+  class="im-search-results m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg"
   bind:clientHeight={viewport.height}
   bind:clientWidth={viewport.width}
   bind:this={searchResultsElement}
@@ -409,9 +409,10 @@
         </AssetSelectControlBar>
       </div>
     {:else}
-      <div class="fixed inset-s-0 top-0 z-2 w-full">
+      <div class="im-search-topbar fixed inset-s-0 top-0 z-2 w-full">
         <ControlAppBar onClose={() => goto(previousRoute)} backIcon={mdiArrowLeft}>
           <div class="mx-auto w-full max-w-2xl pe-2">
+            <p class="im-eyebrow mb-1.5 ps-1">IMEMORY · SEARCH</p>
             <SearchBar grayTheme={false} />
           </div>
         </ControlAppBar>
