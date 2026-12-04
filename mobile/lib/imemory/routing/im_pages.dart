@@ -15,6 +15,7 @@ import 'package:immich_mobile/imemory/pages/people/im_people_page.dart';
 import 'package:immich_mobile/imemory/pages/search/im_search_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/routing/im_navigation.dart';
+import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -171,9 +172,10 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
       return;
     }
     // 选项页可能在请求返回前被「相册动态」盖住；此时靠全局标记在路由回来时补一次退出。
-    final gone = deleted == true || ref.read(imDeletedAlbumsProvider).contains(current.id);
+    final userId = ref.read(authProvider).userId;
+    final gone = deleted == true || ref.read(imDeletedAlbumsProvider).contains('$userId/${current.id}');
     if (gone) {
-      ref.read(imDeletedAlbumsProvider.notifier).clear(current.id);
+      ref.read(imDeletedAlbumsProvider.notifier).clear(userId, current.id);
       Navigator.of(context).maybePop();
     }
   }

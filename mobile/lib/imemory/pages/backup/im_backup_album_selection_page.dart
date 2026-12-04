@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -43,7 +44,7 @@ class ImBackupAlbumSelectionPage extends ConsumerStatefulWidget {
 class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelectionPage> {
   final _search = TextEditingController();
   String _query = '';
-  int _initialTotal = 0;
+  Set<String> _initialSelected = const {};
   bool _closing = false;
   Future<void>? _pending;
   Future<void> _bulk = Future<void>.value();
@@ -54,7 +55,9 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   @override
   void initState() {
     super.initState();
-    _initialTotal = ref.read(backupProvider).totalCount;
+    // 用选中集合而不是照片总数做基线：缓存列表在 getAll 返回前就可点，
+    // 计数在用户改动之后才读到的话会把新选择误记成「进入前」。
+    _initialSelected = _selectedIds();
     _load = _loadAlbums();
   }
 
@@ -66,23 +69,17 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     } catch (_) {
       // 读不到设备相册时仍然结束加载态，用户可以返回重试。
     }
-    // 进入时的总数要用读完设备相册后的真实值，否则第一次打开就把「0 → 实际值」
-    // 当成选择变化，无谓地停掉正在跑的上传。
-    final user = ref.read(currentUserProvider);
-    if (user != null) {
-      try {
-        await ref.read(backupProvider.notifier).getBackupStatus(user.id);
-        if (mounted) {
-          _initialTotal = ref.read(backupProvider).totalCount;
-        }
-      } catch (_) {
-        // 读不到计数时保留构造时的值；宁可少重启一次，也不要在页面刚打开时打断上传。
-      }
+    if (!mounted) {
+      return;
     }
-    if (mounted) {
-      setState(() => _loading = false);
-    }
+    setState(() => _loading = false);
   }
+
+  Set<String> _selectedIds() => ref
+      .read(backupAlbumProvider)
+      .where((album) => album.backupSelection == BackupSelection.selected)
+      .map((album) => album.id)
+      .toSet();
 
   @override
   void dispose() {
@@ -127,42 +124,31 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
         return;
       }
       final backupNotifier = container.read(backupProvider.notifier);
-      if (user != null) {
-        // 计数查询失败不能把用户锁在这个页面里；finally 仍然会弹出。
-        try {
-          await backupNotifier.getBackupStatus(user.id);
-        } catch (_) {
-          // 没读到新总数就不重启，旧批次继续按原范围跑。
-          return;
-        }
-        if (!mounted) {
-          return;
-        }
-        if (container.read(backupProvider).totalCount != _initialTotal) {
-          // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
-          // 让同步完成后排队的重启失效。
-          final signal = container.read(imBackupStopSignalProvider.notifier).bump();
-          backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
-          final backgroundSync = container.read(backgroundSyncProvider);
-          final native = container.read(nativeSyncApiProvider);
-          unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
-          if (SettingsRepository.instance.appConfig.backup.enabled) {
-            // 按钮读的是 backupProvider.isSyncing；这条同步不经过备份页，必须自己标记。
-            backupNotifier.updateSyncing(true);
-            unawaited(
-              backgroundSync
-                  .syncRemote()
-                  .then((success) {
-                    if (!success ||
-                        container.read(imBackupStopSignalProvider) != signal ||
-                        !SettingsRepository.instance.appConfig.backup.enabled) {
-                      return;
-                    }
-                    unawaited(backupNotifier.startForegroundBackup(user.id));
-                  })
-                  .whenComplete(() => backupNotifier.updateSyncing(false)),
-            );
-          }
+      final selectedNow = _selectedIds();
+      if (user != null && !setEquals(_initialSelected, selectedNow)) {
+        // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
+        // 让同步完成后排队的重启失效。
+        final signal = container.read(imBackupStopSignalProvider.notifier).bump();
+        backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
+        final backgroundSync = container.read(backgroundSyncProvider);
+        final native = container.read(nativeSyncApiProvider);
+        unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
+        if (SettingsRepository.instance.appConfig.backup.enabled) {
+          // 按钮读的是 backupProvider.isSyncing；这条同步不经过备份页，必须自己标记。
+          backupNotifier.updateSyncing(true);
+          unawaited(
+            backgroundSync
+                .syncRemote()
+                .then((success) {
+                  if (!success ||
+                      container.read(imBackupStopSignalProvider) != signal ||
+                      !SettingsRepository.instance.appConfig.backup.enabled) {
+                    return;
+                  }
+                  unawaited(backupNotifier.startForegroundBackup(user.id));
+                })
+                .whenComplete(() => backupNotifier.updateSyncing(false)),
+          );
         }
       }
     } catch (_) {
@@ -357,8 +343,12 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                         label: album.name,
                                         color: colors.sageDeep,
                                         background: colors.sageWash,
-                                        onTap: () =>
-                                            unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album)),
+                                        onTap: () {
+                                          if (_closing) {
+                                            return;
+                                          }
+                                          unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album));
+                                        },
                                         trailing: ImIcon(ImGlyph.close, size: 10, color: colors.sageDeep),
                                       ),
                                   ],
@@ -381,6 +371,9 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                       _AlbumRow(
                                         album: filtered[i],
                                         onTap: () {
+                                          if (_closing) {
+                                            return;
+                                          }
                                           final notifier = ref.read(backupAlbumProvider.notifier);
                                           if (filtered[i].backupSelection == BackupSelection.selected) {
                                             unawaited(notifier.deselectAlbum(filtered[i]));
@@ -430,9 +423,14 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                                         _AlbumRow(
                                           album: excluded[i],
                                           excluded: true,
-                                          onTap: () => unawaited(
-                                            ref.read(backupAlbumProvider.notifier).deselectAlbum(excluded[i]),
-                                          ),
+                                          onTap: () {
+                                            if (_closing) {
+                                              return;
+                                            }
+                                            unawaited(
+                                              ref.read(backupAlbumProvider.notifier).deselectAlbum(excluded[i]),
+                                            );
+                                          },
                                           onLongPress: () => unawaited(_showAlbumActions(excluded[i])),
                                           onMore: () => unawaited(_showAlbumActions(excluded[i])),
                                         ),

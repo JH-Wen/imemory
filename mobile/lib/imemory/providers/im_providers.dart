@@ -346,10 +346,30 @@ ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
 /// 退出只删服务端成员关系，本地库要等下一次同步；这期间任何全量刷新都会把相册
 /// 重新读回来。先在本进程里按住，等下次启动或真正的列表刷新后再自然消失。
 class ImHiddenAlbums extends Notifier<Map<String, DateTime>> {
-  @override
-  Map<String, DateTime> build() => const {};
+  Timer? _expiry;
 
-  void hide(String userId, String albumId) => state = {...state, '$userId/$albumId': DateTime.now()};
+  @override
+  Map<String, DateTime> build() {
+    ref.onDispose(() => _expiry?.cancel());
+    return const {};
+  }
+
+  void hide(String userId, String albumId) {
+    state = {...state, '$userId/$albumId': DateTime.now()};
+    _scheduleExpiry();
+  }
+
+  // TTL 到期时主动重算一次；否则只有下一次相册架刷新才会发现过期。
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(minutes: 5), () {
+      final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
+      state = Map.fromEntries(state.entries.where((entry) => entry.value.isAfter(cutoff)));
+      if (state.isNotEmpty) {
+        _scheduleExpiry();
+      }
+    });
+  }
 }
 
 final imHiddenAlbumsProvider = NotifierProvider<ImHiddenAlbums, Map<String, DateTime>>(ImHiddenAlbums.new);
@@ -360,9 +380,11 @@ class ImDeletedAlbums extends Notifier<Set<String>> {
   @override
   Set<String> build() => const {};
 
-  void mark(String albumId) => state = {...state, albumId};
+  void mark(String userId, String albumId) => state = {...state, '$userId/$albumId'};
 
-  void clear(String albumId) => state = state.where((id) => id != albumId).toSet();
+  bool contains(String userId, String albumId) => state.contains('$userId/$albumId');
+
+  void clear(String userId, String albumId) => state = state.where((id) => id != '$userId/$albumId').toSet();
 }
 
 final imDeletedAlbumsProvider = NotifierProvider<ImDeletedAlbums, Set<String>>(ImDeletedAlbums.new);

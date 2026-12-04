@@ -300,12 +300,12 @@ class ImAlbumOptionsPage extends ConsumerWidget {
     try {
       if (isOwner) {
         await albumNotifier.deleteAlbum(album.id);
-        deleted.mark(album.id);
+        deleted.mark(userId ?? '', album.id);
       } else if (userId != null) {
         await albumNotifier.leaveAlbum(album.id, userId: userId);
         // 本地成员关系要等下一次同步才清；先按住这个 id，全量刷新不会把它放回架子。
         hidden.hide(userId, album.id);
-        deleted.mark(album.id);
+        deleted.mark(userId, album.id);
         if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
           Navigator.of(context).pop(true);
         }

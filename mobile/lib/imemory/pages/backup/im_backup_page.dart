@@ -710,7 +710,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     // 失败项会一直留在 uploadItems 里，不能当成「还在上传」；准备大文件时 uploadItems
     // 又可能短暂为空，所以还要看本页的 active 标志。
     final uploading = state.uploadItems.values.any((item) => item.isFailed != true);
-    if (uploading || state.isSyncing || _active) {
+    final running = ref.read(imBackupRunProvider) > 0;
+    if (uploading || state.isSyncing || _active || running) {
       _wasProcessing = processing;
       _idleTicks = 0;
       return;
@@ -767,19 +768,30 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     if (pending != null) {
       return pending;
     }
-    final future = _runSync();
+    final future = _performSync();
     _syncFuture = future;
+    unawaited(
+      future.whenComplete(() {
+        // 暂停会把 _syncFuture 置空；旧 Future 完成时不能清掉新同步的引用。
+        if (identical(_syncFuture, future)) {
+          _syncFuture = null;
+        }
+      }),
+    );
     return future;
   }
 
-  Future<bool> _runSync() async {
+  Future<bool> _performSync() async {
     final notifier = ref.read(backupProvider.notifier);
+    final epoch = _syncEpoch;
     notifier.updateSyncing(true);
     try {
       return await ref.read(backgroundSyncProvider).syncRemote();
     } finally {
-      notifier.updateSyncing(false);
-      _syncFuture = null;
+      // 暂停后新同步已经接管时，旧同步不能把它的 syncing 标记清掉。
+      if (epoch == _syncEpoch) {
+        notifier.updateSyncing(false);
+      }
     }
   }
 
@@ -824,12 +836,14 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         return;
       }
       setState(() => _active = true);
+      ref.read(imBackupRunProvider.notifier).begin();
       // startForegroundBackup 要等整批上传结束才完成；不能 await，否则按钮一直禁用。
       unawaited(
         notifier
             .startForegroundBackup(user.id)
             .whenComplete(() {
               // 暂停后立刻重新开始时，旧批次不能把新批次的 active 清掉。
+              ref.read(imBackupRunProvider.notifier).end();
               if (mounted && token == _startToken) {
                 setState(() => _active = false);
               }
@@ -855,8 +869,11 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     _startToken++;
     _startQueued = false;
     _syncEpoch++;
+    // 在途同步作废；下次开始必须重新同步，不能复用暂停前的 Future。
+    _syncFuture = null;
     // 让备份相册页排队中的「同步完成后重新开始」也一起失效。
     ref.read(imBackupStopSignalProvider.notifier).bump();
+    ref.read(imBackupRunProvider.notifier).end();
     // 恢复时必须重新同步；暂停期间别的设备可能已经改过远端。
     _syncSuccess = null;
     if (mounted) {
@@ -941,7 +958,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       showPermissions: Platform.isAndroid && configured,
       permissionsOpen: _permissionsOpen,
       busy: _busy,
-      active: _active,
+      active: _active || ref.watch(imBackupRunProvider) > 0,
       onBack: () => Navigator.of(context).maybePop(),
       onOpenOptions: () => unawaited(context.pushRoute(const BackupOptionsRoute())),
       onOpenAlbums: () => unawaited(context.pushRoute(const BackupAlbumSelectionRoute())),

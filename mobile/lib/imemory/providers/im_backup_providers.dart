@@ -18,6 +18,19 @@ class ImBackupStopSignal extends Notifier<int> {
 
 final imBackupStopSignalProvider = NotifierProvider<ImBackupStopSignal, int>(ImBackupStopSignal.new);
 
+/// 正在跑的前台上传批次数。相册页和备份页都会发起批次；按钮与轮询看这个数，
+/// 而不是只看某一页的局部 `_active`。
+class ImBackupRun extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void begin() => state++;
+
+  void end() => state = state > 0 ? state - 1 : 0;
+}
+
+final imBackupRunProvider = NotifierProvider<ImBackupRun, int>(ImBackupRun.new);
+
 /// 首页启动时主动读一次备份计数。
 ///
 /// `backupProvider` 的计数只在打开备份页或后台同步之后才会写入；首页要「一眼看出
