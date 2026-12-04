@@ -50,7 +50,7 @@ class ImemorySearchPage extends ConsumerWidget {
       onOpenPlaces: () => unawaited(context.pushRoute(PlaceRoute(currentLocation: null))),
       onOpenVideos: () => unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.videos))),
       onOpenArchive: () => unawaited(context.pushRoute(const ArchiveRoute())),
-      onOpenPhotos: (photos, index, live, onDelete) => unawaited(
+      onOpenPhotos: (photos, index, live, onDelete, onFullActionsClosed) => unawaited(
         openImViewer(
           context,
           photos,
@@ -59,6 +59,7 @@ class ImemorySearchPage extends ConsumerWidget {
           missingIsHidden: false,
           includeArchive: false,
           onDelete: onDelete,
+          onFullActionsClosed: onFullActionsClosed,
         ),
       ),
     );
@@ -260,6 +261,11 @@ class ImemoryPersonPage extends ConsumerWidget {
           index,
           includeArchive: false,
           onDelete: (_) {
+            ref.invalidate(imPersonPhotosProvider(person.id));
+            ref.invalidate(imPeopleProvider);
+          },
+          onFullActionsClosed: () {
+            // 上游完整查看器里也可能删除照片；返回时重新取人物照片与封面。
             ref.invalidate(imPersonPhotosProvider(person.id));
             ref.invalidate(imPeopleProvider);
           },

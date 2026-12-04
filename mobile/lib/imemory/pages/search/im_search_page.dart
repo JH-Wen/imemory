@@ -44,6 +44,7 @@ class ImSearchPage extends ConsumerStatefulWidget {
     int index,
     ValueListenable<List<ImPhotoRef>>? live,
     ValueChanged<ImPhotoRef>? onDelete,
+    VoidCallback? onFullActionsClosed,
   )?
   onOpenPhotos;
 
@@ -145,6 +146,17 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
           )).notifier,
         )
         .drop(photo.id);
+  }
+
+  /// 上游完整查看器里可能删除了照片或改过资料；返回时重新拉一次当前搜索。
+  void _refreshResults() {
+    if (widget.previewResults != null) {
+      return;
+    }
+    final language = Localizations.localeOf(context).toLanguageTag();
+    ref.invalidate(
+      imSearchResultsProvider((text: _query, language: language, after: _range?.start, before: _rangeBefore)),
+    );
   }
 
   void _clearRange() {
@@ -387,8 +399,13 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                   ),
                   itemCount: results.length,
                   itemBuilder: (context, index) => GestureDetector(
-                    onTap: () =>
-                        widget.onOpenPhotos?.call(results, index, preview == null ? _live : null, _dropDeleted),
+                    onTap: () => widget.onOpenPhotos?.call(
+                      results,
+                      index,
+                      preview == null ? _live : null,
+                      _dropDeleted,
+                      _refreshResults,
+                    ),
                     child: ImPhoto(photo: results[index], radius: 10, hero: true),
                   ),
                 ),

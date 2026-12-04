@@ -27,6 +27,7 @@ import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.pag
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
@@ -133,10 +134,46 @@ class _ImLiveViewerState extends ConsumerState<ImLiveViewer> {
       return _ViewerGuard(failed: false, onRetry: retry);
     }
     final base = widget.livePhotos?.value ?? opened;
+    final openedRemote = remoteIds.toSet();
+    final openedLocal = localIds.toSet();
+    final extraRemote = <String>{
+      for (final photo in base)
+        if (photo.remoteId != null && !openedRemote.contains(photo.remoteId)) photo.remoteId!,
+    };
+    final extraLocal = <String>{
+      for (final photo in base)
+        if (photo.remoteId == null && !openedLocal.contains(photo.id)) photo.id,
+    };
+    // 打开后才补进来的照片不在固定订阅里：按补入的 ID 再开一组核验订阅，
+    // 结果回来前先不渲染；它不会替换下方查看器，当前照片与缩放状态都保留。
+    final extraRemoteAsync = extraRemote.isEmpty
+        ? const AsyncData<Set<String>>(<String>{})
+        : ref.watch(
+            imHiddenAssetIdsProvider((
+              ids: extraRemote.join('\u0000'),
+              missingIsHidden: widget.missingIsHidden,
+              includeArchive: widget.includeArchive,
+            )),
+          );
+    final extraLocalAsync = extraLocal.isEmpty
+        ? const AsyncData<Set<String>>(<String>{})
+        : ref.watch(imHiddenLocalAssetIdsProvider(extraLocal.join('\u0000')));
+    // 核验失败时宁可藏起新增照片，也不把未确认的内容放出来。
+    final extraHiddenRemote = extraRemoteAsync.hasError ? extraRemote : extraRemoteAsync.valueOrNull;
+    final extraHiddenLocal = extraLocalAsync.hasError ? extraLocal : extraLocalAsync.valueOrNull;
     final visible = base
-        .where(
-          (photo) => photo.remoteId != null ? !hiddenRemote.contains(photo.remoteId) : !hiddenLocal.contains(photo.id),
-        )
+        .where((photo) {
+          if (photo.remoteId case final remoteId?) {
+            if (openedRemote.contains(remoteId)) {
+              return !hiddenRemote.contains(remoteId);
+            }
+            return extraHiddenRemote != null && !extraHiddenRemote.contains(remoteId);
+          }
+          if (openedLocal.contains(photo.id)) {
+            return !hiddenLocal.contains(photo.id);
+          }
+          return extraHiddenLocal != null && !extraHiddenLocal.contains(photo.id);
+        })
         .toList(growable: false);
     if (visible.isEmpty && !_rendered) {
       return _ViewerCloseOnEmpty(onClose: widget.onClose);
@@ -312,10 +349,8 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   @override
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
-    // 上层还停着完整查看器时，把它的列表清空再关流：只关流会让上游
-    // 继续浏览已经撤下的照片，编辑 / 删除还会作用到看不见的资源上。
+    // 上层还停着完整查看器时，按路由身份撤下；不再发零计数，避免它自己再弹一层。
     _dismissFullActions();
-    _publishFullCount(0);
     unawaited(_fullCounts?.close());
     _controller.dispose();
     super.dispose();
@@ -348,13 +383,6 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     }
     _motionPlayingId = null;
     scheduleMicrotask(() => _motion.playing = false);
-  }
-
-  void _publishFullCount(int count) {
-    final counts = _fullCounts;
-    if (counts != null && !counts.isClosed) {
-      counts.add(count);
-    }
   }
 
   @override
@@ -423,7 +451,6 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     }
     _closing = true;
     _stopMotion();
-    _publishFullCount(0);
     _dismissFullActions();
     final route = ModalRoute.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -467,9 +494,21 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     final asset = target.asset;
     final strings = ImStrings.of(context);
     final userId = ref.read(currentUserProvider)?.id;
+    // 搜索 / 人物返回的 RemoteAsset 可能没带 localId；删除前按远端 ID 重读一次，
+    // 否则同一张照片从这些入口删除时只会删服务器副本，设备上的原件还在。
+    var localId = asset is RemoteAsset ? asset.localId : null;
+    if (asset is RemoteAsset && localId == null) {
+      try {
+        localId = (await ref.read(driftProvider).remoteAssetRepository.watch(asset.id).first)?.localId;
+      } catch (error, stack) {
+        debugPrint('imemory: local copy lookup failed: $error $stack');
+      }
+      if (!mounted) {
+        return;
+      }
+    }
     // 共享相册里别人上传的照片只能从本设备移除，远端副本属于所有者。
     final owned = asset is RemoteAsset && asset.ownerId == userId;
-    final localId = asset is RemoteAsset ? asset.localId : null;
     if (asset is RemoteAsset && !owned && localId == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(strings('viewer.deleteNoPermission'))));
       return;
@@ -524,9 +563,14 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               // 本机副本已经删掉，远端失败时保留查看器，重试会跳过本机那一步。
               debugPrint('imemory: remote delete failed: $error $stack');
               if (mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('viewer.deleteRemoteFailed'))));
+                final removedLocal = localId != null && _localDeleted.contains(asset.id);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ImStrings.of(context)(removedLocal ? 'viewer.deleteRemoteFailed' : 'viewer.deleteFailed'),
+                    ),
+                  ),
+                );
               }
               return;
             }
@@ -770,7 +814,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   /// 新界面不重新实现这些工具，但必须能从照片上到达。
   Future<void> _openFullActions() async {
     // 只读账号也能看照片信息，但上游完整查看器允许改描述、编辑，属于写操作。
-    if (ref.read(readonlyModeProvider)) {
+    if (ref.read(readonlyModeProvider) || _upstreamOpen) {
       return;
     }
     final assets = [
@@ -821,6 +865,13 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     _fullNavigator = navigator;
     try {
       await navigator.push(route);
+      // push 在退场动画开始时就返回；等路由真正结束（或超时）再恢复下层画面、
+      // 释放服务，避免退场中的上游查看器读到已被清空的 buffer。
+      try {
+        await route.completed.timeout(const Duration(seconds: 1));
+      } catch (_) {
+        // removeRoute 撤下的路由不保证 completed 会完成。
+      }
     } finally {
       if (identical(_fullRoute, route)) {
         _fullRoute = null;
