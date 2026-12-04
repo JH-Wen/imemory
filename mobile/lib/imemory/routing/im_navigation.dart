@@ -41,6 +41,8 @@ Future<void> openImViewer(
   bool missingIsHidden = true,
   bool includeArchive = true,
   RemoteAlbum? album,
+  ValueChanged<ImPhotoRef>? onDelete,
+  VoidCallback? onFullActionsClosed,
 }) {
   if (photos.isEmpty) {
     return Future<void>.value();
@@ -54,6 +56,8 @@ Future<void> openImViewer(
       missingIsHidden: missingIsHidden,
       includeArchive: includeArchive,
       album: album,
+      onDelete: onDelete,
+      onFullActionsClosed: onFullActionsClosed,
       onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
     ),
   );

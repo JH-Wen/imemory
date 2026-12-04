@@ -391,9 +391,6 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
   @override
   Future<ImAlbumPhotosData> build(String albumId) async {
     ref.watch(currentUserProvider.select((user) => user?.id));
-    // 在查看器里删除 / 移出相册后，上游会发 TimelineReloadEvent；相册页也要跟着重取，
-    // 否则返回时仍会看到刚删掉的那张。
-    ref.watch(_timelineRevisionProvider);
     final generation = ++_generation;
     _loadingMore = false;
     try {
@@ -776,6 +773,18 @@ class ImSearchResultsNotifier
       return;
     }
     // 失败标记要等新的快照真正到达才清除，避免重试期间又把旧结果放出来。
+    _watchHidden();
+    _publish();
+  }
+
+  /// 删除成功后从结果里定向移除。服务端已返回、本地还没有同步行的照片
+  /// 不会被可见性订阅当成「已隐藏」，只能由这里撤下。
+  void drop(String id) {
+    final before = _all.length;
+    _all.removeWhere((photo) => photo.id == id);
+    if (_disposed || _all.length == before) {
+      return;
+    }
     _watchHidden();
     _publish();
   }

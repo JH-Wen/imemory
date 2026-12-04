@@ -50,8 +50,17 @@ class ImemorySearchPage extends ConsumerWidget {
       onOpenPlaces: () => unawaited(context.pushRoute(PlaceRoute(currentLocation: null))),
       onOpenVideos: () => unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.videos))),
       onOpenArchive: () => unawaited(context.pushRoute(const ArchiveRoute())),
-      onOpenPhotos: (photos, index, live) =>
-          unawaited(openImViewer(context, photos, index, live: live, missingIsHidden: false, includeArchive: false)),
+      onOpenPhotos: (photos, index, live, onDelete) => unawaited(
+        openImViewer(
+          context,
+          photos,
+          index,
+          live: live,
+          missingIsHidden: false,
+          includeArchive: false,
+          onDelete: onDelete,
+        ),
+      ),
     );
   }
 }
@@ -79,15 +88,49 @@ class ImemoryAlbumsPage extends ConsumerWidget {
   }
 }
 
-class ImemoryAlbumPage extends ConsumerWidget {
+class ImemoryAlbumPage extends ConsumerStatefulWidget {
   const ImemoryAlbumPage({super.key, required this.album});
 
   final ImAlbumRef album;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ImemoryAlbumPage> createState() => _ImemoryAlbumPageState();
+}
+
+class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
+  ImAlbumRef get album => widget.album;
+
+  /// 查看器打开后相册仍可能在下面重新取照片（删除、移出相册）。
+  /// 用同一个 notifier 把新列表推给已经打开的查看器，避免它继续停在旧成员上。
+  final _live = ValueNotifier<List<ImPhotoRef>>(const []);
+
+  @override
+  void dispose() {
+    _live.dispose();
+    super.dispose();
+  }
+
+  void _refreshAlbum() {
+    ref.invalidate(imAlbumPhotosProvider(album.id));
+    ref.invalidate(imAlbumsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final async = ref.watch(imAlbumPhotosProvider(album.id));
     final data = async.valueOrNull ?? const ImAlbumPhotosData.empty();
+    ref.listen(imAlbumPhotosProvider(album.id), (previous, next) {
+      final photos = next.valueOrNull?.photos;
+      if (photos == null) {
+        return;
+      }
+      // 列表更新可能由 build 期间的 provider 重建触发，推迟到帧末再通知查看器。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _live.value = photos;
+        }
+      });
+    });
     final live = ref.watch(imAlbumsProvider).valueOrNull?.where((item) => item.id == album.id).firstOrNull;
     final currentAlbum = ref.watch(remoteAlbumProvider).albums.where((item) => item.id == album.id).firstOrNull;
     final canAdd = ref.watch(imAlbumCanAddProvider(album.id)).valueOrNull ?? false;
@@ -101,7 +144,20 @@ class ImemoryAlbumPage extends ConsumerWidget {
       onRetry: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
       onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
-      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index, album: currentAlbum)),
+      onOpenPhotos: (photos, index) {
+        _live.value = photos;
+        unawaited(
+          openImViewer(
+            context,
+            photos,
+            index,
+            live: _live,
+            album: currentAlbum,
+            onDelete: (_) => _refreshAlbum(),
+            onFullActionsClosed: _refreshAlbum,
+          ),
+        );
+      },
     );
   }
 
@@ -197,7 +253,18 @@ class ImemoryPersonPage extends ConsumerWidget {
       loadFailed: data.loadFailed,
       onRetry: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).loadMore()),
-      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index, includeArchive: false)),
+      onOpenPhotos: (photos, index) => unawaited(
+        openImViewer(
+          context,
+          photos,
+          index,
+          includeArchive: false,
+          onDelete: (_) {
+            ref.invalidate(imPersonPhotosProvider(person.id));
+            ref.invalidate(imPeopleProvider);
+          },
+        ),
+      ),
     );
   }
 }

@@ -45,6 +45,7 @@ class ImLiveViewer extends ConsumerStatefulWidget {
     this.livePhotos,
     this.onClose,
     this.onDelete,
+    this.onFullActionsClosed,
     this.album,
     this.missingIsHidden = true,
     this.includeArchive = true,
@@ -55,6 +56,7 @@ class ImLiveViewer extends ConsumerStatefulWidget {
   final ValueListenable<List<ImPhotoRef>>? livePhotos;
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
+  final VoidCallback? onFullActionsClosed;
 
   /// 从相册打开时传给上游完整查看器，让「移出相册」等操作知道当前相册。
   final RemoteAlbum? album;
@@ -148,6 +150,7 @@ class _ImLiveViewerState extends ConsumerState<ImLiveViewer> {
       initialIndex: targetIndex < 0 ? 0 : targetIndex,
       onClose: widget.onClose,
       onDelete: widget.onDelete,
+      onFullActionsClosed: widget.onFullActionsClosed,
       album: widget.album,
     );
   }
@@ -232,6 +235,7 @@ class ImViewerPage extends ConsumerStatefulWidget {
     this.livePhotos,
     this.onClose,
     this.onDelete,
+    this.onFullActionsClosed,
     this.album,
   });
 
@@ -243,6 +247,9 @@ class ImViewerPage extends ConsumerStatefulWidget {
   final ValueListenable<List<ImPhotoRef>>? livePhotos;
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
+
+  /// 上游完整查看器返回时通知来源页（相册成员可能已被移除）。
+  final VoidCallback? onFullActionsClosed;
 
   /// 相册上下文：只用于上游完整查看器的相册操作，不参与新界面渲染。
   final RemoteAlbum? album;
@@ -262,6 +269,11 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   String? _motionPlayingId;
   late final IsPlayingMotionVideo _motion;
   StreamController<int>? _fullCounts;
+  Route<void>? _fullRoute;
+  NavigatorState? _fullNavigator;
+
+  /// 已经删掉本机副本的照片（按远端 ID）。远端删除失败后重试时不再重复删本机。
+  final Set<String> _localDeleted = {};
   var _upstreamOpen = false;
   var _closed = false;
   var _sharing = false;
@@ -302,10 +314,30 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
     // 上层还停着完整查看器时，把它的列表清空再关流：只关流会让上游
     // 继续浏览已经撤下的照片，编辑 / 删除还会作用到看不见的资源上。
+    _dismissFullActions();
     _publishFullCount(0);
     unawaited(_fullCounts?.close());
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 按路由身份撤下完整查看器，连同它上方的幻灯片 / 确认框。
+  /// 只发零计数不够：上游收到后只 maybePop 一层，弹层会先被退掉。
+  void _dismissFullActions() {
+    final route = _fullRoute;
+    final navigator = _fullNavigator;
+    _fullRoute = null;
+    _fullNavigator = null;
+    if (route == null || navigator == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!navigator.mounted || !route.isActive) {
+        return;
+      }
+      navigator.popUntil((current) => current == route);
+      navigator.removeRoute(route);
+    });
   }
 
   /// 先清本地标记，`isPlayingMotionVideoProvider` 的监听回调就不会再 setState。
@@ -384,6 +416,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
 
   /// 最后一张照片被隐藏时先清空画面，再连同查看器上方的弹层一起关闭。
   /// 只调 maybePop 会先关掉「更多」菜单或删除确认框，下面的查看器还留着旧照片。
+  /// 退栈必须放到帧末：这一步可能由列表监听在 build 期间触发。
   void _closeAfterClearing() {
     if (_closing || _closed) {
       return;
@@ -391,15 +424,19 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     _closing = true;
     _stopMotion();
     _publishFullCount(0);
-    setState(() => _photos = const []);
+    _dismissFullActions();
     final route = ModalRoute.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
-    if (route == null) {
+    setState(() => _photos = const []);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (route != null && route.isActive) {
+        navigator.popUntil((current) => current == route);
+      }
       _close();
-      return;
-    }
-    navigator.popUntil((current) => current == route);
-    _close();
+    });
   }
 
   void _toggleFavorite() {
@@ -441,19 +478,19 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     final trashEnabled = ref.read(serverInfoProvider).serverFeatures.trash;
     final willTrash = remoteDelete && trashEnabled && !asset.isTrashed;
     final localOnly = asset is LocalAsset || !remoteDelete;
+    final body = asset is LocalAsset
+        // 还没备份过的照片只有本机这一份；不能说「服务器上的副本不受影响」。
+        ? 'viewer.deleteDeviceOnlyBody'
+        : localOnly
+        ? 'viewer.deleteLocalBody'
+        : willTrash
+        ? 'viewer.deleteBody'
+        : 'viewer.deletePermanentBody';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(strings('viewer.delete')),
-        content: Text(
-          strings(
-            localOnly
-                ? 'viewer.deleteLocalBody'
-                : willTrash
-                ? 'viewer.deleteBody'
-                : 'viewer.deletePermanentBody',
-          ),
-        ),
+        content: Text(strings(body)),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('settings.cancel'))),
           FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(strings('viewer.delete'))),
@@ -469,19 +506,32 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
         if (asset is RemoteAsset) {
           // 先删本机副本：系统「最近删除」确认框被取消时返回 0，
           // 此时绝不能已经动过服务器上的原图。
-          if (localId != null) {
+          if (localId != null && !_localDeleted.contains(asset.id)) {
             final removed = await service.deleteLocal([localId]);
             if (removed == 0) {
               return;
             }
+            _localDeleted.add(asset.id);
           }
           if (remoteDelete) {
-            if (willTrash) {
-              await service.trash([asset.id]);
-            } else {
-              await service.delete([asset.id]);
+            try {
+              if (willTrash) {
+                await service.trash([asset.id]);
+              } else {
+                await service.delete([asset.id]);
+              }
+            } catch (error, stack) {
+              // 本机副本已经删掉，远端失败时保留查看器，重试会跳过本机那一步。
+              debugPrint('imemory: remote delete failed: $error $stack');
+              if (mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('viewer.deleteRemoteFailed'))));
+              }
+              return;
             }
           }
+          _localDeleted.remove(asset.id);
         } else if (asset is LocalAsset) {
           final removed = await service.deleteLocal([asset.id]);
           if (removed == 0) {
@@ -521,6 +571,9 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       }
     } catch (error, stack) {
       debugPrint('imemory: share failed: $error $stack');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+      }
     } finally {
       _sharing = false;
     }
@@ -758,20 +811,25 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       AssetViewer.setAsset(ref, current);
     }
     setState(() => _upstreamOpen = true);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) =>
+          AssetViewerPage(initialIndex: found < 0 ? 0 : found, timelineService: service, currentAlbum: widget.album),
+    );
+    _fullRoute = route;
+    _fullNavigator = navigator;
     try {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          fullscreenDialog: true,
-          builder: (_) => AssetViewerPage(
-            initialIndex: found < 0 ? 0 : found,
-            timelineService: service,
-            currentAlbum: widget.album,
-          ),
-        ),
-      );
+      await navigator.push(route);
     } finally {
+      if (identical(_fullRoute, route)) {
+        _fullRoute = null;
+        _fullNavigator = null;
+      }
       if (mounted) {
         setState(() => _upstreamOpen = false);
+        // 上游查看器里可能改过相册成员（移出相册）；返回后让来源页重新读取。
+        widget.onFullActionsClosed?.call();
       }
       // 返回后没有人再听这个流；否则每次打开都会多留一份 TimelineService 和它的订阅。
       if (identical(_fullCounts, counts)) {

@@ -39,7 +39,13 @@ class ImSearchPage extends ConsumerStatefulWidget {
   final VoidCallback? onOpenVideos;
   final VoidCallback? onOpenArchive;
   final VoidCallback? onOpenThings;
-  final void Function(List<ImPhotoRef> photos, int index, ValueListenable<List<ImPhotoRef>>? live)? onOpenPhotos;
+  final void Function(
+    List<ImPhotoRef> photos,
+    int index,
+    ValueListenable<List<ImPhotoRef>>? live,
+    ValueChanged<ImPhotoRef>? onDelete,
+  )?
+  onOpenPhotos;
 
   @override
   ConsumerState<ImSearchPage> createState() => _ImSearchPageState();
@@ -121,6 +127,25 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
   }
 
   void _focusSearch() => _focusNode.requestFocus();
+
+  /// 查看器里删除成功后，把这张从当前搜索结果里撤下。
+  /// 本地尚无同步行时可见性订阅不会把它当成已隐藏，必须由删除动作回传。
+  void _dropDeleted(ImPhotoRef photo) {
+    if (widget.previewResults != null) {
+      return;
+    }
+    final language = Localizations.localeOf(context).toLanguageTag();
+    ref
+        .read(
+          imSearchResultsProvider((
+            text: _query,
+            language: language,
+            after: _range?.start,
+            before: _rangeBefore,
+          )).notifier,
+        )
+        .drop(photo.id);
+  }
 
   void _clearRange() {
     setState(() => _range = null);
@@ -362,7 +387,8 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                   ),
                   itemCount: results.length,
                   itemBuilder: (context, index) => GestureDetector(
-                    onTap: () => widget.onOpenPhotos?.call(results, index, preview == null ? _live : null),
+                    onTap: () =>
+                        widget.onOpenPhotos?.call(results, index, preview == null ? _live : null, _dropDeleted),
                     child: ImPhoto(photo: results[index], radius: 10, hero: true),
                   ),
                 ),
