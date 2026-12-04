@@ -31,7 +31,7 @@ export const createHandlers = (data: MockData): Handlers => {
       status: 200,
       json: Object.entries(data.queues).map(([name, queue]) => ({
         name,
-        isPaused: false,
+        isPaused: queue.queueStatus?.isPaused ?? false,
         statistics: (queue as { jobCounts?: object }).jobCounts ?? {
           active: 0,
           completed: 0,
