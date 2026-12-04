@@ -642,6 +642,10 @@ class ImBackupPage extends ConsumerStatefulWidget {
 
 class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBindingObserver {
   bool _busy = false;
+
+  /// 每次开始都会领一个 token；暂停 / 关闭自动备份时让它失效。
+  /// 「开始」要等一次远端同步，用户在这段时间里按下暂停，同步回来后就不能再上传。
+  int _startToken = 0;
   bool _permissionsOpen = false;
   bool? _syncSuccess;
   Timer? _poll;
@@ -734,6 +738,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     if (_busy) {
       return;
     }
+    final token = ++_startToken;
     final user = ref.read(currentUserProvider);
     if (user == null) {
       return;
@@ -750,8 +755,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         return;
       }
       await notifier.getBackupStatus(user.id);
-      // 等待同步期间用户可能已经关掉自动备份；这时不能再开始上传。
-      if (_syncSuccess != true || !ref.read(appConfigProvider).backup.enabled) {
+      // 等待同步期间用户可能已经暂停或关掉自动备份；这时不能再开始上传。
+      if (token != _startToken || _syncSuccess != true || !ref.read(appConfigProvider).backup.enabled) {
         return;
       }
       setState(() => _active = true);
@@ -777,6 +782,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   }
 
   void _stop() {
+    _startToken++;
     if (mounted) {
       setState(() => _active = false);
     }

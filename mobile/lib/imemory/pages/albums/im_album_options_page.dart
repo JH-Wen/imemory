@@ -267,6 +267,10 @@ class ImAlbumOptionsPage extends ConsumerWidget {
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref, {required bool isOwner, required String? userId}) async {
+    // 只读模式来自服务端配置；即使用户在别处切了开关，也不能凭 UI 状态删别人的相册。
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
     final strings = ImStrings.of(context);
     final confirmed = await showImConfirm(
       context: context,
