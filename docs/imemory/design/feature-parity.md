@@ -1,25 +1,25 @@
 # 功能与入口对照
 
-新导航是「首页 + 光圈菜单 + 更多功能」，但上游移动端的功能一个都不能少。
+新导航是「首页 + 光圈菜单 + 更多」，但上游移动端的功能一个都不能少。
 这张表逐项列出上游功能、在新 UI 里的入口，以及入口打开的真实页面。
 入口全部有实际行为，没有「还在路上」的占位。
 
 图例：**首页** = 光圈菜单左上角的记忆画布；**菜单** = 右下角光圈展开的「去往」；
-**更多功能** = 菜单最后一行，对应 `mobile/lib/imemory/pages/hub/im_features_page.dart`。
+**更多** = 菜单倒数第二行，对应 `mobile/lib/imemory/pages/hub/im_features_page.dart`。
 
 ## 时间线与照片
 
 | 功能 | 入口 | 打开的内容 |
 | --- | --- | --- |
-| 主时间线（按天分组、滚动加载） | 首页「全部时光」、菜单「资料库」→ 上游资料库 | 新时光流 `ImLibraryPage`；上游资料库保留上传与多选 |
+| 主时间线（按天分组、滚动加载） | 首页「全部时光」、菜单「全部照片」 | 新时光流 `ImLibraryPage` |
 | 照片查看：缩放、横滑、视频、实况照片 | 任意照片 | 新查看器 `ImLiveViewer` / `ImViewerPage` |
 | 收藏 / 取消收藏 | 查看器底部心形 | 本地即时状态 + 上游收藏时间线 |
 | 分享 | 查看器底部「分享」 | 上游 `shareAssets`：下载原图后调起系统分享 |
 | 照片信息 | 查看器底部「信息」/ 更多菜单 | 纸卡展开详情 |
 | 删除并进回收站 | 查看器底部「删除」 | 上游 `AssetService`：启用回收站时进回收站，否则永久删除；只读账号隐藏入口 |
 | 编辑、幻灯片、投屏、下载、更多上游操作 | 查看器右上「更多」→「更多操作：编辑、幻灯片、投屏」 | 上游完整查看器 `AssetViewerRoute`，用当前照片列表构造 `TimelineService` |
-| 多选、批量下载 / 归档 / 删除 | 更多功能 →「资料库与上传」 | 上游时间线（独立承载 `MainTimelinePage`），带多选工具条 |
-| 上传（手动选择、后台备份） | 更多功能 →「资料库与上传」→ 右上上传；更多功能 →「备份设置」 | 上游上传流程与备份设置 |
+| 多选、批量下载 / 归档 / 删除 | 更多 →「上传与多选」 | 上游时间线（独立承载 `MainTimelinePage`），带多选工具条 |
+| 上传（手动选择、后台备份） | 更多 →「上传与多选」→ 右上上传；更多 →「备份设置」 | 上游上传流程与备份设置 |
 
 ## 相册与共享
 
@@ -27,12 +27,12 @@
 | --- | --- | --- |
 | 我的相册 / 共享相册 | 菜单「相册」 | 新相册架与详情 |
 | 新建相册、添加 / 移除照片 | 相册架「新建」、详情「添加照片」 | 上游选择器与相册服务 |
-| 相册选项（重命名、共享、删除） | 上游资料库 → 相册 | 上游相册页 |
-| 相册动态（评论、点赞） | 上游资料库 → 相册 → 动态 | `ActivitiesRoute`（按相册打开） |
-| 共享链接 | 更多功能 →「共享链接」 | `SharedLinkRoute` |
-| 伙伴共享 | 更多功能 →「伙伴共享」 | `PartnerRoute` |
-| 设备相册 / 本地图片上传 | 更多功能 →「设备相册」 | `LocalAlbumsRoute` |
-| 文件夹浏览 | 菜单「资料库」→ 上游资料库 → 文件夹 | `FolderRoute` |
+| 相册选项（重命名、描述、共享、共享链接、删除 / 退出） | 相册详情右上「⋯」 | 新 `ImAlbumOptionsPage` |
+| 相册动态（评论、点赞） | 相册选项 →「相册动态」 | `ActivitiesRoute`（按相册打开） |
+| 共享链接 | 更多 →「共享链接」 | `SharedLinkRoute` |
+| 伙伴共享 | 更多 →「伙伴共享」 | `PartnerRoute` |
+| 设备相册 / 本地图片上传 | 更多 →「设备相册」 | `LocalAlbumsRoute` |
+| 文件夹浏览 | 更多 →「文件夹」 | `FolderRoute` |
 
 ## 人物、地点、回忆
 
@@ -40,10 +40,10 @@
 | --- | --- | --- |
 | 人物列表与详情 | 菜单「人物」 | 新人物墙 / 人物详情 |
 | 人物命名、合并、隐藏、生日 | 人物详情 → 上游人物页 | 上游人物操作 |
-| 地点列表 | 搜索「地点」、更多功能 →「地点」 | `PlaceRoute` |
-| 照片地图 | 更多功能 →「照片地图」 | `MapRoute` |
-| 回忆列表与播放 | 首页记忆之窗、更多功能 →「回忆」 | 新首页 + `MemoryRoute` |
-| 最近添加 / 最近拍摄 | 更多功能 | `RecentlyAddedRoute` / `RecentlyTakenRoute` |
+| 地点列表 | 搜索「地点」、更多 →「地点」 | `PlaceRoute` |
+| 照片地图 | 更多 →「照片地图」 | `MapRoute` |
+| 回忆列表与播放 | 首页记忆之窗、更多 →「回忆」 | 新首页 + `MemoryRoute` |
+| 最近添加 / 最近拍摄 | 更多 | `RecentlyAddedRoute` / `RecentlyTakenRoute` |
 
 ## 搜索
 
@@ -56,55 +56,61 @@
 | 描述画面（语义搜索） | 搜索「事物」 | 聚焦搜索框，直接输入描述 |
 | 视频 | 搜索「视频」 | 新时光流（视频筛选） |
 | 归档 | 搜索「归档」 | `ArchiveRoute` |
-| 高级筛选（相机、评分、相册、收藏、归档） | 更多功能 →「高级筛选」 | 直接承载上游 `SearchPage`（不依赖 TabShell） |
+| 高级筛选（相机、评分、相册、收藏、归档） | 更多 →「高级筛选」 | 直接承载上游 `SearchPage`（不依赖 TabShell） |
 | 搜索结果翻页与可见性同步 | 搜索结果滚动到底 | 新结果页自带 |
 
 ## 资料库与整理
 
 | 功能 | 入口 | 打开的内容 |
 | --- | --- | --- |
-| 收藏 | 菜单「收藏」、更多功能 | 新收藏时光流（含归档） |
-| 归档 | 更多功能 | `ArchiveRoute` |
-| 回收站（恢复 / 清空） | 更多功能 | `TrashRoute`（服务端启用时显示） |
-| 锁定文件夹 | 更多功能 | `LockedFolderRoute` + 上游 PIN / 生物识别 |
-| 释放空间 | 更多功能 | 上游 `SettingsSubRoute(freeUpSpace)` |
-| 下载信息 | 更多功能 | `DownloadInfoRoute` |
+| 收藏 | 菜单「收藏」、更多 | 新收藏时光流（含归档） |
+| 归档 | 更多 | `ArchiveRoute` |
+| 回收站（恢复 / 清空） | 更多 | `TrashRoute`（服务端启用时显示） |
+| 锁定文件夹 | 更多 | `LockedFolderRoute` + 上游 PIN / 生物识别 |
+| 释放空间 | 更多 | `ImSettingsSubPage(freeUpSpace)` |
+| 下载信息 | 更多 | `DownloadInfoRoute` |
 
 ## 设备、备份与同步
 
 | 功能 | 入口 | 打开的内容 |
 | --- | --- | --- |
-| 备份设置 | 设置「备份与同步」、更多功能 | `BackupRoute` |
-| 选择要备份的相册 | 更多功能 | `BackupAlbumSelectionRoute` |
-| 同步状态与操作 | 更多功能 | `SyncStatusRoute` |
-| 上传详情 / 失败重试 | 上游资料库 → 上传状态 | 上游 `UploadDetailRoute` |
+| 备份设置 | 设置「备份与同步」、更多 | `BackupRoute` → 新 `ImBackupPage` |
+| 选择要备份的相册 | 更多、备份页 →「要备份的相册」 | `BackupAlbumSelectionRoute` → 新 `ImBackupAlbumSelectionPage` |
+| 同步状态与操作 | 更多 | `SyncStatusRoute` |
+| 上传详情 / 失败重试 | 备份页「查看全部」、更多 → 上传与多选 → 上传状态 | 上游 `UploadDetailRoute` |
 
 ## 账户与系统设置
 
 | 功能 | 入口 | 打开的内容 |
 | --- | --- | --- |
 | 深色 / 浅色 / 跟随系统 | 设置「外观」 | 新主题，写回上游设置 |
-| 语言 | 设置「语言」 | `SettingsSubRoute(languages)` |
-| 通知 | 设置「通知」 | `SettingsSubRoute(notifications)` |
-| 高级设置 | 更多功能 | `SettingsSubRoute(advanced)` |
-| 网络 | 更多功能 | `SettingsSubRoute(networking)` |
-| 时间线布局 | 更多功能 | `SettingsSubRoute(timeline)` |
-| 查看器设置 | 更多功能 | `SettingsSubRoute(assetViewer)` |
-| 通行密钥 | 更多功能 | `SettingsSubRoute(passkeys)` |
-| 服务器请求头 | 更多功能 | `HeaderSettingsRoute` |
-| 应用日志 | 更多功能 | `AppLogRoute` |
+| 语言 | 设置「语言」 | 新 `ImLanguagePage`；`SettingsSubRoute(languages)` 也委托到它 |
+| 通知 | 设置「通知」 | `ImSettingsSubPage(notifications)` |
+| 高级设置 | 更多 | `ImSettingsSubPage(advanced)` |
+| 网络 | 更多 | `ImSettingsSubPage(networking)` |
+| 时间线布局 | 更多 | `ImSettingsSubPage(timeline)` |
+| 查看器设置 | 更多 | `ImSettingsSubPage(assetViewer)` |
+| 通行密钥 | 更多 | `ImSettingsSubPage(passkeys)` |
+| 服务器请求头 | 更多 | `HeaderSettingsRoute` |
+| 应用日志 | 更多 | `AppLogRoute` |
 | 版本与关于 | 设置底部 | 新设置页 |
 | 退出登录 | 设置「退出登录」 | 上游注销 + 跳回登录页 |
 
 ## 只读模式与能力判断
 
-- 只读账号的「更多功能」不再显示回收站、共享链接、备份、备份相册与释放空间，避免绕过菜单里隐藏的写操作。
+- 只读账号的「更多」不再显示回收站、共享链接、备份、备份相册与释放空间，避免绕过菜单里隐藏的写操作。
 - 通行密钥只在服务端与设备都支持时显示；修改密码属于登录流程，仍从登录页的「其他登录方式」进入。
+
+## 深层上游页面
+
+归档、回收站、共享链接、伙伴共享、地图、地点、回忆列表、设备相册、同步状态、下载信息、
+编辑 / 投屏 / 幻灯片等页面仍由上游组件承载。它们不经过 TabShell，但会继承 `ImTheme`：
+暖纸底、衬线页头、圆角纸卡、细描边与浅阴影，深浅色同一套。新导航不再直接落到未换皮的「资料库首页」。
 
 ## 主题色的处理
 
 上游「偏好设置」里的主色调与动态取色属于 Material 取色体系，和 iMemory 固定的纸白 / 鼠尾草 / 陶土配色
-冲突。新设置不再暴露这两个开关，并在「更多功能」页底部写明「iMemory 使用固定配色」；
+冲突。新设置不再暴露这两个开关，并在「更多」页底部写明「iMemory 使用固定配色」；
 其余偏好（语言、通知、网络、时间线、查看器、通行密钥）全部保留入口。
 深色 / 浅色 / 跟随系统仍然有效，并写回上游 `appConfig.theme.mode`。
 

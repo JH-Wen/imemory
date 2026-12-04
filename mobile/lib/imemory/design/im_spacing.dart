@@ -15,6 +15,9 @@ abstract final class ImSpace {
 
   /// 页面左右留白。
   static const double page = 20;
+
+  /// 列表滚动区域顶部 / 底部的羽化高度。滚动到边缘时用它把截断藏进背景。
+  static const double fade = 24;
 }
 
 /// 圆角：小控件到整页卡片。
@@ -38,27 +41,57 @@ abstract final class ImRadius {
 
 /// 纸面阴影：暖色、低透明、大扩散，读起来像物件被光从侧面照出的一圈软影。
 /// 不用纯黑——纯黑叠在暖白纸上会发脏。
+///
+/// 阴影只负责「这张纸比背景高一层」，不制造戏剧性。纸本身已有描边与高光，
+/// 阴影再重就会变成一眼可见的投影，让一整屏卡片像浮在空中。
 abstract final class ImShadow {
   static const List<BoxShadow> card = [
-    BoxShadow(color: Color(0x14503F28), blurRadius: 34, spreadRadius: -8, offset: Offset(0, 18)),
-    BoxShadow(color: Color(0x0A503F28), blurRadius: 8, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x0F503F28), blurRadius: 24, spreadRadius: -10, offset: Offset(0, 12)),
+    BoxShadow(color: Color(0x08503F28), blurRadius: 6, offset: Offset(0, 2)),
   ];
 
   static const List<BoxShadow> float = [
-    BoxShadow(color: Color(0x24503F28), blurRadius: 30, spreadRadius: -6, offset: Offset(0, 14)),
-    BoxShadow(color: Color(0x0F503F28), blurRadius: 6, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x1A503F28), blurRadius: 24, spreadRadius: -8, offset: Offset(0, 10)),
+    BoxShadow(color: Color(0x0A503F28), blurRadius: 6, offset: Offset(0, 2)),
   ];
 
   static const List<BoxShadow> print = [
-    BoxShadow(color: Color(0x26503F28), blurRadius: 18, spreadRadius: -4, offset: Offset(0, 10)),
-    BoxShadow(color: Color(0x14503F28), blurRadius: 4, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x17503F28), blurRadius: 14, spreadRadius: -6, offset: Offset(0, 7)),
+    BoxShadow(color: Color(0x0D503F28), blurRadius: 4, offset: Offset(0, 1)),
   ];
 
   static const List<BoxShadow> none = [];
 
-  /// 按当前主题的暖阴影色生成一组卡片阴影。
-  static List<BoxShadow> warm(Color shadow) => [
-    BoxShadow(color: shadow.withValues(alpha: 0.55), blurRadius: 30, spreadRadius: -8, offset: const Offset(0, 14)),
-    BoxShadow(color: shadow.withValues(alpha: 0.18), blurRadius: 6, offset: const Offset(0, 2)),
+  /// 按当前主题的阴影色生成一组卡片阴影。
+  ///
+  /// [shadow] 已是带透明度的颜色；这里只取它的一部分，避免两层叠加后过重。
+  /// 深色模式下纸面本身只比背景亮一点，阴影主要用来分隔层级，透明度再低一档。
+  static List<BoxShadow> warm(Color shadow, {Brightness brightness = Brightness.light}) => [
+    BoxShadow(
+      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.30 : 0.34),
+      blurRadius: 24,
+      spreadRadius: -10,
+      offset: const Offset(0, 10),
+    ),
+    BoxShadow(
+      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.16 : 0.14),
+      blurRadius: 5,
+      offset: const Offset(0, 2),
+    ),
+  ];
+
+  /// 浮起物（光圈、主照片、底部按钮）比普通卡片多一层，但仍然克制。
+  static List<BoxShadow> lifted(Color shadow, {Brightness brightness = Brightness.light}) => [
+    BoxShadow(
+      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.42 : 0.45),
+      blurRadius: 30,
+      spreadRadius: -10,
+      offset: const Offset(0, 14),
+    ),
+    BoxShadow(
+      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.18 : 0.16),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
+    ),
   ];
 }

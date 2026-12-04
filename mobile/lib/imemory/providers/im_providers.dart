@@ -339,18 +339,80 @@ ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
 
 /// 相册列表。每次进入都向上游要一次最新列表：`remoteAlbumProvider` 是常驻的，
 /// 同一进程切换账号后旧列表仍留在内存里，直接复用会显示上一个账号的相册。
+/// 与刷新分开，是因为下面的相册列表还要 watch `remoteAlbumProvider`；
+/// 若在 body 里直接 refresh，watch 会让刷新与重建互相触发。
+/// 刚退出、但本地库还没清掉成员关系的共享相册。
+///
+/// 退出只删服务端成员关系，本地库要等下一次同步；这期间任何全量刷新都会把相册
+/// 重新读回来。先在本进程里按住，等下次启动或真正的列表刷新后再自然消失。
+class ImHiddenAlbums extends Notifier<Map<String, DateTime>> {
+  Timer? _expiry;
+
+  @override
+  Map<String, DateTime> build() {
+    ref.onDispose(() => _expiry?.cancel());
+    return const {};
+  }
+
+  void hide(String userId, String albumId) {
+    state = {...state, '$userId/$albumId': DateTime.now()};
+    _scheduleExpiry();
+  }
+
+  // TTL 到期时主动重算一次；否则只有下一次相册架刷新才会发现过期。
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(minutes: 5), () {
+      final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
+      state = Map.fromEntries(state.entries.where((entry) => entry.value.isAfter(cutoff)));
+      if (state.isNotEmpty) {
+        _scheduleExpiry();
+      }
+    });
+  }
+}
+
+final imHiddenAlbumsProvider = NotifierProvider<ImHiddenAlbums, Map<String, DateTime>>(ImHiddenAlbums.new);
+
+/// 已经删除 / 退出的相册。选项页可能在请求返回前被别的页面盖住，
+/// 详情页靠这个标记在路由回来时仍然退出，而不是收到 null。
+class ImDeletedAlbums extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void mark(String userId, String albumId) => state = {...state, '$userId/$albumId'};
+
+  bool contains(String userId, String albumId) => state.contains('$userId/$albumId');
+
+  void clear(String userId, String albumId) => state = state.where((id) => id != '$userId/$albumId').toSet();
+}
+
+final imDeletedAlbumsProvider = NotifierProvider<ImDeletedAlbums, Set<String>>(ImDeletedAlbums.new);
+
+final _imAlbumsRefreshProvider = FutureProvider.autoDispose<void>((ref) async {
+  await ref.read(remoteAlbumProvider.notifier).refresh();
+});
+
 final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) async {
-  ref.watch(currentUserProvider.select((user) => user?.id));
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   try {
-    await ref.read(remoteAlbumProvider.notifier).refresh();
+    await ref.watch(_imAlbumsRefreshProvider.future);
   } catch (error, stack) {
     debugPrint('imemory: failed to load albums: $error\n$stack');
     // 不要把常驻 provider 里上一个账号的列表继续交给当前用户。
     return const [];
   }
+  final hidden = ref.watch(imHiddenAlbumsProvider);
+  final now = DateTime.now();
+  final prefix = '${userId ?? ''}/';
+  final hiddenIds = hidden.entries
+      .where((entry) => entry.key.startsWith(prefix) && now.difference(entry.value) < const Duration(minutes: 5))
+      .map((entry) => entry.key.substring(prefix.length))
+      .toSet();
   return ref
-      .read(remoteAlbumProvider)
+      .watch(remoteAlbumProvider)
       .albums
+      .where((album) => !hiddenIds.contains(album.id))
       .map(
         (album) => ImAlbumRef(
           id: album.id,
@@ -365,6 +427,23 @@ final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) asyn
         ),
       )
       .toList(growable: false);
+});
+
+/// 当前用户在某个相册里的角色。拿不到时返回 null：写操作默认隐藏，等确定后再出现。
+final imAlbumRoleProvider = FutureProvider.autoDispose.family<AlbumUserRole?, ({String albumId, String? userId})>((
+  ref,
+  key,
+) async {
+  final userId = key.userId;
+  if (userId == null) {
+    return null;
+  }
+  try {
+    return await ref.watch(remoteAlbumServiceProvider).getUserRole(key.albumId, userId);
+  } catch (error, stack) {
+    debugPrint('imemory: failed to read album role ${key.albumId}: $error\n$stack');
+    return null;
+  }
 });
 
 /// 当前用户是否有权往相册里加照片：所有者或共享编辑者。只读共享成员不该看到添加入口。

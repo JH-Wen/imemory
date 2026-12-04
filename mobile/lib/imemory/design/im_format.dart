@@ -49,6 +49,9 @@ String imRelativeDay(BuildContext context, DateTime date, {bool includeYear = fa
   return DateFormat.MMMd(imLocale(context)).format(local);
 }
 
+/// 1234 → 1,234。计数只做千位分隔，不加单位；单位交给旁边的标签。
+String imCount(int value) => NumberFormat.decimalPattern().format(value);
+
 /// 把字节数写成 12.4 GB 这种短形式。
 String imBytes(int bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];

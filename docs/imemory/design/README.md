@@ -20,6 +20,7 @@ iMemory 不是「换了配色的 Immich」，而是一套按「记忆」重新�
 | [screens.md](screens.md) | 首页、时光流、查看器、相册、人物、搜索、设置、引导 / 登录的逐屏设计说明 |
 | [feature-parity.md](feature-parity.md) | 上游每个功能在新 UI 里的入口位置，以及主题色、图标与启动页的处理 |
 | [web-handoff.md](web-handoff.md) | 交给网页端复用的 token 映射、响应式规则与组件配方 |
+| [mobile-page-audit.md](mobile-page-audit.md) | **逐页检查清单**：用户反馈对照、每个页面的浅 / 深色状态、修掉的问题与已知限制 |
 
 ## 一眼看懂
 
@@ -50,6 +51,15 @@ iMemory 不是「换了配色的 Immich」，而是一套按「记忆」重新�
 
 深色、空状态、加载状态见同目录 `03-home-dark.png`、`04-home-loading.png`、`05-home-empty.png`、
 `07-library-empty.png`、`10-album.png`、`12-person.png`、`14-search-results.png`、`17-welcome-second.png`。
+
+细节打磨新增：
+
+| | | |
+| --- | --- | --- |
+| ![设置深色](screenshots/mobile/19-settings-dark.png) | ![菜单深色](screenshots/mobile/20-menu-dark.png) | 设置 / 菜单的深色 |
+| ![备份](screenshots/mobile/21-backup.png) | ![备份深色](screenshots/mobile/22-backup-dark.png) | 备份页与深色 |
+| ![准备中](screenshots/mobile/23-backup-preparing.png) | ![语言](screenshots/mobile/24-language.png) | 准备中状态 / 语言 |
+| ![语言深色](screenshots/mobile/25-language-dark.png) | ![新建相册](screenshots/mobile/26-create-album.png) | 语言深色 / 新建相册 |
 
 ## 代码位置
 

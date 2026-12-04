@@ -9,6 +9,7 @@ import 'package:immich_mobile/imemory/pages/hub/im_features_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
+import 'package:immich_mobile/imemory/providers/im_backup_providers.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/routing/im_navigation.dart';
 import 'package:immich_mobile/imemory/routing/im_pages.dart';
@@ -22,8 +23,9 @@ class ImemoryShellPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final home = ref.watch(imHomeProvider);
-    final data = home.valueOrNull ?? const ImHomeData.empty();
     final readOnly = ref.watch(readonlyModeProvider);
+    final backup = ref.watch(imBackupSummaryProvider);
+    final data = (home.valueOrNull ?? const ImHomeData.empty()).copyWith(backup: readOnly ? null : backup);
 
     return ImShellScreen(
       data: data,
@@ -33,7 +35,6 @@ class ImemoryShellPage extends ConsumerWidget {
         openLibrary: () => unawaited(openIm(context, const ImemoryLibraryPage())),
         openSearch: () => unawaited(openIm(context, const ImemorySearchPage())),
         openAlbums: () => unawaited(openIm(context, const ImemoryAlbumsPage())),
-        openLibraryHub: () => unawaited(context.pushRoute(const LibraryRoute())),
         openPeople: () => unawaited(openIm(context, const ImemoryPeoplePage())),
         openFavorites: () =>
             unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.favorites))),
