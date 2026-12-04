@@ -43,7 +43,7 @@ Future<void> openImViewer(
   }
   return openIm<void>(
     context,
-    ImViewerPage(
+    ImLiveViewer(
       photos: photos,
       initialIndex: index,
       livePhotos: live,

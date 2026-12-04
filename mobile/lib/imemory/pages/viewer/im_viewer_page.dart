@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_format.dart';
@@ -12,11 +13,52 @@ import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
+
+/// 生产环境的查看器入口：先跟随本地可见性撤下被锁定 / 删除的照片，
+/// 再把可见列表交给 [ImViewerPage]。首页、时光流、相册、人物、搜索都从这里打开。
+class ImLiveViewer extends ConsumerWidget {
+  const ImLiveViewer({
+    super.key,
+    required this.photos,
+    this.initialIndex = 0,
+    this.livePhotos,
+    this.onClose,
+    this.onDelete,
+  });
+
+  final List<ImPhotoRef> photos;
+  final int initialIndex;
+  final ValueListenable<List<ImPhotoRef>>? livePhotos;
+  final VoidCallback? onClose;
+  final ValueChanged<ImPhotoRef>? onDelete;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ids = photos.map((photo) => photo.id).toList(growable: false);
+    final hidden = ids.isEmpty
+        ? const <String>{}
+        : ref.watch(imHiddenAssetIdsProvider(ids.join('\u0000'))).valueOrNull ?? const <String>{};
+    final visible = hidden.isEmpty
+        ? photos
+        : photos.where((photo) => !hidden.contains(photo.id)).toList(growable: false);
+    // 首帧可能先拿到过滤后的列表；按打开时的照片 ID 重新定位，避免索引整体前移。
+    final targetId = photos.isEmpty ? null : photos[initialIndex.clamp(0, photos.length - 1)].id;
+    final targetIndex = targetId == null ? 0 : visible.indexWhere((photo) => photo.id == targetId);
+    return ImViewerPage(
+      photos: visible,
+      initialIndex: targetIndex < 0 ? 0 : targetIndex,
+      livePhotos: livePhotos,
+      onClose: onClose,
+      onDelete: onDelete,
+    );
+  }
+}
 
 /// 照片查看器：整屏只有照片，信息收在底部一张可拉起的纸里。
 class ImViewerPage extends StatefulWidget {
@@ -50,6 +92,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   var _expanded = false;
   var _currentId = '';
   var _closing = false;
+  String? _motionPlayingId;
 
   ImPhotoRef get _photo => _photos[_index];
 
@@ -74,13 +117,25 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
     super.dispose();
   }
 
-  /// 实时结果变短或当前照片被隐藏时：尽量停在同一张照片上，
-  /// 找不到就落到同位置的相邻照片；全部被隐藏则直接关闭查看器。
+  @override
+  void didUpdateWidget(covariant ImViewerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 生产入口都包在 ImLiveViewer 里：本地可见性变化后，父级会传一份更短的列表进来。
+    if (!identical(oldWidget.photos, widget.photos)) {
+      _syncPhotos(widget.photos);
+    }
+  }
+
   void _onLivePhotosChanged() {
     if (!mounted) {
       return;
     }
-    final live = widget.livePhotos?.value ?? const <ImPhotoRef>[];
+    _syncPhotos(widget.livePhotos?.value ?? const <ImPhotoRef>[]);
+  }
+
+  /// 列表变短或当前照片被隐藏时：尽量停在同一张照片上，
+  /// 找不到就落到同位置的相邻照片；全部被隐藏则直接关闭查看器。
+  void _syncPhotos(List<ImPhotoRef> live) {
     if (live.isEmpty) {
       _closeAfterClearing();
       return;
@@ -92,6 +147,9 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
       _index = index;
       _currentId = live[index].id;
       _favorites.removeWhere((id) => !live.any((photo) => photo.id == id));
+      if (_motionPlayingId != null && _motionPlayingId != live[index].id) {
+        _motionPlayingId = null;
+      }
     });
     if (_controller.hasClients && _controller.page?.round() != _index) {
       _controller.jumpToPage(_index);
@@ -130,6 +188,13 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
       if (!_favorites.remove(_photo.id)) {
         _favorites.add(_photo.id);
       }
+    });
+  }
+
+  void _toggleMotion() {
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _motionPlayingId = _motionPlayingId == _photo.id ? null : _photo.id;
     });
   }
 
@@ -174,11 +239,13 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
               _index = index;
               _currentId = _photos[index].id;
               _expanded = false;
+              _motionPlayingId = null;
             }),
             itemBuilder: (context, index) {
               final photo = _photos[index];
               final image = ImFullPhoto(photo: photo);
               final sheet = _sheetHeightFor(context, photo.isVideo);
+              final playingMotion = photo.isMotionPhoto && _motionPlayingId == photo.id;
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -190,7 +257,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                       child: Center(
                         // 实时列表变短时，同一位置可能换成另一段视频；key 让播放器重建，
                         // 否则 Flutter 会复用旧播放器状态，画面还停在被隐藏的上一段。
-                        child: photo.isVideo && photo.asset != null
+                        child: (photo.isVideo || playingMotion) && photo.asset != null
                             ? NativeVideoViewer(
                                 key: ValueKey('im-video-${photo.id}'),
                                 asset: photo.asset!,
@@ -201,6 +268,33 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                       ),
                     ),
                   ),
+                  // 实况照片默认显示静态帧，点按钮才播放动态部分（与官方 App 的长按播放对应）。
+                  if (playingMotion && photo.asset != null && index == _index)
+                    Positioned(
+                      right: ImSpace.lg,
+                      bottom: sheet + 16,
+                      child: ImCircleButton(
+                        icon: const ImIcon(ImGlyph.pause, size: 18),
+                        onTap: _toggleMotion,
+                        background: const Color(0x6617140F),
+                        foreground: const Color(0xFFFFF9EE),
+                        border: false,
+                        semanticLabel: strings('viewer.motionStop'),
+                      ),
+                    )
+                  else if (photo.isMotionPhoto && photo.asset != null && index == _index)
+                    Positioned(
+                      right: ImSpace.lg,
+                      bottom: sheet + 16,
+                      child: ImCircleButton(
+                        icon: const ImIcon(ImGlyph.play, size: 18),
+                        onTap: _toggleMotion,
+                        background: const Color(0x6617140F),
+                        foreground: const Color(0xFFFFF9EE),
+                        border: false,
+                        semanticLabel: strings('viewer.motionPlay'),
+                      ),
+                    ),
                   // 控制条放在缩放子树之外、纸卡上方：不会被双指放大带走，也不与顶部返回键重叠。
                   if (photo.isVideo && photo.asset != null && index == _index && _hasRoomForControls(context))
                     Positioned(

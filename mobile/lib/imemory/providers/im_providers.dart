@@ -11,6 +11,7 @@ import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/models/memory.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/domain/utils/event_stream.dart';
+import 'package:immich_mobile/imemory/data/im_visibility.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/models/search/search_filter.model.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
@@ -295,6 +296,13 @@ final imFavoriteTimelineProvider = Provider.autoDispose<TimelineService?>((ref) 
   return service;
 });
 
+/// 查看器用的隐藏集合。family 参数是照片 ID 以 NUL 连接：同一批照片共用一条订阅，
+/// 照片被锁定 / 删除 / 清空回收站后，查看器能立即撤下它。
+final imHiddenAssetIdsProvider = StreamProvider.autoDispose.family<Set<String>, String>((ref, key) {
+  final ids = key.isEmpty ? const <String>[] : key.split('\u0000');
+  return watchHiddenAssetIds(ref.watch(driftProvider), ids);
+});
+
 ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
   final sorted = [...photos]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   final groups = <DateTime, List<ImPhotoRef>>{};
@@ -387,6 +395,40 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
         return const ImAlbumPhotosData.empty();
       }
       return const ImAlbumPhotosData.empty().copyWith(loadFailed: true);
+    }
+  }
+
+  /// 重试首屏：复用当前 TimelineService。首批查询可能只是超过了等待上限，
+  /// 直接 invalidate 会丢掉它已经填好的缓冲区，让超时的详情页永远重试不过去。
+  Future<void> retry() async {
+    final service = _service;
+    if (service == null) {
+      ref.invalidateSelf();
+      return;
+    }
+    final generation = ++_generation;
+    _loadingMore = false;
+    state = const AsyncLoading();
+    try {
+      final assets = await _loadTimeline(service, 0, 90);
+      if (generation != _generation) {
+        return;
+      }
+      _requested = assets.length;
+      final total = service.totalAssets;
+      state = AsyncData(
+        ImAlbumPhotosData(
+          photos: assets.map(ImPhotoRef.fromAsset).toList(growable: false),
+          total: total,
+          hasMore: _requested < total,
+        ),
+      );
+    } catch (error, stack) {
+      debugPrint('imemory: retry album failed: $error\n$stack');
+      if (generation != _generation) {
+        return;
+      }
+      state = AsyncData(const ImAlbumPhotosData.empty().copyWith(loadFailed: true));
     }
   }
 
@@ -486,6 +528,39 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
         return const ImAlbumPhotosData.empty();
       }
       return const ImAlbumPhotosData.empty().copyWith(loadFailed: true);
+    }
+  }
+
+  /// 与相册详情相同的重试语义：优先复用已经就绪的 TimelineService。
+  Future<void> retry() async {
+    final service = _service;
+    if (service == null) {
+      ref.invalidateSelf();
+      return;
+    }
+    final generation = ++_generation;
+    _loadingMore = false;
+    state = const AsyncLoading();
+    try {
+      final assets = await _loadTimeline(service, 0, 90);
+      if (generation != _generation) {
+        return;
+      }
+      _requested = assets.length;
+      final total = service.totalAssets;
+      state = AsyncData(
+        ImAlbumPhotosData(
+          photos: assets.map(ImPhotoRef.fromAsset).toList(growable: false),
+          total: total,
+          hasMore: _requested < total,
+        ),
+      );
+    } catch (error, stack) {
+      debugPrint('imemory: retry person failed: $error\n$stack');
+      if (generation != _generation) {
+        return;
+      }
+      state = AsyncData(const ImAlbumPhotosData.empty().copyWith(loadFailed: true));
     }
   }
 
@@ -623,43 +698,15 @@ class ImSearchResultsNotifier
       return;
     }
     final ids = _all.map((photo) => photo.id).toList(growable: false);
-    _hidden = ref
-        .read(driftProvider)
-        .remoteAssetRepository
-        .watchDeletedAssetIds(ids, AssetVisibility.timeline)
-        .listen((hiddenIds) => unawaited(_applyHidden(hiddenIds)));
+    _hidden = watchHiddenAssetIds(ref.read(driftProvider), ids).listen(_applyHidden);
   }
 
-  Future<void> _applyHidden(Set<String> hiddenIds) async {
+  void _applyHidden(Set<String> hiddenIds) {
     if (_disposed) {
       return;
     }
-    final restored = _hiddenIds.difference(hiddenIds);
-    // 新隐藏项立即生效；上一批里消失的 ID 先保持隐藏，确认资产仍可见后再放出来。
-    // 单凭「不在隐藏查询结果里」无法区分「恢复可见」和「本地行被永久删除」：
-    // 后者会让该 ID 一起消失，整批替换会把照片重新放回列表。
-    _hiddenIds = {...hiddenIds, ...restored};
-    _publish();
-    if (restored.isEmpty) {
-      return;
-    }
-
-    final repository = ref.read(driftProvider).remoteAssetRepository;
-    final visible = <String>{};
-    try {
-      for (final id in restored) {
-        final asset = await repository.get(id);
-        if (asset != null && asset.deletedAt == null && asset.visibility == AssetVisibility.timeline) {
-          visible.add(id);
-        }
-      }
-    } catch (_) {
-      // 查询失败时保持隐藏：宁可少显示，也不要把已删除的照片放回来。
-    }
-    if (_disposed || visible.isEmpty) {
-      return;
-    }
-    _hiddenIds = _hiddenIds.difference(visible);
+    // 整批替换即可：监听结果已经包含「行不存在」的 ID，恢复可见时也会从集合里消失。
+    _hiddenIds = hiddenIds;
     _publish();
   }
 

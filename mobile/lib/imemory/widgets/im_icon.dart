@@ -27,6 +27,7 @@ enum ImGlyph {
   trash,
   download,
   play,
+  pause,
   sparkle,
   check,
   calendar,
@@ -262,6 +263,15 @@ class _ImIconPainter extends CustomPainter {
             ..lineTo(19.2, 12)
             ..lineTo(9, 18.2)
             ..close(),
+          fill,
+        );
+      case ImGlyph.pause:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(8.2, 5.8, 2.6, 12.4), const Radius.circular(1.3)),
+          fill,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(13.2, 5.8, 2.6, 12.4), const Radius.circular(1.3)),
           fill,
         );
       case ImGlyph.sparkle:

@@ -24,6 +24,7 @@ class ImPhotoRef {
     this.height,
     this.duration,
     this.isVideo = false,
+    this.isMotionPhoto = false,
     this.isFavorite = false,
   });
 
@@ -38,6 +39,7 @@ class ImPhotoRef {
       height: asset.height,
       duration: asset.durationMs == null ? null : Duration(milliseconds: asset.durationMs!),
       isVideo: asset.isVideo,
+      isMotionPhoto: asset.isMotionPhoto,
       isFavorite: asset.isFavorite,
     );
   }
@@ -55,6 +57,7 @@ class ImPhotoRef {
   final int? height;
   final Duration? duration;
   final bool isVideo;
+  final bool isMotionPhoto;
   final bool isFavorite;
 
   double get aspectRatio {

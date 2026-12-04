@@ -93,7 +93,7 @@ class ImemoryAlbumPage extends ConsumerWidget {
       loading: async.isLoading && !async.hasValue,
       loadingMore: data.loadingMore,
       loadFailed: data.loadFailed,
-      onRetry: () => ref.invalidate(imAlbumPhotosProvider(album.id)),
+      onRetry: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
       onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
       onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
@@ -136,8 +136,10 @@ class ImemoryAlbumPage extends ConsumerWidget {
       }
       return;
     }
+    final int added;
     try {
-      await notifier.addAssetsToAlbum(album.id, selected);
+      // 上游对本地照片先上传再关联；单张失败会记入 pending 状态并只返回成功数。
+      added = await notifier.addAssetsToAlbum(album.id, selected);
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
@@ -146,6 +148,12 @@ class ImemoryAlbumPage extends ConsumerWidget {
     }
     if (!context.mounted) {
       return;
+    }
+    if (added < selected.length) {
+      final strings = ImStrings.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(strings('albums.addPartial', args: {'added': added, 'total': selected.length}))),
+      );
     }
     ref.invalidate(imAlbumPhotosProvider(album.id));
     ref.invalidate(imAlbumsProvider);
@@ -182,7 +190,7 @@ class ImemoryPersonPage extends ConsumerWidget {
       loading: async.isLoading && !async.hasValue,
       loadingMore: data.loadingMore,
       loadFailed: data.loadFailed,
-      onRetry: () => ref.invalidate(imPersonPhotosProvider(person.id)),
+      onRetry: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).loadMore()),
       onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
     );
