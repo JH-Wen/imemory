@@ -53,6 +53,9 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
   String _query = '';
   DateTimeRange? _range;
 
+  /// SearchDateFilter 的 takenBefore 是开区间边界：结束日要加一天，否则当天照片会被漏掉。
+  DateTime? get _rangeBefore => _range?.end.add(const Duration(days: 1));
+
   @override
   void initState() {
     super.initState();
@@ -79,7 +82,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     if (widget.previewResults == null) {
       final language = Localizations.localeOf(context).toLanguageTag();
       ref.invalidate(
-        imSearchResultsProvider((text: text, language: language, after: _range?.start, before: _range?.end)),
+        imSearchResultsProvider((text: text, language: language, after: _range?.start, before: _rangeBefore)),
       );
     }
     setState(() {
@@ -110,13 +113,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     if (widget.previewResults == null) {
       final language = Localizations.localeOf(context).toLanguageTag();
       ref.invalidate(
-        imSearchResultsProvider((
-          text: _query,
-          language: language,
-          after: range.start,
-          // 结束日当天也要包含在内。
-          before: range.end.add(const Duration(days: 1)),
-        )),
+        imSearchResultsProvider((text: _query, language: language, after: range.start, before: _rangeBefore)),
       );
     }
   }
@@ -160,14 +157,15 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     final language = Localizations.localeOf(context).toLanguageTag();
     final preview = widget.previewResults;
     final provider = preview == null && (_query.isNotEmpty || _range != null)
-        ? imSearchResultsProvider((text: _query, language: language, after: _range?.start, before: _range?.end))
+        ? imSearchResultsProvider((text: _query, language: language, after: _range?.start, before: _rangeBefore))
         : null;
     final async = provider == null ? null : ref.watch(provider);
     final data = preview != null
         ? ImAlbumPhotosData(photos: preview, total: preview.length, hasMore: false)
         : async?.valueOrNull ?? const ImAlbumPhotosData.empty();
     final results = data.photos;
-    final searching = _query.isNotEmpty && (async?.isLoading ?? false);
+    // 纯日期查询没有关键词，也要显示加载态，不能先闪一下「没有结果」。
+    final searching = (_query.isNotEmpty || _range != null) && (async?.isLoading ?? false);
     if (preview == null) {
       // 查看器打开后要跟随结果的可见性变化；放到帧末同步，避免在 build 里通知监听者。
       WidgetsBinding.instance.addPostFrameCallback((_) {

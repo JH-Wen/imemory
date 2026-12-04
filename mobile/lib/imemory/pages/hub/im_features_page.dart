@@ -1,16 +1,23 @@
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/routing/im_navigation.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
+import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
+import 'package:immich_mobile/presentation/pages/search/search.page.dart';
+import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 
@@ -26,6 +33,9 @@ class ImFeaturesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = ImStrings.of(context);
     final trash = ref.watch(serverInfoProvider.select((state) => state.serverFeatures.trash));
+    final readOnly = ref.watch(readonlyModeProvider);
+    // 上游设置只在通行密钥可用时才显示这个分区；未启用时不要给一个点了必然失败的入口。
+    final passkeys = ref.watch(Store.passkeys.enabled()).valueOrNull ?? false;
     return ImPage(
       title: strings('features.title'),
       eyebrow: 'iMEMORY · MORE',
@@ -47,7 +57,7 @@ class ImFeaturesPage extends ConsumerWidget {
                 label: strings('features.archive'),
                 onTap: () => context.pushRoute(const ArchiveRoute()),
               ),
-              if (trash)
+              if (trash && !readOnly)
                 _Row(
                   glyph: ImGlyph.trash,
                   label: strings('features.trash'),
@@ -61,18 +71,20 @@ class ImFeaturesPage extends ConsumerWidget {
               _Row(
                 glyph: ImGlyph.lens,
                 label: strings('features.searchFilters'),
-                onTap: () => context.pushRoute(const SearchRoute()),
+                // SearchRoute 是 TabShell 的子路由，推不进独立页面；直接承载上游 SearchPage。
+                onTap: () => unawaited(openIm(context, const SearchPage())),
               ),
             ],
           ),
           _Group(
             title: strings('features.shared'),
             rows: [
-              _Row(
-                glyph: ImGlyph.users,
-                label: strings('features.sharedLinks'),
-                onTap: () => context.pushRoute(const SharedLinkRoute()),
-              ),
+              if (!readOnly)
+                _Row(
+                  glyph: ImGlyph.users,
+                  label: strings('features.sharedLinks'),
+                  onTap: () => context.pushRoute(const SharedLinkRoute()),
+                ),
               _Row(
                 glyph: ImGlyph.faces,
                 label: strings('features.partner'),
@@ -110,20 +122,28 @@ class ImFeaturesPage extends ConsumerWidget {
             title: strings('features.device'),
             rows: [
               _Row(
+                glyph: ImGlyph.grid,
+                label: strings('features.library'),
+                // 上游时间线自带上传入口与多选工具条；嵌成独立页面，功能不再依赖 TabShell。
+                onTap: () => unawaited(openIm(context, const MainTimelinePage())),
+              ),
+              _Row(
                 glyph: ImGlyph.albums,
                 label: strings('features.localAlbums'),
                 onTap: () => context.pushRoute(const LocalAlbumsRoute()),
               ),
-              _Row(
-                glyph: ImGlyph.cloud,
-                label: strings('features.backup'),
-                onTap: () => context.pushRoute(const BackupRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.photo,
-                label: strings('features.backupAlbums'),
-                onTap: () => context.pushRoute(const BackupAlbumSelectionRoute()),
-              ),
+              if (!readOnly) ...[
+                _Row(
+                  glyph: ImGlyph.cloud,
+                  label: strings('features.backup'),
+                  onTap: () => context.pushRoute(const BackupRoute()),
+                ),
+                _Row(
+                  glyph: ImGlyph.photo,
+                  label: strings('features.backupAlbums'),
+                  onTap: () => context.pushRoute(const BackupAlbumSelectionRoute()),
+                ),
+              ],
               _Row(
                 glyph: ImGlyph.refresh,
                 label: strings('features.sync'),
@@ -134,11 +154,12 @@ class ImFeaturesPage extends ConsumerWidget {
                 label: strings('features.downloads'),
                 onTap: () => context.pushRoute(const DownloadInfoRoute()),
               ),
-              _Row(
-                glyph: ImGlyph.minus,
-                label: strings('features.freeUp'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.freeUpSpace)),
-              ),
+              if (!readOnly)
+                _Row(
+                  glyph: ImGlyph.minus,
+                  label: strings('features.freeUp'),
+                  onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.freeUpSpace)),
+                ),
             ],
           ),
           _Group(
@@ -174,20 +195,16 @@ class ImFeaturesPage extends ConsumerWidget {
                 label: strings('features.viewer'),
                 onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.assetViewer)),
               ),
-              _Row(
-                glyph: ImGlyph.lock,
-                label: strings('features.passkeys'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.passkeys)),
-              ),
+              if (passkeys)
+                _Row(
+                  glyph: ImGlyph.lock,
+                  label: strings('features.passkeys'),
+                  onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.passkeys)),
+                ),
               _Row(
                 glyph: ImGlyph.more,
                 label: strings('features.headers'),
                 onTap: () => context.pushRoute(const HeaderSettingsRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.lock,
-                label: strings('features.password'),
-                onTap: () => context.pushRoute(const ChangePasswordRoute()),
               ),
               _Row(
                 glyph: ImGlyph.scan,

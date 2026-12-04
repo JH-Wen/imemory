@@ -713,6 +713,16 @@ class ImSearchResultsNotifier
   }
 
   ImAlbumPhotosData _data({bool loadingMore = false}) {
+    // 核验失败时不能再把未经确认的旧结果画出来、让人点开；等重新订阅成功后再恢复。
+    if (_visibilityFailed) {
+      return ImAlbumPhotosData(
+        photos: const [],
+        total: 0,
+        hasMore: _nextPage != null,
+        loadingMore: loadingMore,
+        loadFailed: true,
+      );
+    }
     final visible = _hiddenIds.isEmpty
         ? List<ImPhotoRef>.unmodifiable(_all)
         : _all.where((photo) => photo.remoteId == null || !_hiddenIds.contains(photo.remoteId)).toList(growable: false);
@@ -762,7 +772,7 @@ class ImSearchResultsNotifier
     if (_disposed) {
       return;
     }
-    _visibilityFailed = false;
+    // 失败标记要等新的快照真正到达才清除，避免重试期间又把旧结果放出来。
     _watchHidden();
     _publish();
   }

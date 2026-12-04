@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_format.dart';
@@ -20,9 +21,13 @@ import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/presentation/widgets/asset_viewer/asset_viewer.page.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/server_info.provider.dart';
+import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
@@ -243,6 +248,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   var _closing = false;
   String? _motionPlayingId;
   late final IsPlayingMotionVideo _motion;
+  StreamController<int>? _fullCounts;
 
   ImPhotoRef get _photo => _photos[_index];
 
@@ -250,6 +256,8 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   void initState() {
     super.initState();
     _motion = ref.read(isPlayingMotionVideoProvider.notifier);
+    // 上一次查看器异常退出时可能把播放状态留在了 true。
+    _motion.playing = false;
     _photos = widget.livePhotos?.value ?? widget.photos;
     _index = _photos.isEmpty ? 0 : widget.initialIndex.clamp(0, _photos.length - 1);
     _controller = PageController(initialPage: _index);
@@ -263,14 +271,20 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
 
   @override
   void deactivate() {
-    // 实况播放中退出：在 element 卸载前停掉，别在 dispose 阶段写 provider。
-    _stopMotion();
+    // 播放中退出：先清本地标记，再把 provider 复位推迟到当前生命周期帧之后，
+    // 避免在 element 卸载期间同步写入触发 Riverpod 断言、或让监听回调 setState。
+    final wasPlaying = _motionPlayingId != null;
+    _motionPlayingId = null;
+    if (wasPlaying) {
+      scheduleMicrotask(() => _motion.playing = false);
+    }
     super.deactivate();
   }
 
   @override
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
+    unawaited(_fullCounts?.close());
     _controller.dispose();
     super.dispose();
   }
@@ -322,9 +336,14 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     if (_controller.hasClients && _controller.page?.round() != _index) {
       _controller.jumpToPage(_index);
     }
+    final counts = _fullCounts;
+    if (counts != null && !counts.isClosed) {
+      counts.add(_photos.length);
+    }
   }
 
   void _close() {
+    _stopMotion();
     if (widget.onClose != null) {
       widget.onClose!();
     } else {
@@ -339,6 +358,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       return;
     }
     _closing = true;
+    _stopMotion();
     setState(() => _photos = const []);
     final route = ModalRoute.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -382,10 +402,44 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       ),
     );
     if (confirmed == true) {
-      widget.onDelete?.call(_photo);
-      if (mounted) {
-        _close();
+      final photo = _photo;
+      final asset = photo.asset;
+      try {
+        if (asset != null) {
+          final service = ref.read(assetServiceProvider);
+          if (asset is RemoteAsset) {
+            final trash = ref.read(serverInfoProvider).serverFeatures.trash;
+            if (trash && !asset.isTrashed && !asset.isLocked) {
+              await service.trash([asset.id]);
+            } else {
+              await service.delete([asset.id]);
+            }
+          } else if (asset is LocalAsset) {
+            await service.deleteLocal([asset.id]);
+          }
+        }
+        widget.onDelete?.call(photo);
+        if (mounted) {
+          _close();
+        }
+      } catch (error, stack) {
+        debugPrint('imemory: delete failed: $error $stack');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
+        }
       }
+    }
+  }
+
+  Future<void> _share() async {
+    final asset = _photo.asset;
+    if (asset == null) {
+      return;
+    }
+    try {
+      await ref.read(assetMediaRepositoryProvider).shareAssets([asset], context);
+    } catch (error, stack) {
+      debugPrint('imemory: share failed: $error $stack');
     }
   }
 
@@ -426,6 +480,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               final sheet = _sheetHeightFor(context, photo.isVideo);
               final playingMotion = photo.isMotionPhoto && _motionPlayingId == photo.id;
               return Stack(
+                key: ValueKey('im-view-${photo.id}'),
                 fit: StackFit.expand,
                 children: [
                   Padding(
@@ -547,6 +602,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
               favorite: _favorites.contains(_photo.id),
               onToggleExpand: () => setState(() => _expanded = !_expanded),
               onFavorite: _toggleFavorite,
+              onShare: () => unawaited(_share()),
               onDelete: _confirmDelete,
             ),
           ),
@@ -583,10 +639,35 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     if (assets.isEmpty) {
       return;
     }
-    final current = _photo.asset?.id;
-    final found = current == null ? -1 : assets.indexWhere((asset) => asset.id == current);
-    final service = ref.read(timelineFactoryProvider).fromAssets(assets, TimelineOrigin.remoteAssets);
-    unawaited(context.pushRoute(AssetViewerRoute(initialIndex: found < 0 ? 0 : found, timelineService: service)));
+    final current = _photo.asset;
+    final found = current == null ? -1 : assets.indexWhere((asset) => asset.id == current.id);
+
+    // 把当前列表的变化也传给上游查看器：照片在打开期间被锁定 / 删除时，
+    // 上层不能继续横滑到它。视频改用 pushReplacement，避免两层播放器抢同一个 controller。
+    unawaited(_fullCounts?.close());
+    // 这个 controller 由查看器持有，dispose 时统一关闭，不能在创建它的方法里关掉。
+    // ignore: close_sinks
+    final counts = StreamController<int>.broadcast();
+    _fullCounts = counts;
+    final service = ref
+        .read(timelineFactoryProvider)
+        .fromAssetStream(
+          () => [
+            for (final photo in _photos)
+              if (photo.asset != null) photo.asset!,
+          ],
+          counts.stream,
+          TimelineOrigin.remoteAssets,
+        );
+    if (current != null) {
+      AssetViewer.setAsset(ref, current);
+    }
+    final route = AssetViewerRoute(initialIndex: found < 0 ? 0 : found, timelineService: service);
+    if (_photo.isVideo) {
+      unawaited(context.router.replace(route));
+    } else {
+      unawaited(context.pushRoute(route));
+    }
   }
 
   Future<void> _showMore(BuildContext context) async {
@@ -638,6 +719,7 @@ class _ViewerSheet extends StatelessWidget {
     required this.favorite,
     required this.onToggleExpand,
     required this.onFavorite,
+    required this.onShare,
     required this.onDelete,
   });
 
@@ -647,6 +729,7 @@ class _ViewerSheet extends StatelessWidget {
   final bool favorite;
   final VoidCallback onToggleExpand;
   final VoidCallback onFavorite;
+  final VoidCallback onShare;
   final VoidCallback onDelete;
 
   @override
@@ -735,7 +818,7 @@ class _ViewerSheet extends StatelessWidget {
                             ),
                           ),
                           Expanded(
-                            child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: () {}),
+                            child: _ViewerAction(icon: ImGlyph.share, label: strings('viewer.share'), onTap: onShare),
                           ),
                           Expanded(
                             child: _ViewerAction(

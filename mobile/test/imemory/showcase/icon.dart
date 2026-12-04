@@ -38,6 +38,9 @@ void main() {
     for (final entry in sizes.entries) {
       final bytes = await _png(entry.value, icon: false);
       File('${res.path}/drawable-${entry.key}/splash.png').writeAsBytesSync(bytes);
+      // Android 12 起系统启动画面读的是 android12splash，而不是 launch_background。
+      File('${res.path}/drawable-${entry.key}/android12splash.png').writeAsBytesSync(bytes);
+      File('${res.path}/drawable-night-${entry.key}/android12splash.png').writeAsBytesSync(bytes);
     }
     for (final density in ['', '-night', '-v21', '-night-v21']) {
       File('${res.path}/drawable$density/background.png').writeAsBytesSync(await _solid(4, const ui.Color(0xFFF4EFE6)));
