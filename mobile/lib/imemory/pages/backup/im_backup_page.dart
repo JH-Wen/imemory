@@ -652,6 +652,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   bool _active = false;
   bool _refreshing = false;
   bool _wasProcessing = false;
+  Future<bool>? _syncFuture;
 
   @override
   void initState() {
@@ -725,12 +726,31 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     if (!mounted) {
       return;
     }
-    notifier.updateSyncing(true);
-    final ok = await ref.read(backgroundSyncProvider).syncRemote();
-    notifier.updateSyncing(false);
-    _syncSuccess = ok;
+    // 进页面的同步和用户点「开始」触发的同步共用同一个 Future；否则两边会同时拉一次远端。
+    _syncSuccess = await _ensureSynced();
     if (mounted) {
       await notifier.getBackupStatus(user.id);
+    }
+  }
+
+  Future<bool> _ensureSynced() {
+    final pending = _syncFuture;
+    if (pending != null) {
+      return pending;
+    }
+    final future = _runSync();
+    _syncFuture = future;
+    return future;
+  }
+
+  Future<bool> _runSync() async {
+    final notifier = ref.read(backupProvider.notifier);
+    notifier.updateSyncing(true);
+    try {
+      return await ref.read(backgroundSyncProvider).syncRemote();
+    } finally {
+      notifier.updateSyncing(false);
+      _syncFuture = null;
     }
   }
 
@@ -747,9 +767,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     final notifier = ref.read(backupProvider.notifier);
     try {
       if (_syncSuccess != true) {
-        notifier.updateSyncing(true);
-        _syncSuccess = await ref.read(backgroundSyncProvider).syncRemote();
-        notifier.updateSyncing(false);
+        _syncSuccess = await _ensureSynced();
       }
       if (!mounted) {
         return;
