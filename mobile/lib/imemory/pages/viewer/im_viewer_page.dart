@@ -15,9 +15,11 @@ import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
+import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
 /// 生产环境的查看器入口：先跟随本地可见性撤下被锁定 / 删除的照片，
@@ -40,28 +42,89 @@ class ImLiveViewer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ids = photos.map((photo) => photo.id).toList(growable: false);
-    final hidden = ids.isEmpty
-        ? const <String>{}
-        : ref.watch(imHiddenAssetIdsProvider(ids.join('\u0000'))).valueOrNull ?? const <String>{};
+    final live = livePhotos;
+    if (live == null) {
+      return _buildFor(context, ref, photos);
+    }
+    return ValueListenableBuilder<List<ImPhotoRef>>(
+      valueListenable: live,
+      builder: (context, value, _) => _buildFor(context, ref, value),
+    );
+  }
+
+  Widget _buildFor(BuildContext context, WidgetRef ref, List<ImPhotoRef> source) {
+    // 本地未上传的照片没有远端行；只用 remoteId 核验，纯本地资产按本地记录处理。
+    final ids = <String>{
+      for (final photo in source)
+        if (photo.remoteId != null) photo.remoteId!,
+    }.toList(growable: false);
+    final key = ids.join('\u0000');
+    final async = ids.isEmpty ? const AsyncData<Set<String>>(<String>{}) : ref.watch(imHiddenAssetIdsProvider(key));
+    // 首次查询完成前不显示大图：否则已在本机同步中隐藏的照片仍可能先被画出来。
+    final hidden = async.valueOrNull;
+    if (hidden == null) {
+      return _ViewerGuard(
+        failed: async.hasError,
+        onRetry: ids.isEmpty ? null : () => ref.invalidate(imHiddenAssetIdsProvider(key)),
+      );
+    }
     final visible = hidden.isEmpty
-        ? photos
-        : photos.where((photo) => !hidden.contains(photo.id)).toList(growable: false);
+        ? source
+        : source.where((photo) => photo.remoteId == null || !hidden.contains(photo.remoteId)).toList(growable: false);
     // 首帧可能先拿到过滤后的列表；按打开时的照片 ID 重新定位，避免索引整体前移。
     final targetId = photos.isEmpty ? null : photos[initialIndex.clamp(0, photos.length - 1)].id;
     final targetIndex = targetId == null ? 0 : visible.indexWhere((photo) => photo.id == targetId);
     return ImViewerPage(
       photos: visible,
       initialIndex: targetIndex < 0 ? 0 : targetIndex,
-      livePhotos: livePhotos,
       onClose: onClose,
       onDelete: onDelete,
     );
   }
 }
 
+/// 可见性核验完成前的深色占位；读取失败时提供重试。
+class _ViewerGuard extends StatelessWidget {
+  const _ViewerGuard({required this.failed, this.onRetry});
+
+  final bool failed;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return Scaffold(
+      backgroundColor: colors.viewer,
+      body: Center(
+        child: failed
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ImIcon(ImGlyph.refresh, size: 28, color: Color(0xCCFFF9EE)),
+                  const SizedBox(height: ImSpace.lg),
+                  Text(
+                    strings('common.failed'),
+                    textAlign: TextAlign.center,
+                    style: ImType.bodySmall.copyWith(color: const Color(0xCCFFF9EE)),
+                  ),
+                  if (onRetry != null) ...[
+                    const SizedBox(height: ImSpace.md),
+                    TextButton(
+                      onPressed: onRetry,
+                      child: Text(strings('common.retry'), style: const TextStyle(color: Color(0xFFFFF9EE))),
+                    ),
+                  ],
+                ],
+              )
+            : const ImSpinner(size: 20),
+      ),
+    );
+  }
+}
+
 /// 照片查看器：整屏只有照片，信息收在底部一张可拉起的纸里。
-class ImViewerPage extends StatefulWidget {
+class ImViewerPage extends ConsumerStatefulWidget {
   const ImViewerPage({
     super.key,
     required this.photos,
@@ -81,10 +144,10 @@ class ImViewerPage extends StatefulWidget {
   final ValueChanged<ImPhotoRef>? onDelete;
 
   @override
-  State<ImViewerPage> createState() => _ImViewerPageState();
+  ConsumerState<ImViewerPage> createState() => _ImViewerPageState();
 }
 
-class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderStateMixin {
+class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerProviderStateMixin {
   late final PageController _controller;
   late List<ImPhotoRef> _photos;
   late int _index;
@@ -113,6 +176,9 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   @override
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
+    if (_motionPlayingId != null) {
+      ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+    }
     _controller.dispose();
     super.dispose();
   }
@@ -149,6 +215,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
       _favorites.removeWhere((id) => !live.any((photo) => photo.id == id));
       if (_motionPlayingId != null && _motionPlayingId != live[index].id) {
         _motionPlayingId = null;
+        ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
       }
     });
     if (_controller.hasClients && _controller.page?.round() != _index) {
@@ -193,9 +260,11 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
 
   void _toggleMotion() {
     unawaited(HapticFeedback.selectionClick());
+    final playing = _motionPlayingId != _photo.id;
     setState(() {
-      _motionPlayingId = _motionPlayingId == _photo.id ? null : _photo.id;
+      _motionPlayingId = playing ? _photo.id : null;
     });
+    ref.read(isPlayingMotionVideoProvider.notifier).playing = playing;
   }
 
   Future<void> _confirmDelete() async {
@@ -223,6 +292,12 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
+    // 实况动态部分自然播放结束时，上游会把 provider 复位；按钮也要跟着回到「播放」。
+    ref.listen<bool>(isPlayingMotionVideoProvider, (previous, next) {
+      if (!next && _motionPlayingId != null) {
+        setState(() => _motionPlayingId = null);
+      }
+    });
     if (_photos.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -239,7 +314,10 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
               _index = index;
               _currentId = _photos[index].id;
               _expanded = false;
-              _motionPlayingId = null;
+              if (_motionPlayingId != null) {
+                _motionPlayingId = null;
+                ref.read(isPlayingMotionVideoProvider.notifier).playing = false;
+              }
             }),
             itemBuilder: (context, index) {
               final photo = _photos[index];

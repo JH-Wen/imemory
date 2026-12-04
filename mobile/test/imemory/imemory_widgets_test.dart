@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:immich_mobile/imemory/design/im_theme.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
@@ -9,12 +13,19 @@ import 'package:immich_mobile/imemory/pages/home/im_home_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
+import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
 
 import 'showcase/sample_data.dart';
 
 void main() {
   const locale = Locale('zh');
+
+  // 1×1 透明 PNG。带 remoteId 的照片在测试里也要给一张演示图，否则 [ImPhoto]
+  // 会去取生产缩略图，进而依赖没初始化的 Store。
+  final pixel = MemoryImage(
+    base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
+  );
 
   ImShellActions actions() => ImShellActions(
     openLibrary: () {},
@@ -29,19 +40,22 @@ void main() {
     setUpBackup: () {},
   );
 
-  Widget host(Widget child, {bool reduceMotion = false}) {
-    return MediaQuery(
-      data: MediaQueryData(size: const Size(390, 844), disableAnimations: reduceMotion),
-      child: MaterialApp(
-        theme: ImTheme.light(locale: locale),
-        locale: locale,
-        supportedLocales: const [locale],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: child,
+  Widget host(Widget child, {bool reduceMotion = false, List<Override> overrides = const []}) {
+    return ProviderScope(
+      overrides: overrides,
+      child: MediaQuery(
+        data: MediaQueryData(size: const Size(390, 844), disableAnimations: reduceMotion),
+        child: MaterialApp(
+          theme: ImTheme.light(locale: locale),
+          locale: locale,
+          supportedLocales: const [locale],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: child,
+        ),
       ),
     );
   }
@@ -175,5 +189,81 @@ void main() {
     expect(find.text('重试'), findsOneWidget);
     await tester.tap(find.text('重试'));
     expect(retried, isTrue);
+  });
+
+  testWidgets('查看器在可见性核验完成前不显示大图', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024))];
+    final gate = StreamController<Set<String>>();
+    addTearDown(gate.close);
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, initialIndex: 0),
+        overrides: [imHiddenAssetIdsProvider.overrideWith((ref, key) => gate.stream)],
+      ),
+    );
+    await tester.pump();
+
+    // 回归：首次核验完成前，可能已经被锁定的旧资产不能先被画出来。
+    expect(find.byType(ImViewerPage), findsNothing);
+
+    gate.add(const <String>{});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(ImViewerPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索查看器跟随实时列表增长而不是打开时的快照', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final first = ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024));
+    final live = ValueNotifier<List<ImPhotoRef>>([first]);
+    addTearDown(live.dispose);
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: [first], initialIndex: 0, livePhotos: live),
+        overrides: [imHiddenAssetIdsProvider.overrideWith((ref, key) => Stream.value(const <String>{}))],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1 / 1'), findsOneWidget);
+
+    live.value = [first, ImPhotoRef(id: 'b', remoteId: 'b', image: pixel, createdAt: DateTime(2024))];
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：生产入口曾只监听打开时的快照，恢复后的照片不会回到查看器。
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('查看器会移除已被锁定或删除的远端照片', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [
+      ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024)),
+      ImPhotoRef(id: 'b', remoteId: 'b', image: pixel, createdAt: DateTime(2024)),
+    ];
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, initialIndex: 1),
+        overrides: [
+          imHiddenAssetIdsProvider.overrideWith((ref, key) => Stream.value(const <String>{'b'})),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：b 被隐藏后查看器只剩 a，不能还能滑到 b。
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

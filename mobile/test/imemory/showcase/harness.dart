@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -50,28 +51,30 @@ Future<void> captureImShot(
   tester.view.physicalSize = size * imShotDpr;
 
   await tester.pumpWidget(
-    RepaintBoundary(
-      key: imShotKey,
-      child: MediaQuery(
-        data: MediaQueryData(
-          size: size,
-          devicePixelRatio: imShotDpr,
-          padding: const EdgeInsets.only(top: 47, bottom: 34),
-          viewPadding: const EdgeInsets.only(top: 47, bottom: 34),
-          textScaler: TextScaler.linear(textScale),
-        ),
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          title: 'iMemory',
-          theme: dark ? ImTheme.dark(locale: locale) : ImTheme.light(locale: locale),
-          locale: locale,
-          supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: child,
+    ProviderScope(
+      child: RepaintBoundary(
+        key: imShotKey,
+        child: MediaQuery(
+          data: MediaQueryData(
+            size: size,
+            devicePixelRatio: imShotDpr,
+            padding: const EdgeInsets.only(top: 47, bottom: 34),
+            viewPadding: const EdgeInsets.only(top: 47, bottom: 34),
+            textScaler: TextScaler.linear(textScale),
+          ),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: 'iMemory',
+            theme: dark ? ImTheme.dark(locale: locale) : ImTheme.light(locale: locale),
+            locale: locale,
+            supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: child,
+          ),
         ),
       ),
     ),

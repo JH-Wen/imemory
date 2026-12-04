@@ -402,7 +402,8 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
   /// 直接 invalidate 会丢掉它已经填好的缓冲区，让超时的详情页永远重试不过去。
   Future<void> retry() async {
     final service = _service;
-    if (service == null) {
+    // 总数仍为 0 说明资产读取本身失败过，原服务不会自己恢复；重建一个再读。
+    if (service == null || service.totalAssets == 0) {
       ref.invalidateSelf();
       return;
     }
@@ -534,7 +535,7 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
   /// 与相册详情相同的重试语义：优先复用已经就绪的 TimelineService。
   Future<void> retry() async {
     final service = _service;
-    if (service == null) {
+    if (service == null || service.totalAssets == 0) {
       ref.invalidateSelf();
       return;
     }
@@ -680,7 +681,7 @@ class ImSearchResultsNotifier
   ImAlbumPhotosData _data({bool loadingMore = false}) {
     final visible = _hiddenIds.isEmpty
         ? List<ImPhotoRef>.unmodifiable(_all)
-        : _all.where((photo) => !_hiddenIds.contains(photo.id)).toList(growable: false);
+        : _all.where((photo) => photo.remoteId == null || !_hiddenIds.contains(photo.remoteId)).toList(growable: false);
     return ImAlbumPhotosData(
       photos: visible,
       total: visible.length,
@@ -697,8 +698,13 @@ class ImSearchResultsNotifier
     if (_disposed) {
       return;
     }
-    final ids = _all.map((photo) => photo.id).toList(growable: false);
-    _hidden = watchHiddenAssetIds(ref.read(driftProvider), ids).listen(_applyHidden);
+    final ids = _all.map((photo) => photo.remoteId).whereType<String>().toList(growable: false);
+    _hidden = watchHiddenAssetIds(
+      ref.read(driftProvider),
+      ids,
+      // 搜索结果是服务端刚确认的；首次同步尚未写入本地表时不能当成已删除。
+      missingIsHidden: false,
+    ).listen(_applyHidden);
   }
 
   void _applyHidden(Set<String> hiddenIds) {
