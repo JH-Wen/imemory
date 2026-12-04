@@ -283,6 +283,10 @@ class ImAlbumOptionsPage extends ConsumerWidget {
     if (!confirmed) {
       return;
     }
+    // 确认框可能停留很久；这期间用户在别处打开只读模式，就不能再发写请求。
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
     try {
       if (isOwner) {
         await ref.read(remoteAlbumProvider.notifier).deleteAlbum(album.id);

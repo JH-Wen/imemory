@@ -745,6 +745,7 @@ class ImStrings {
     'features.recentlyAdded': '最近追加',
     'features.recentlyTaken': '最近撮影',
     'features.localAlbums': '端末のアルバム',
+    'features.folders': 'フォルダ',
     'features.library': 'アップロードと選択',
     'features.backup': 'バックアップ設定',
     'features.backupAlbums': 'バックアップするアルバム',

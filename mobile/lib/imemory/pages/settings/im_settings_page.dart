@@ -19,6 +19,7 @@ import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
+import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
@@ -442,13 +443,15 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
       return;
     }
     ref.read(imThemeModePreviewProvider.notifier).preview(mode);
+    // 页面可能在队列里下一笔开始前就销毁；先取仓库实例，写入不再触碰 ref。
+    final settings = ref.read(settingsProvider);
     final generation = ++_themeGeneration;
-    _themeWrite = _themeWrite.then((_) => _writeTheme(mode, generation));
+    _themeWrite = _themeWrite.then((_) => _writeTheme(settings, mode, generation));
   }
 
-  Future<void> _writeTheme(ThemeMode mode, int generation) async {
+  Future<void> _writeTheme(SettingsRepository settings, ThemeMode mode, int generation) async {
     try {
-      await ref.read(settingsProvider).write(.themeMode, mode);
+      await settings.write(.themeMode, mode);
       // 给数据库流一点时间回流；如果持久化值已经是这个模式，就让预览退场。
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (mounted && generation == _themeGeneration) {

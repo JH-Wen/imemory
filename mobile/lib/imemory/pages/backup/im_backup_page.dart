@@ -649,9 +649,11 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   bool _permissionsOpen = false;
   bool? _syncSuccess;
   Timer? _poll;
+  Timer? _settle;
   bool _active = false;
   bool _refreshing = false;
   bool _wasProcessing = false;
+  bool _startQueued = false;
   Future<bool>? _syncFuture;
 
   @override
@@ -667,6 +669,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   @override
   void dispose() {
     _poll?.cancel();
+    _settle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(WakelockPlus.disable());
     super.dispose();
@@ -688,6 +691,17 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     } finally {
       _refreshing = false;
     }
+  }
+
+  /// 批次结束后等 WebSocket 把最后几张写进本地库再重算；立即重算会把刚传完的
+  /// 照片又加回「待备份」，而且之后没有 processing 可以触发下一次刷新。
+  void _settleLater() {
+    _settle?.cancel();
+    _settle = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        unawaited(_refreshCounts());
+      }
+    });
   }
 
   /// 只在哈希阶段补计数：上传期间 provider 自己按成功回调更新，轮询会用尚未同步的
@@ -756,6 +770,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
 
   Future<void> _start() async {
     if (_busy) {
+      // 关闭后立刻再开时，前一次「开始」还在同步；等它退出后自动补跑。
+      _startQueued = true;
       return;
     }
     final token = ++_startToken;
@@ -773,6 +789,9 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         return;
       }
       await notifier.getBackupStatus(user.id);
+      if (!mounted) {
+        return;
+      }
       // 等待同步期间用户可能已经暂停或关掉自动备份；这时不能再开始上传。
       if (token != _startToken || _syncSuccess != true || !ref.read(appConfigProvider).backup.enabled) {
         return;
@@ -783,9 +802,10 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         notifier
             .startForegroundBackup(user.id)
             .whenComplete(() {
-              if (mounted) {
+              // 暂停后立刻重新开始时，旧批次不能把新批次的 active 清掉。
+              if (mounted && token == _startToken) {
                 setState(() => _active = false);
-                unawaited(_refreshCounts());
+                _settleLater();
               }
             })
             .catchError((Object error, StackTrace stack) {
@@ -796,11 +816,18 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       if (mounted) {
         setState(() => _busy = false);
       }
+      if (_startQueued) {
+        _startQueued = false;
+        if (mounted) {
+          unawaited(_start());
+        }
+      }
     }
   }
 
   void _stop() {
     _startToken++;
+    _startQueued = false;
     if (mounted) {
       setState(() => _active = false);
     }
@@ -813,14 +840,14 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   }
 
   Future<void> _toggleAutoBackup(bool value) async {
-    await ref.read(settingsProvider).write(.backupEnabled, value);
-    if (!mounted) {
-      return;
-    }
-    if (value) {
-      await _start();
-    } else {
+    final settings = ref.read(settingsProvider);
+    // 关闭要立刻生效：写库还没完成时用户就可能离页，之后不能再依赖 mounted 去停批次。
+    if (!value) {
       _stop();
+    }
+    await settings.write(.backupEnabled, value);
+    if (value && mounted) {
+      await _start();
     }
   }
 

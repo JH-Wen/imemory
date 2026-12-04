@@ -110,8 +110,8 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
           backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
           unawaited(
             backgroundSync.syncRemote().then((success) {
-              // 同步期间用户可能关掉了自动备份；不能再用旧的开关值启动上传。
-              if (success && ref.read(appConfigProvider).backup.enabled) {
+              // 页面已经弹出，这里不能再读 ref；配置从单例仓库读。
+              if (success && SettingsRepository.instance.appConfig.backup.enabled) {
                 return backupNotifier.startForegroundBackup(user.id);
               }
               Logger('ImBackupAlbumSelectionPage').warning('background sync failed or backup disabled');
@@ -135,10 +135,13 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
         if (!mounted || generation != _bulkGeneration) {
           return;
         }
-        if (select && album.backupSelection != BackupSelection.selected) {
-          await notifier.selectAlbum(album);
-        } else if (!select && album.backupSelection == BackupSelection.selected) {
-          await notifier.deselectAlbum(album);
+        // 列表快照可能是在上一笔写入返回前取的；每一项都读当前状态，
+        // 否则「全选后立刻取消」会漏掉正在写入的那个相册。
+        final current = ref.read(backupAlbumProvider).firstWhere((item) => item.id == album.id, orElse: () => album);
+        if (select && current.backupSelection != BackupSelection.selected) {
+          await notifier.selectAlbum(current);
+        } else if (!select && current.backupSelection == BackupSelection.selected) {
+          await notifier.deselectAlbum(current);
         }
       }
     });

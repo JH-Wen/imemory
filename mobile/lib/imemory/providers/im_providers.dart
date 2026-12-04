@@ -339,17 +339,23 @@ ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
 
 /// 相册列表。每次进入都向上游要一次最新列表：`remoteAlbumProvider` 是常驻的，
 /// 同一进程切换账号后旧列表仍留在内存里，直接复用会显示上一个账号的相册。
+/// 与刷新分开，是因为下面的相册列表还要 watch `remoteAlbumProvider`；
+/// 若在 body 里直接 refresh，watch 会让刷新与重建互相触发。
+final _imAlbumsRefreshProvider = FutureProvider.autoDispose<void>((ref) async {
+  await ref.read(remoteAlbumProvider.notifier).refresh();
+});
+
 final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) async {
   ref.watch(currentUserProvider.select((user) => user?.id));
   try {
-    await ref.read(remoteAlbumProvider.notifier).refresh();
+    await ref.watch(_imAlbumsRefreshProvider.future);
   } catch (error, stack) {
     debugPrint('imemory: failed to load albums: $error\n$stack');
     // 不要把常驻 provider 里上一个账号的列表继续交给当前用户。
     return const [];
   }
   return ref
-      .read(remoteAlbumProvider)
+      .watch(remoteAlbumProvider)
       .albums
       .map(
         (album) => ImAlbumRef(

@@ -555,10 +555,10 @@ void main() {
 
     await tester.pumpWidget(
       host(
-        Center(
+        const Center(
           child: SizedBox(
             width: 240,
-            child: ImStatusPill(icon: ImGlyph.users, label: '这是一个非常非常长的相册名称，长到不可能塞进一行纸签里', trailing: const Text('12')),
+            child: ImStatusPill(icon: ImGlyph.users, label: '这是一个非常非常长的相册名称，长到不可能塞进一行纸签里', trailing: Text('12')),
           ),
         ),
       ),

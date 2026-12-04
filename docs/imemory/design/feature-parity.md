@@ -32,7 +32,7 @@
 | 共享链接 | 更多 →「共享链接」 | `SharedLinkRoute` |
 | 伙伴共享 | 更多 →「伙伴共享」 | `PartnerRoute` |
 | 设备相册 / 本地图片上传 | 更多 →「设备相册」 | `LocalAlbumsRoute` |
-| 文件夹浏览 | 更多 → 上传与多选 → 文件夹 | `FolderRoute` |
+| 文件夹浏览 | 更多 →「文件夹」 | `FolderRoute` |
 
 ## 人物、地点、回忆
 
