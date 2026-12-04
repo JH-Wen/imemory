@@ -247,11 +247,13 @@ class ImStatusPill extends StatelessWidget {
           children: [
             ImIcon(icon, size: 13, color: foreground, strokeWidth: 1.7),
             const SizedBox(width: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: ImType.caption.copyWith(color: foreground, fontSize: 10.5, letterSpacing: 0.1),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ImType.caption.copyWith(color: foreground, fontSize: 10.5, letterSpacing: 0.1),
+              ),
             ),
             if (trailing != null) ...[const SizedBox(width: 6), trailing!],
           ],

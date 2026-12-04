@@ -46,6 +46,7 @@ class ImBackupScreen extends StatelessWidget {
     this.showPermissions = false,
     this.permissionsOpen = false,
     this.busy = false,
+    this.active = false,
     this.onBack,
     this.onOpenOptions,
     this.onOpenAlbums,
@@ -68,6 +69,9 @@ class ImBackupScreen extends StatelessWidget {
   final bool showPermissions;
   final bool permissionsOpen;
   final bool busy;
+
+  /// 批次已经发起（可能还没收到第一帧进度）。
+  final bool active;
   final VoidCallback? onBack;
   final VoidCallback? onOpenOptions;
   final VoidCallback? onOpenAlbums;
@@ -107,6 +111,7 @@ class ImBackupScreen extends StatelessWidget {
             _HeroCard(
               summary: summary,
               busy: busy,
+              active: active,
               onStart: onStart,
               onStop: onStop,
               onEnable: onEnable,
@@ -170,6 +175,7 @@ class _HeroCard extends StatelessWidget {
   const _HeroCard({
     required this.summary,
     required this.busy,
+    required this.active,
     this.onStart,
     this.onStop,
     this.onEnable,
@@ -179,6 +185,9 @@ class _HeroCard extends StatelessWidget {
 
   final ImBackupSummary summary;
   final bool busy;
+
+  /// 批次已经发起（可能还没收到第一帧进度）。
+  final bool active;
   final VoidCallback? onStart;
   final VoidCallback? onStop;
   final VoidCallback? onEnable;
@@ -190,7 +199,7 @@ class _HeroCard extends StatelessWidget {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final percent = summary.total <= 0 ? 0 : (summary.ratio * 100).round();
-    final running = summary.uploading > 0 || summary.syncing;
+    final running = active || summary.uploading > 0 || summary.syncing;
 
     final (statusIcon, statusText) = _status(strings, running);
     final action = _action(context, strings);
@@ -321,14 +330,14 @@ class _HeroCard extends StatelessWidget {
     if (summary.error) {
       return (ImGlyph.refresh, strings('backup.errorSync'));
     }
-    if (summary.processing > 0) {
-      return (ImGlyph.clock, strings('backup.preparingCount', args: {'n': summary.processing}));
-    }
-    if (summary.uploading > 0) {
+    if (summary.uploading > 0 || active) {
       return (
         ImGlyph.cloud,
         strings('backup.uploading', args: {'done': imCount(summary.backedUp), 'total': imCount(summary.total)}),
       );
+    }
+    if (summary.processing > 0) {
+      return (ImGlyph.clock, strings('backup.preparingCount', args: {'n': summary.processing}));
     }
     if (running) {
       return (ImGlyph.refresh, strings('backup.checking'));
@@ -354,22 +363,15 @@ class _HeroCard extends StatelessWidget {
         label: Text(strings('backup.enable')),
       );
     }
-    if (summary.uploading > 0 || summary.syncing) {
+    if (active || summary.uploading > 0 || summary.syncing) {
+      // 批次一旦发起就提供暂停；不能等第一帧上传进度，否则准备大文件期间再点会重启整批。
       return OutlinedButton.icon(
-        onPressed: busy ? null : onStop,
+        onPressed: onStop,
         icon: ImIcon(ImGlyph.pause, size: 15, color: colors.inkSoft),
         label: Text(strings('backup.stop')),
       );
     }
-    if (summary.processing > 0) {
-      // 哈希还没结束，前台上传尚未开始；这里没有可暂停的对象，安静地说明状态。
-      return FilledButton.icon(
-        onPressed: null,
-        icon: ImIcon(ImGlyph.clock, size: 15, color: colors.inkFaint),
-        label: Text(strings('backup.preparingCount', args: {'n': summary.processing})),
-      );
-    }
-    if (summary.hasData && summary.remaining == 0) {
+    if (summary.hasData && summary.remaining == 0 && summary.processing == 0) {
       return FilledButton.icon(
         onPressed: null,
         icon: ImIcon(ImGlyph.check, size: 15, color: colors.inkFaint),
@@ -643,6 +645,9 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   bool _permissionsOpen = false;
   bool? _syncSuccess;
   Timer? _poll;
+  bool _active = false;
+  bool _refreshing = false;
+  bool _wasProcessing = false;
 
   @override
   void initState() {
@@ -651,7 +656,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_initialize()));
     // 计数只在 getBackupStatus 时回写；页面前台时每两秒补一次，哈希 / 上传结束能及时反映。
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_refreshCounts()));
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _pollTick());
   }
 
   @override
@@ -663,18 +668,39 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   }
 
   Future<void> _refreshCounts() async {
-    if (!mounted) {
+    if (!mounted || _refreshing) {
       return;
     }
     final user = ref.read(currentUserProvider);
     if (user == null) {
       return;
     }
+    _refreshing = true;
     try {
       await ref.read(backupProvider.notifier).getBackupStatus(user.id);
     } catch (_) {
       // 页面前台轮询失败不打扰用户；下一轮再试。
+    } finally {
+      _refreshing = false;
     }
+  }
+
+  /// 只在哈希阶段补计数：上传期间 provider 自己按成功回调更新，轮询会用尚未同步的
+  /// 本地表覆盖它，让进度看起来倒退。
+  void _pollTick() {
+    if (!mounted) {
+      return;
+    }
+    final state = ref.read(backupProvider);
+    final processing = state.processingCount > 0;
+    if (state.uploadItems.isNotEmpty || state.isSyncing) {
+      _wasProcessing = processing;
+      return;
+    }
+    if (processing || _wasProcessing) {
+      unawaited(_refreshCounts());
+    }
+    _wasProcessing = processing;
   }
 
   @override
@@ -724,15 +750,25 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
         return;
       }
       await notifier.getBackupStatus(user.id);
-      if (_syncSuccess == true) {
-        // startForegroundBackup 要等整批上传结束才完成；不能 await，否则 _busy 一直为真，
-        // 用户在上传期间看不到可用的「暂停备份」。
-        unawaited(
-          notifier.startForegroundBackup(user.id).catchError((Object error, StackTrace stack) {
-            debugPrint('imemory: foreground backup failed: $error');
-          }),
-        );
+      // 等待同步期间用户可能已经关掉自动备份；这时不能再开始上传。
+      if (_syncSuccess != true || !ref.read(appConfigProvider).backup.enabled) {
+        return;
       }
+      setState(() => _active = true);
+      // startForegroundBackup 要等整批上传结束才完成；不能 await，否则按钮一直禁用。
+      unawaited(
+        notifier
+            .startForegroundBackup(user.id)
+            .whenComplete(() {
+              if (mounted) {
+                setState(() => _active = false);
+                unawaited(_refreshCounts());
+              }
+            })
+            .catchError((Object error, StackTrace stack) {
+              debugPrint('imemory: foreground backup failed: $error');
+            }),
+      );
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -741,6 +777,9 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   }
 
   void _stop() {
+    if (mounted) {
+      setState(() => _active = false);
+    }
     ref.read(backupProvider.notifier).stopForegroundBackup(reason: 'paused from backup page');
   }
 
@@ -797,6 +836,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       showPermissions: Platform.isAndroid && configured,
       permissionsOpen: _permissionsOpen,
       busy: _busy,
+      active: _active,
       onBack: () => Navigator.of(context).maybePop(),
       onOpenOptions: () => unawaited(context.pushRoute(const BackupOptionsRoute())),
       onOpenAlbums: () => unawaited(context.pushRoute(const BackupAlbumSelectionRoute())),

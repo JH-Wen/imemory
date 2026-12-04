@@ -72,7 +72,12 @@ class _ImScrollFadeState extends State<ImScrollFade> {
             final leading = widget.leading.clamp(0.0, extent / 2);
             final trailing = widget.trailing.clamp(0.0, extent / 2);
             if (extent <= 0) {
-              return widget.child;
+              // 高度被键盘 / 分屏短暂挤到零时也不更换父节点类型，恢复后 Scrollable 不会被重建。
+              return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(colors: [Colors.white, Colors.white]).createShader(rect),
+                child: widget.child,
+              );
             }
 
             final a = leading / extent;

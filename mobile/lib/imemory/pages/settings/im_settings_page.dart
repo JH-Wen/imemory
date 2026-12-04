@@ -387,6 +387,10 @@ class ImSettingsPage extends ConsumerStatefulWidget {
 class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
   String? _version;
 
+  /// 主题写库必须串行：快速连点两次时，后一笔不能在前一笔更新缓存前被「相同值」提前返回。
+  Future<void> _themeWrite = Future<void>.value();
+  int _themeGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -438,20 +442,21 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
       return;
     }
     ref.read(imThemeModePreviewProvider.notifier).preview(mode);
-    unawaited(_writeTheme(mode));
+    final generation = ++_themeGeneration;
+    _themeWrite = _themeWrite.then((_) => _writeTheme(mode, generation));
   }
 
-  Future<void> _writeTheme(ThemeMode mode) async {
+  Future<void> _writeTheme(ThemeMode mode, int generation) async {
     try {
       await ref.read(settingsProvider).write(.themeMode, mode);
       // 给数据库流一点时间回流；如果持久化值已经是这个模式，就让预览退场。
       await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (mounted) {
+      if (mounted && generation == _themeGeneration) {
         ref.read(imThemeModePreviewProvider.notifier).settle(mode);
       }
     } catch (_) {
-      // 写入失败时不能让界面停在配置之外；直接撤掉预览。
-      if (mounted) {
+      // 写入失败时不能让界面停在配置之外；只有最后一次选择失败才撤掉预览。
+      if (mounted && generation == _themeGeneration) {
         ref.read(imThemeModePreviewProvider.notifier).reset();
       }
     }

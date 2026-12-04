@@ -40,8 +40,10 @@ class ImAlbumOptionsPage extends ConsumerWidget {
     final role = ref.watch(imAlbumRoleProvider((albumId: album.id, userId: userId))).valueOrNull;
     final isOwner = album.ownerId == userId || role == AlbumUserRole.owner;
     // 角色还没读到、或服务端拒绝时按「只能看」处理；不要先给出按钮再被拒绝。
-    final canManage = !readOnly && isOwner;
+    final canEdit = !readOnly && (isOwner || role == AlbumUserRole.editor);
+    final canInvite = !readOnly && isOwner;
     final canLeave = !readOnly && role != null && !isOwner;
+    final showActivity = !readOnly && (isOwner || role != null);
 
     return ImPage(
       title: strings('albums.options'),
@@ -124,7 +126,7 @@ class ImAlbumOptionsPage extends ConsumerWidget {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  if (canManage) ...[
+                  if (canEdit) ...[
                     ImActionRow(
                       icon: ImGlyph.edit,
                       title: strings('albums.rename'),
@@ -137,15 +139,16 @@ class ImAlbumOptionsPage extends ConsumerWidget {
                       subtitle: album.description.isEmpty ? null : album.description,
                       onTap: () => unawaited(_edit(context, ref, name: album.description)),
                     ),
-                    const ImRowDivider(),
+                  ],
+                  if (canEdit && canInvite) const ImRowDivider(),
+                  if (canInvite)
                     ImActionRow(
                       icon: ImGlyph.users,
                       title: strings('albums.shareWith'),
                       onTap: () => unawaited(_share(context, ref)),
                     ),
-                    const ImRowDivider(),
-                  ],
-                  if (!readOnly && (isOwner || role != null))
+                  if ((canEdit || canInvite) && showActivity) const ImRowDivider(),
+                  if (showActivity)
                     ImActionRow(
                       icon: ImGlyph.bookmark,
                       title: strings('albums.activity'),
@@ -154,7 +157,7 @@ class ImAlbumOptionsPage extends ConsumerWidget {
                 ],
               ),
             ),
-            if (isOwner || canLeave) ...[
+            if (!readOnly && (isOwner || canLeave)) ...[
               const SizedBox(height: ImSpace.xl),
               ImPaper(
                 padding: EdgeInsets.zero,

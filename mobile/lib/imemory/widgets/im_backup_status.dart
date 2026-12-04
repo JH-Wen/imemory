@@ -102,15 +102,18 @@ class ImBackupStrip extends StatelessWidget {
     if (summary.failed > 0) {
       return (ImGlyph.refresh, strings('backup.failed', args: {'n': summary.failed}), null);
     }
-    if (summary.syncing && summary.processing == 0) {
-      return (ImGlyph.refresh, strings('backup.checking'), null);
-    }
-    if (summary.processing > 0) {
+    if (summary.uploading > 0) {
       return (
         ImGlyph.cloud,
         strings('backup.uploading', args: {'done': imCount(summary.backedUp), 'total': imCount(summary.total)}),
         null,
       );
+    }
+    if (summary.processing > 0) {
+      return (ImGlyph.clock, strings('backup.preparingCount', args: {'n': imCount(summary.processing)}), null);
+    }
+    if (summary.syncing) {
+      return (ImGlyph.refresh, strings('backup.checking'), null);
     }
     if (summary.isComplete) {
       return (ImGlyph.check, strings('backup.complete', args: {'n': imCount(summary.total)}), null);

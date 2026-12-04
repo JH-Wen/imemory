@@ -135,6 +135,11 @@ class ImFeaturesPage extends ConsumerWidget {
                     onTap: () => unawaited(openIm(context, const MainTimelinePage())),
                   ),
                 _Row(
+                  glyph: ImGlyph.folder,
+                  label: strings('features.folders'),
+                  onTap: () => context.pushRoute(FolderRoute()),
+                ),
+                _Row(
                   glyph: ImGlyph.albums,
                   label: strings('features.localAlbums'),
                   onTap: () => context.pushRoute(const LocalAlbumsRoute()),

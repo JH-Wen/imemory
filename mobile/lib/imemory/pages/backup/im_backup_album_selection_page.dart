@@ -45,7 +45,8 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   String _query = '';
   int _initialTotal = 0;
   Future<void>? _pending;
-  Future<void>? _bulk;
+  Future<void> _bulk = Future<void>.value();
+  int _bulkGeneration = 0;
   bool _loading = true;
 
   @override
@@ -77,7 +78,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
 
   Future<void> _close() async {
     // 全选 / 全不选是逐项写库；先等它写完，否则离页时只保存了一部分。
-    await _bulk;
+    await _bulk.catchError((Object _) {});
     if (!mounted) {
       return;
     }
@@ -109,10 +110,11 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
           backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
           unawaited(
             backgroundSync.syncRemote().then((success) {
-              if (success) {
+              // 同步期间用户可能关掉了自动备份；不能再用旧的开关值启动上传。
+              if (success && ref.read(appConfigProvider).backup.enabled) {
                 return backupNotifier.startForegroundBackup(user.id);
               }
-              Logger('ImBackupAlbumSelectionPage').warning('background sync failed, not starting backup');
+              Logger('ImBackupAlbumSelectionPage').warning('background sync failed or backup disabled');
             }),
           );
         }
@@ -123,33 +125,30 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     }
   }
 
-  Future<void> _selectAll(List<LocalAlbum> albums) {
-    final notifier = ref.read(backupAlbumProvider.notifier);
-    return _bulk = () async {
+  /// 全选 / 全不选串行执行：后一次操作会让前一次在下一项前停下，最终备份范围
+  /// 等于用户最后一次点击，而不是两个循环交错的结果。
+  Future<void> _applyAll(List<LocalAlbum> albums, {required bool select}) {
+    final generation = ++_bulkGeneration;
+    final next = _bulk.catchError((Object _) {}).then((_) async {
+      final notifier = ref.read(backupAlbumProvider.notifier);
       for (final album in albums) {
-        if (!mounted) {
+        if (!mounted || generation != _bulkGeneration) {
           return;
         }
-        if (album.backupSelection != BackupSelection.selected) {
+        if (select && album.backupSelection != BackupSelection.selected) {
           await notifier.selectAlbum(album);
-        }
-      }
-    }();
-  }
-
-  Future<void> _deselectAll(List<LocalAlbum> albums) {
-    final notifier = ref.read(backupAlbumProvider.notifier);
-    return _bulk = () async {
-      for (final album in albums) {
-        if (!mounted) {
-          return;
-        }
-        if (album.backupSelection == BackupSelection.selected) {
+        } else if (!select && album.backupSelection == BackupSelection.selected) {
           await notifier.deselectAlbum(album);
         }
       }
-    }();
+    });
+    _bulk = next;
+    return next;
   }
+
+  Future<void> _selectAll(List<LocalAlbum> albums) => _applyAll(albums, select: true);
+
+  Future<void> _deselectAll(List<LocalAlbum> albums) => _applyAll(albums, select: false);
 
   /// 包含全部照片的相册不能排除：排除它会连新照片一起挡在备份之外。
   bool _canExclude(LocalAlbum album) => album.id != 'isAll' && album.name != 'Recents';
