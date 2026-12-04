@@ -1,0 +1,333 @@
+/*
+ * iMemory 网页端主题层。
+ *
+ * 只做一件事：把 @immich/ui 的调色板、字体、圆角与阴影整体换成 iMemory 的纸与墨。
+ * 页面组件本身仍然可以继续使用上游的 `bg-gray-*` / `text-primary` 之类的语义类，
+ * 因为它们最终都指向下面这些变量。
+ *
+ * 浅色：暖白纸 #FAF7F1 + 深褐墨 #2B2822 + 晒过太阳的鼠尾草绿 #5D7A69。
+ * 深色：暖黑纸 #14130F + 米白墨 #F2EBDD，不是简单反色。
+ */
+
+/* 字体与移动端同源：Fraunces 负责标题 / 数字，Noto Serif SC 子集负责中文标题，
+   GoogleSans + Noto Sans SC 子集负责正文。子集缺字时回退系统 CJK。 */
+@font-face {
+  font-family: 'ImSerif';
+  src: url('../fonts/Fraunces.ttf') format('truetype-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ImSerifSC';
+  src: url('../fonts/ImSerifSC-subset.ttf') format('truetype-variations');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ImSansSC';
+  src: url('../fonts/ImSansSC-subset.ttf') format('truetype-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-serif: 'ImSerif', 'ImSerifSC', 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+  --font-sans: 'GoogleSans', 'ImSansSC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'GoogleSansCode', monospace;
+
+  /* 把 Tailwind 的 gray 整条替换成暖纸色：上游页面里的 bg-gray-* / border-gray-* /
+     text-gray-* 因此自动跟随 iMemory。不要在任何新组件里直接使用 gray-* 之外的
+     冷色。 */
+  --color-gray-50: #faf7f1;
+  --color-gray-100: #f5efe4;
+  --color-gray-200: #ede5d7;
+  --color-gray-300: #ded3c1;
+  --color-gray-400: #c3b6a2;
+  --color-gray-500: #a1937e;
+  --color-gray-600: #857866;
+  --color-gray-700: #6f675b;
+  --color-gray-800: #4a443a;
+  --color-gray-900: #332f28;
+  --color-gray-950: #211f1a;
+
+  --color-neutral-50: #faf7f1;
+  --color-neutral-100: #f5efe4;
+  --color-neutral-200: #ede5d7;
+  --color-neutral-300: #ded3c1;
+  --color-neutral-400: #c3b6a2;
+  --color-neutral-500: #a1937e;
+  --color-neutral-600: #857866;
+  --color-neutral-700: #6f675b;
+  --color-neutral-800: #4a443a;
+  --color-neutral-900: #332f28;
+  --color-neutral-950: #211f1a;
+}
+
+/* ------------------------------------------------------------------ */
+/* 语义 token                                                          */
+/* ------------------------------------------------------------------ */
+
+:root,
+.light {
+  --im-canvas: #faf7f1;
+  --im-canvas-deep: #f2ece1;
+  --im-surface: #fffdf8;
+  --im-surface-muted: #f5efe4;
+  --im-ink: #2b2822;
+  --im-ink-soft: #5c564c;
+  --im-ink-faint: #6f675b;
+  --im-line: #e7dfd2;
+  --im-sage: #5d7a69;
+  --im-sage-deep: #3d5447;
+  --im-sage-wash: #e6eee6;
+  --im-terracotta: #b96a52;
+  --im-terracotta-deep: #8c4a35;
+  --im-terracotta-wash: #f7e4db;
+  --im-gold: #c08a43;
+  --im-gold-wash: #f6e9d3;
+  --im-overlay: rgb(43 36 26 / 0.7);
+  --im-viewer: #17140f;
+  --im-on-sage: #fffdf8;
+  --im-shadow: rgb(74 59 38 / 0.15);
+  --im-shadow-card: 0 18px 34px -8px rgb(74 59 38 / 0.08), 0 2px 8px rgb(74 59 38 / 0.04);
+  --im-shadow-float: 0 14px 30px -6px rgb(74 59 38 / 0.14), 0 2px 6px rgb(74 59 38 / 0.06);
+  --im-shadow-print: 0 10px 18px -4px rgb(74 59 38 / 0.12), 0 1px 3px rgb(74 59 38 / 0.08);
+  --im-highlight: rgb(255 255 255 / 0.55);
+  --im-grain-opacity: 0.5;
+
+  /* @immich/ui 调色板：主色 = 鼠尾草 */
+  --immich-ui-primary-50: #f1f6f2;
+  --immich-ui-primary-100: #e6eee6;
+  --immich-ui-primary-200: #cfded3;
+  --immich-ui-primary-300: #b2c9b8;
+  --immich-ui-primary-400: #8faf99;
+  --immich-ui-primary-500: #5d7a69;
+  --immich-ui-primary-600: #4c6757;
+  --immich-ui-primary-700: #3d5447;
+  --immich-ui-primary-800: #2e4035;
+  --immich-ui-primary-900: #22302a;
+  --immich-ui-primary-950: #182420;
+
+  /* 危险 / 提醒 = 陶土 */
+  --immich-ui-danger-50: #fdf3ee;
+  --immich-ui-danger-100: #f7e4db;
+  --immich-ui-danger-200: #efc7b6;
+  --immich-ui-danger-300: #e3a78f;
+  --immich-ui-danger-400: #d4886c;
+  --immich-ui-danger-500: #b96a52;
+  --immich-ui-danger-600: #a05440;
+  --immich-ui-danger-700: #8c4a35;
+  --immich-ui-danger-800: #6f3a2a;
+  --immich-ui-danger-900: #542c20;
+  --immich-ui-danger-950: #3b1f16;
+
+  /* 成功 = 鼠尾草；警告 = 暖金；信息 = 鼠尾草偏蓝的远亲 */
+  --immich-ui-success-50: #f1f6f2;
+  --immich-ui-success-100: #e6eee6;
+  --immich-ui-success-200: #cfded3;
+  --immich-ui-success-300: #b2c9b8;
+  --immich-ui-success-400: #8faf99;
+  --immich-ui-success-500: #5d7a69;
+  --immich-ui-success-600: #4c6757;
+  --immich-ui-success-700: #3d5447;
+  --immich-ui-success-800: #2e4035;
+  --immich-ui-success-900: #22302a;
+  --immich-ui-success-950: #182420;
+
+  --immich-ui-warning-50: #fbf5ea;
+  --immich-ui-warning-100: #f6e9d3;
+  --immich-ui-warning-200: #edd6ae;
+  --immich-ui-warning-300: #e0be82;
+  --immich-ui-warning-400: #d3a45c;
+  --immich-ui-warning-500: #c08a43;
+  --immich-ui-warning-600: #a87434;
+  --immich-ui-warning-700: #8b5e29;
+  --immich-ui-warning-800: #6e4a20;
+  --immich-ui-warning-900: #533818;
+  --immich-ui-warning-950: #372510;
+
+  --immich-ui-info-50: #f4f6f1;
+  --immich-ui-info-100: #e8eee4;
+  --immich-ui-info-200: #d3ddcc;
+  --immich-ui-info-300: #b6c6ac;
+  --immich-ui-info-400: #94a98a;
+  --immich-ui-info-500: #768b6e;
+  --immich-ui-info-600: #5f7159;
+  --immich-ui-info-700: #4d5b48;
+  --immich-ui-info-800: #3c4638;
+  --immich-ui-info-900: #2b3227;
+  --immich-ui-info-950: #1c2119;
+
+  /* 纸与墨 */
+  --immich-ui-light-50: #faf7f1;
+  --immich-ui-light-100: #f5efe4;
+  --immich-ui-light-200: #ede5d7;
+  --immich-ui-light-300: #ded3c1;
+  --immich-ui-light-400: #c3b6a2;
+  --immich-ui-light-500: #a1937e;
+  --immich-ui-light-600: #857866;
+  --immich-ui-light-700: #6f675b;
+  --immich-ui-light-800: #4a443a;
+  --immich-ui-light-900: #332f28;
+  --immich-ui-light-950: #211f1a;
+
+  --immich-ui-dark-50: #211f1a;
+  --immich-ui-dark-100: #332f28;
+  --immich-ui-dark-200: #4a443a;
+  --immich-ui-dark-300: #6f675b;
+  --immich-ui-dark-400: #857866;
+  --immich-ui-dark-500: #a1937e;
+  --immich-ui-dark-600: #c3b6a2;
+  --immich-ui-dark-700: #ded3c1;
+  --immich-ui-dark-800: #ede5d7;
+  --immich-ui-dark-900: #f5efe4;
+  --immich-ui-dark-950: #faf7f1;
+
+  --immich-ui-light: #faf7f1;
+  --immich-ui-dark: #2b2822;
+  --immich-ui-muted: #6f675b;
+  --immich-ui-gray: #f2ece1;
+  --immich-ui-default-border: #e7dfd2;
+
+  /* 上游 web 自己用的 RGB 三元组（bg-immich-bg 等） */
+  --immich-primary: 93 122 105;
+  --immich-bg: 250 247 241;
+  --immich-fg: 43 40 34;
+  --immich-gray: 245 239 228;
+  --immich-dark-primary: 163 192 172;
+  --immich-dark-bg: 20 19 15;
+  --immich-dark-fg: 242 235 221;
+  --immich-dark-gray: 33 31 26;
+}
+
+.dark {
+  --im-canvas: #14130f;
+  --im-canvas-deep: #1c1a16;
+  --im-surface: #211f1a;
+  --im-surface-muted: #2a2721;
+  --im-ink: #f2ebdd;
+  --im-ink-soft: #bdb4a4;
+  --im-ink-faint: #9a9183;
+  --im-line: #373229;
+  --im-sage: #a3c0ac;
+  --im-sage-deep: #c9dbcd;
+  --im-sage-wash: #23302a;
+  --im-terracotta: #d99a82;
+  --im-terracotta-deep: #f0c2b0;
+  --im-terracotta-wash: #35241d;
+  --im-gold: #e0b675;
+  --im-gold-wash: #33291b;
+  --im-overlay: rgb(8 7 5 / 0.72);
+  --im-viewer: #0d0c0a;
+  --im-on-sage: #14201a;
+  --im-shadow: rgb(0 0 0 / 0.4);
+  --im-shadow-card: 0 18px 34px -8px rgb(0 0 0 / 0.32), 0 2px 8px rgb(0 0 0 / 0.2);
+  --im-shadow-float: 0 14px 30px -6px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.24);
+  --im-shadow-print: 0 10px 18px -4px rgb(0 0 0 / 0.36), 0 1px 3px rgb(0 0 0 / 0.22);
+  --im-highlight: rgb(255 255 255 / 0.06);
+  --im-grain-opacity: 0.22;
+
+  --immich-ui-primary-50: #1a241e;
+  --immich-ui-primary-100: #23302a;
+  --immich-ui-primary-200: #2b3d33;
+  --immich-ui-primary-300: #3d5447;
+  --immich-ui-primary-400: #4c6757;
+  --immich-ui-primary-500: #a3c0ac;
+  --immich-ui-primary-600: #c9dbcd;
+  --immich-ui-primary-700: #d7e5da;
+  --immich-ui-primary-800: #e2ede5;
+  --immich-ui-primary-900: #edf4ef;
+  --immich-ui-primary-950: #f6faf7;
+
+  --immich-ui-danger-50: #2a1c16;
+  --immich-ui-danger-100: #35241d;
+  --immich-ui-danger-200: #52362b;
+  --immich-ui-danger-300: #7a4c3b;
+  --immich-ui-danger-400: #b06e55;
+  --immich-ui-danger-500: #d99a82;
+  --immich-ui-danger-600: #e5b09b;
+  --immich-ui-danger-700: #f0c2b0;
+  --immich-ui-danger-800: #f6dbcf;
+  --immich-ui-danger-900: #fbece5;
+  --immich-ui-danger-950: #fdf6f2;
+
+  --immich-ui-success-50: #1a241e;
+  --immich-ui-success-100: #23302a;
+  --immich-ui-success-200: #2b3d33;
+  --immich-ui-success-300: #3d5447;
+  --immich-ui-success-400: #4c6757;
+  --immich-ui-success-500: #a3c0ac;
+  --immich-ui-success-600: #c9dbcd;
+  --immich-ui-success-700: #d7e5da;
+  --immich-ui-success-800: #e2ede5;
+  --immich-ui-success-900: #edf4ef;
+  --immich-ui-success-950: #f6faf7;
+
+  --immich-ui-warning-50: #241d11;
+  --immich-ui-warning-100: #33291b;
+  --immich-ui-warning-200: #4d3d27;
+  --immich-ui-warning-300: #745a34;
+  --immich-ui-warning-400: #a98248;
+  --immich-ui-warning-500: #e0b675;
+  --immich-ui-warning-600: #ebc795;
+  --immich-ui-warning-700: #f2d7b3;
+  --immich-ui-warning-800: #f7e6ce;
+  --immich-ui-warning-900: #fbf2e4;
+  --immich-ui-warning-950: #fdf9f2;
+
+  --immich-ui-info-50: #1b211a;
+  --immich-ui-info-100: #232b21;
+  --immich-ui-info-200: #344033;
+  --immich-ui-info-300: #4a5947;
+  --immich-ui-info-400: #647660;
+  --immich-ui-info-500: #9db198;
+  --immich-ui-info-600: #bccbb8;
+  --immich-ui-info-700: #d0dccd;
+  --immich-ui-info-800: #e0e8de;
+  --immich-ui-info-900: #eef3ec;
+  --immich-ui-info-950: #f7f9f6;
+
+  --immich-ui-light-50: #121008;
+  --immich-ui-light-100: #17150f;
+  --immich-ui-light-200: #1c1a16;
+  --immich-ui-light-300: #211f1a;
+  --immich-ui-light-400: #2a2721;
+  --immich-ui-light-500: #373229;
+  --immich-ui-light-600: #4a443a;
+  --immich-ui-light-700: #6f675b;
+  --immich-ui-light-800: #9a9183;
+  --immich-ui-light-900: #c9c0b0;
+  --immich-ui-light-950: #f2ebdd;
+
+  --immich-ui-dark-50: #f2ebdd;
+  --immich-ui-dark-100: #c9c0b0;
+  --immich-ui-dark-200: #9a9183;
+  --immich-ui-dark-300: #6f675b;
+  --immich-ui-dark-400: #4a443a;
+  --immich-ui-dark-500: #373229;
+  --immich-ui-dark-600: #2a2721;
+  --immich-ui-dark-700: #211f1a;
+  --immich-ui-dark-800: #1c1a16;
+  --immich-ui-dark-900: #17150f;
+  --immich-ui-dark-950: #121008;
+
+  --immich-ui-light: #14130f;
+  --immich-ui-dark: #f2ebdd;
+  --immich-ui-muted: #9a9183;
+  --immich-ui-gray: #1c1a16;
+  --immich-ui-default-border: #373229;
+
+  --immich-primary: 163 192 172;
+  --immich-bg: 20 19 15;
+  --immich-fg: 242 235 221;
+  --immich-gray: 33 31 26;
+  --immich-dark-primary: 163 192 172;
+  --immich-dark-bg: 20 19 15;
+  --immich-dark-fg: 242 235 221;
+  --immich-dark-gray: 33 31 26;
+}

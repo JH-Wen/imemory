@@ -150,7 +150,7 @@
 </script>
 
 {#snippet divider()}
-  <div class="my-4 inline-flex w-full items-center justify-center">
+  <div class="relative my-4 inline-flex w-full items-center justify-center">
     <hr class="my-4 h-px w-3/4 border-0 bg-gray-200 dark:bg-gray-600" />
     <span
       class="absolute inset-s-1/2 -translate-x-1/2 bg-gray-50 px-3 font-medium text-gray-900 uppercase dark:bg-neutral-900 dark:text-white"
@@ -202,6 +202,7 @@
         size="large"
         fullWidth
         color={publicConfig.passwordLogin.enabled ? 'secondary' : 'primary'}
+        class={publicConfig.passwordLogin.enabled ? 'im-auth-secondary' : undefined}
         onclick={() => passkeyLogin.mutate()}
       >
         {$t('login_with_passkey')}
@@ -222,6 +223,7 @@
         size="large"
         fullWidth
         color={publicConfig.passwordLogin.enabled ? 'secondary' : 'primary'}
+        class={publicConfig.passwordLogin.enabled ? 'im-auth-secondary' : undefined}
         onclick={handleOAuthLogin}
       >
         {publicConfig.oauth.buttonText}

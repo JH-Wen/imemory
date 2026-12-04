@@ -90,6 +90,12 @@ export class MockData {
   private readonly tags = new Map<string, TagResponseDto>();
   private readonly activities = new Map<string, ActivityResponseDto>();
 
+  assetStatistics({ isFavorite = false }: { isFavorite?: boolean } = {}) {
+    const assets = this.timelineAssets().filter((asset) => !isFavorite || asset.isFavorite);
+    const images = assets.filter((asset) => asset.type === AssetTypeEnum.Image).length;
+    return { images, videos: assets.length - images, total: assets.length };
+  }
+
   getPreferences() {
     return this.preferences;
   }

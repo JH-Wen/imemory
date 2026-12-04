@@ -1,7 +1,7 @@
 import { Route } from '#lib/route.ts';
-import { sidebarStore } from '#lib/stores/sidebar.svelte.ts';
 import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
+import { tick } from 'svelte';
 import { expect } from 'vitest';
 import { page } from 'vitest/browser';
 import Page from './+page.svelte';
@@ -25,24 +25,15 @@ test('shows a cover image for an album without a thumbnail', async ({ data, rend
   await expect.element(app.albums.card('Empty').getByAltText('Empty')).toBeVisible();
 });
 
-test('sidebar lists the three most recently updated albums', async ({ data, render, settle, app }) => {
-  const albums = [
-    factory.album({ albumName: 'Oldest', updatedAt: '2024-01-01T00:00:00Z' }),
-    factory.album({ albumName: 'Second', updatedAt: '2024-01-09T00:00:01Z' }),
-    factory.album({ albumName: 'Newest', updatedAt: '2024-01-10T00:00:00Z' }),
-    factory.album({ albumName: 'Third', updatedAt: '2024-01-09T00:00:00Z' }),
-  ];
-  data.addAlbums(albums);
-
+test('menu links to the album and library surfaces', async ({ render }) => {
   await render(Page, load);
-  await settle();
 
-  const albumLinks = app.sidebar.links.elements().map((link) => link.getAttribute('href')!);
-  expect(albumLinks.filter((href) => href.startsWith('/albums/'))).toEqual([
-    Route.viewAlbum(albums[2]),
-    Route.viewAlbum(albums[1]),
-    Route.viewAlbum(albums[3]),
-  ]);
+  const menu = page.getByTestId('im-menu').element() as HTMLElement;
+  const links = [...menu.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+
+  expect(links).toEqual(
+    expect.arrayContaining([Route.albums(), Route.people(), Route.search(), Route.favorites(), Route.more()]),
+  );
 });
 
 test('creating an album navigates to it', async ({ router, render, settle, api, app }) => {
@@ -56,21 +47,27 @@ test('creating an album navigates to it', async ({ router, render, settle, api, 
   expect(router.url.pathname).toMatch(/^\/albums\/[0-9a-f-]+$/);
 });
 
-test('sidebar is closed and inert on a narrow screen', async ({ render, app }) => {
+test('menu is closed and inert on a narrow screen', async ({ render }) => {
   await page.viewport(500, 800);
 
   await render(Page, load);
 
-  expect(app.sidebar.root.element()).toHaveProperty('inert', true);
+  expect((page.getByTestId('im-menu').element() as HTMLElement).inert).toBe(true);
   await page.viewport(1280, 720);
 });
 
-test('sidebar left open closes again when a narrow page renders', async ({ render }) => {
-  await page.viewport(500, 800);
-  sidebarStore.isOpen = true;
-
+test('menu opens from the orb and closes with Escape', async ({ render }) => {
   await render(Page, load);
 
-  expect(sidebarStore.isOpen).toBe(false);
-  await page.viewport(1280, 720);
+  const menu = page.getByTestId('im-menu').element() as HTMLElement;
+  expect(menu.inert).toBe(true);
+
+  const doc = menu.ownerDocument;
+  (doc.querySelector('.im-orb') as HTMLElement).click();
+  await tick();
+  expect(menu.inert).toBe(false);
+
+  doc.defaultView?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await tick();
+  expect(menu.inert).toBe(true);
 });

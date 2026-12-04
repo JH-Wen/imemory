@@ -20,6 +20,7 @@ iMemory 不是「换了配色的 Immich」，而是一套按「记忆」重新�
 | [screens.md](screens.md) | 首页、时光流、查看器、相册、人物、搜索、设置、引导 / 登录的逐屏设计说明 |
 | [feature-parity.md](feature-parity.md) | 上游每个功能在新 UI 里的入口位置，以及主题色、图标与启动页的处理 |
 | [web-handoff.md](web-handoff.md) | 交给网页端复用的 token 映射、响应式规则与组件配方 |
+| [web.md](web.md) | 网页端设计：导航结构、关键页面、功能 → 入口对照、基准截图（[`screenshots/web/`](screenshots/web/)） |
 
 ## 一眼看懂
 

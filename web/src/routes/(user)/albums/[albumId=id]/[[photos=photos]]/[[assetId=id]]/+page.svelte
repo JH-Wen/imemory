@@ -41,11 +41,11 @@
   import { getGlobalActions } from '#lib/services/app.service.ts';
   import { getAssetBulkActions } from '#lib/services/asset.service.ts';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
-  import { handlePromiseError } from '#lib/utils.ts';
+  import { getAssetMediaUrl, handlePromiseError } from '#lib/utils.ts';
   import { delay } from '#lib/utils/asset-utils.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
   import { isAlbumsRoute, navigate, type AssetGridRouteSearchParams } from '#lib/utils/navigation.ts';
-  import { AlbumUserRole, AssetVisibility } from '@immich/sdk';
+  import { AlbumUserRole, AssetMediaSize, AssetVisibility } from '@immich/sdk';
   import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton } from '@immich/ui';
   import {
     mdiAccountEye,
@@ -308,53 +308,66 @@
         {#if viewMode !== AlbumPageViewMode.SELECT_ASSETS}
           {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
             <!-- ALBUM TITLE -->
-            <section class="pt-8 md:pt-24">
-              <AlbumTitle id={album.id} albumName={album.albumName} {isEditor} />
+            <section class="px-4 pt-20 md:px-8 md:pt-24">
+              <div class="im-album-hero-paper">
+                {#if album.albumThumbnailAssetId}
+                  <img
+                    src={getAssetMediaUrl({ id: album.albumThumbnailAssetId, size: AssetMediaSize.Preview })}
+                    alt=""
+                    class="im-album-hero-cover"
+                    draggable="false"
+                  />
+                {/if}
+                <div class="min-w-0 flex-1">
+                  <p class="im-eyebrow">IMEMORY · ALBUM</p>
+                  <AlbumTitle id={album.id} albumName={album.albumName} {isEditor} />
 
-              {#if album.assetCount > 0}
-                <AlbumSummary {album} />
-              {/if}
+                  {#if album.assetCount > 0}
+                    <AlbumSummary {album} />
+                  {/if}
 
-              <!-- ALBUM SHARING -->
-              {#if album.albumUsers.length > 1 || (album.hasSharedLink && isOwned)}
-                <div class="my-3 flex gap-x-1">
-                  <button
-                    class="flex gap-x-1"
-                    type="button"
-                    onclick={(event) => Actions.Options.onAction({ event, action: Actions.Options })}
-                  >
-                    <!-- owner & users with write access (collaborators) -->
-                    {#each album.albumUsers.filter(({ role }) => role === AlbumUserRole.Editor || role === AlbumUserRole.Owner) as { user } (user.id)}
-                      <UserAvatar {user} size="md" />
-                    {/each}
+                  <!-- ALBUM SHARING -->
+                  {#if album.albumUsers.length > 1 || (album.hasSharedLink && isOwned)}
+                    <div class="my-3 flex gap-x-1">
+                      <button
+                        class="flex gap-x-1"
+                        type="button"
+                        onclick={(event) => Actions.Options.onAction({ event, action: Actions.Options })}
+                      >
+                        <!-- owner & users with write access (collaborators) -->
+                        {#each album.albumUsers.filter(({ role }) => role === AlbumUserRole.Editor || role === AlbumUserRole.Owner) as { user } (user.id)}
+                          <UserAvatar {user} size="md" />
+                        {/each}
 
-                    <!-- display ellipsis if there are readonly users too -->
-                    {#if albumHasViewers}
-                      <IconButton
-                        shape="round"
-                        aria-label={$t('view_all_users')}
-                        color="secondary"
-                        size="medium"
-                        icon={mdiDotsHorizontal}
-                      />
-                    {/if}
+                        <!-- display ellipsis if there are readonly users too -->
+                        {#if albumHasViewers}
+                          <IconButton
+                            shape="round"
+                            aria-label={$t('view_all_users')}
+                            color="secondary"
+                            size="medium"
+                            icon={mdiDotsHorizontal}
+                          />
+                        {/if}
 
-                    {#if album.hasSharedLink && isOwned}
-                      <IconButton
-                        aria-label={$t('shared_link_manage_links')}
-                        color="secondary"
-                        size="medium"
-                        shape="round"
-                        icon={mdiLink}
-                      />
-                    {/if}
-                  </button>
+                        {#if album.hasSharedLink && isOwned}
+                          <IconButton
+                            aria-label={$t('shared_link_manage_links')}
+                            color="secondary"
+                            size="medium"
+                            shape="round"
+                            icon={mdiLink}
+                          />
+                        {/if}
+                      </button>
 
-                  <ActionButton action={Actions.Share} />
+                      <ActionButton action={Actions.Share} />
+                    </div>
+                  {/if}
+
+                  <AlbumDescription id={album.id} {isEditor} description={album.description} />
                 </div>
-              {/if}
-
-              <AlbumDescription id={album.id} {isEditor} description={album.description} />
+              </div>
             </section>
           {/if}
 

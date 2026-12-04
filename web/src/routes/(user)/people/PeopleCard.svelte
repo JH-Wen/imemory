@@ -34,17 +34,19 @@
 
 <div id="people-card" class="relative" role="group">
   <a href={Route.viewPerson(person, { previousRoute: Route.people() })} draggable="false" class="group">
-    <div class="@container relative size-full rounded-xl brightness-95 filter">
-      <ImageThumbnail
-        shadow
-        url={getPeopleThumbnailUrl(person)}
-        altText={person.name}
-        title={person.name}
-        widthStyle="100%"
-        circle
-        preload={false}
-      />
-      <PersonIndicator {person} />
+    <div class="im-person-ring @container relative size-full">
+      <div class="im-person-inner">
+        <ImageThumbnail
+          shadow
+          url={getPeopleThumbnailUrl(person)}
+          altText={person.name}
+          title={person.name}
+          widthStyle="100%"
+          circle
+          preload={false}
+        />
+        <PersonIndicator {person} />
+      </div>
     </div>
 
     <div class="absolute inset-e-2 top-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
