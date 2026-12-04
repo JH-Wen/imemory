@@ -23,7 +23,6 @@ import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/permission.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
@@ -650,7 +649,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   bool _permissionsOpen = false;
   bool? _syncSuccess;
   Timer? _poll;
-  Timer? _settle;
+  int _syncEpoch = 0;
+  int _idleTicks = 0;
   bool _active = false;
   bool _refreshing = false;
   bool _wasProcessing = false;
@@ -675,7 +675,6 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   @override
   void dispose() {
     _poll?.cancel();
-    _settle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(WakelockPlus.disable());
     super.dispose();
@@ -699,20 +698,9 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     }
   }
 
-  /// 批次结束后等 WebSocket 把最后几张写进本地库再重算；立即重算会把刚传完的
-  /// 照片又加回「待备份」，而且之后没有 processing 可以触发下一次刷新。
-  void _settleLater() {
-    _settle?.cancel();
-    // WebSocket 对连续通知有 5 秒防抖，3 秒重算仍可能读到缺最后一张的本地库。
-    _settle = Timer(const Duration(seconds: 6), () {
-      if (mounted) {
-        unawaited(_refreshCounts());
-      }
-    });
-  }
-
-  /// 只在哈希阶段补计数：上传期间 provider 自己按成功回调更新，轮询会用尚未同步的
-  /// 本地表覆盖它，让进度看起来倒退。
+  /// 上传期间 provider 自己按成功回调更新，轮询会用尚未同步的本地表覆盖它，
+  /// 让进度看起来倒退；所以上传 / 同步时只补哈希计数。空闲时每 10 秒对一次账：
+  /// 最后一张的 WebSocket 落库可能晚于任何固定延时，只有持续对账能收敛。
   void _pollTick() {
     if (!mounted) {
       return;
@@ -721,12 +709,26 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     final processing = state.processingCount > 0;
     if (state.uploadItems.isNotEmpty || state.isSyncing) {
       _wasProcessing = processing;
+      _idleTicks = 0;
       return;
     }
-    if (processing || _wasProcessing) {
+    if (processing) {
+      _wasProcessing = true;
+      _idleTicks = 0;
+      unawaited(_refreshCounts());
+      return;
+    }
+    if (_wasProcessing) {
+      _wasProcessing = false;
+      _idleTicks = 0;
+      unawaited(_refreshCounts());
+      return;
+    }
+    _idleTicks++;
+    if (_idleTicks >= 5) {
+      _idleTicks = 0;
       unawaited(_refreshCounts());
     }
-    _wasProcessing = processing;
   }
 
   @override
@@ -748,10 +750,13 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       return;
     }
     // 进页面的同步和用户点「开始」触发的同步共用同一个 Future；否则两边会同时拉一次远端。
-    _syncSuccess = await _ensureSynced();
-    if (mounted) {
-      await notifier.getBackupStatus(user.id);
+    final epoch = _syncEpoch;
+    final synced = await _ensureSynced();
+    if (!mounted || epoch != _syncEpoch) {
+      return;
     }
+    _syncSuccess = synced;
+    await notifier.getBackupStatus(user.id);
   }
 
   Future<bool> _ensureSynced() {
@@ -782,7 +787,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       return;
     }
     final token = ++_startToken;
-    _settle?.cancel();
+    final stopSignal = ref.read(imBackupStopSignalProvider);
+    final syncEpoch = _syncEpoch;
     final user = ref.read(currentUserProvider);
     if (user == null) {
       return;
@@ -791,7 +797,12 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     final notifier = ref.read(backupProvider.notifier);
     try {
       if (_syncSuccess != true) {
-        _syncSuccess = await _ensureSynced();
+        final synced = await _ensureSynced();
+        // 暂停 / 改相册会推进 epoch；旧同步的结果不能再写回。
+        if (token != _startToken || syncEpoch != _syncEpoch) {
+          return;
+        }
+        _syncSuccess = synced;
       }
       if (!mounted) {
         return;
@@ -802,6 +813,8 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       }
       // 等待同步期间用户可能已经暂停或关掉自动备份；这时不能再开始上传。
       if (token != _startToken ||
+          syncEpoch != _syncEpoch ||
+          stopSignal != ref.read(imBackupStopSignalProvider) ||
           _syncSuccess != true ||
           !_autoBackupEnabled ||
           !ref.read(appConfigProvider).backup.enabled) {
@@ -816,7 +829,6 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
               // 暂停后立刻重新开始时，旧批次不能把新批次的 active 清掉。
               if (mounted && token == _startToken) {
                 setState(() => _active = false);
-                _settleLater();
               }
             })
             .catchError((Object error, StackTrace stack) {
@@ -839,51 +851,15 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   void _stop() {
     _startToken++;
     _startQueued = false;
-    _settle?.cancel();
+    _syncEpoch++;
+    // 让备份相册页排队中的「同步完成后重新开始」也一起失效。
+    ref.read(imBackupStopSignalProvider.notifier).bump();
     // 恢复时必须重新同步；暂停期间别的设备可能已经改过远端。
     _syncSuccess = null;
     if (mounted) {
       setState(() => _active = false);
     }
     ref.read(backupProvider.notifier).stopForegroundBackup(reason: 'paused from backup page');
-  }
-
-  Future<void> _openAlbums() async {
-    final before = ref.read(backupProvider).totalCount;
-    await context.pushRoute<bool>(const BackupAlbumSelectionRoute());
-    if (!mounted) {
-      return;
-    }
-    final user = ref.read(currentUserProvider);
-    if (user == null) {
-      return;
-    }
-    final notifier = ref.read(backupProvider.notifier);
-    await notifier.getBackupStatus(user.id);
-    if (!mounted) {
-      return;
-    }
-    if (ref.read(backupProvider).totalCount == before) {
-      return;
-    }
-    // 选择变了：旧批次的候选列表已经过期，先停下，再按新总数重新扫描并开始。
-    _startToken++;
-    notifier.stopForegroundBackup(reason: 'backup albums updated');
-    final native = ref.read(nativeSyncApiProvider);
-    final backgroundSync = ref.read(backgroundSyncProvider);
-    unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
-    if (!_autoBackupEnabled) {
-      return;
-    }
-    unawaited(
-      backgroundSync.syncRemote().then((success) {
-        if (!mounted || !success || !_autoBackupEnabled) {
-          return;
-        }
-        _syncSuccess = true;
-        unawaited(_start());
-      }),
-    );
   }
 
   Future<void> _enable() async {
@@ -918,6 +894,15 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(imBackupStopSignalProvider, (previous, next) {
+      if (mounted && _active) {
+        setState(() => _active = false);
+      }
+    });
+    // 设置也可能被别处改写（例如从「更多」返回）；持久化值回流时同步镜像。
+    ref.listen(appConfigProvider.select((config) => config.backup.enabled), (_, next) {
+      _autoBackupEnabled = next;
+    });
     final state = ref.watch(backupProvider);
     final summary = ref.watch(imBackupSummaryProvider);
     final config = ref.watch(appConfigProvider);
@@ -948,7 +933,7 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
       active: _active,
       onBack: () => Navigator.of(context).maybePop(),
       onOpenOptions: () => unawaited(context.pushRoute(const BackupOptionsRoute())),
-      onOpenAlbums: () => unawaited(_openAlbums()),
+      onOpenAlbums: () => unawaited(context.pushRoute(const BackupAlbumSelectionRoute())),
       onOpenUploads: () => unawaited(context.pushRoute(const UploadDetailRoute())),
       onTogglePermissions: () => setState(() => _permissionsOpen = !_permissionsOpen),
       onStart: () => unawaited(_start()),

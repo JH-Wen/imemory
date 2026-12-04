@@ -240,7 +240,7 @@ class ImAlbumOptionsPage extends ConsumerWidget {
       await ref
           .read(remoteAlbumProvider.notifier)
           .updateAlbum(album.id, name: rename ? saved : null, description: rename ? null : saved);
-      if (context.mounted) {
+      if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         Navigator.of(context).maybePop();
       }
     } catch (_) {
@@ -252,15 +252,18 @@ class ImAlbumOptionsPage extends ConsumerWidget {
 
   Future<void> _share(BuildContext context, WidgetRef ref) async {
     final strings = ImStrings.of(context);
+    // 页面可能在邀请请求返回前销毁；先拿应用级容器，缓存失效不依赖页面的 ref。
+    final container = ProviderScope.containerOf(context, listen: false);
+    final albumNotifier = ref.read(remoteAlbumProvider.notifier);
     final users = await context.pushRoute<List<String>>(UserSelectionRoute(album: album));
     if (users == null || users.isEmpty || !context.mounted) {
       return;
     }
     try {
-      await ref.read(remoteAlbumProvider.notifier).addUsers(album.id, users);
+      await albumNotifier.addUsers(album.id, users);
       // 用户选择器按 remoteAlbumSharedUsersProvider 排除已有成员，且这个 provider keepAlive；
       // 不清掉的话再次邀请还能选中刚加入的人。
-      ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
+      container.invalidate(remoteAlbumSharedUsersProvider(album.id));
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(strings('common.failed'))));
@@ -294,15 +297,15 @@ class ImAlbumOptionsPage extends ConsumerWidget {
         await ref.read(remoteAlbumProvider.notifier).deleteAlbum(album.id);
       } else if (userId != null) {
         await ref.read(remoteAlbumProvider.notifier).leaveAlbum(album.id, userId: userId);
-        if (context.mounted) {
-          // 退出只改了本机成员关系；立刻重读会从本地库把相册再拉回来。
-          // 下次进入相册架时 imAlbumsProvider 自己会刷新。
+        // 本地成员关系要等下一次同步才清；先把这个 id 按住，任何全量刷新都不会
+        // 把它重新放回相册架。
+        ref.read(imHiddenAlbumsProvider.notifier).hide(album.id);
+        if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
           Navigator.of(context).pop(true);
         }
         return;
       }
-      ref.invalidate(imAlbumsProvider);
-      if (context.mounted) {
+      if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         // 返回 `true` 让相册详情一起退出；否则会停在一个已删除相册的详情页。
         Navigator.of(context).pop(true);
       }

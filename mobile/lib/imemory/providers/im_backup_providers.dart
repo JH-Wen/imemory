@@ -5,6 +5,19 @@ import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
+/// 暂停 / 改备份范围时递增的全局信号。
+///
+/// 备份页和备份相册页是两个页面；排队的「同步完成后重新开始」必须能被任一入口
+/// 的暂停取消，否则暂停后仍会冒出一个新批次。
+class ImBackupStopSignal extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  int bump() => ++state;
+}
+
+final imBackupStopSignalProvider = NotifierProvider<ImBackupStopSignal, int>(ImBackupStopSignal.new);
+
 /// 首页启动时主动读一次备份计数。
 ///
 /// `backupProvider` 的计数只在打开备份页或后台同步之后才会写入；首页要「一眼看出

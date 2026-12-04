@@ -57,10 +57,19 @@ void main() {
   test('ios launch screen', () async {
     final launch = Directory('ios/Runner/Assets.xcassets/LaunchImage.imageset');
     if (launch.existsSync()) {
-      // 上游这里还是 immich 的彩色花瓣；换成同一枚透明底光圈。
-      const images = {'LaunchImage.png': 320, 'LaunchImage@2x.png': 640, 'LaunchImage@3x.png': 960};
-      for (final entry in images.entries) {
+      // LaunchImage 同时被 Widget Extension 使用，固有尺寸必须保持上游的 80pt；
+      // 改大后小组件的加载 / 错误文案会被挤出可视区。
+      const widgetImages = {'LaunchImage.png': 80, 'LaunchImage@2x.png': 160, 'LaunchImage@3x.png': 240};
+      for (final entry in widgetImages.entries) {
         File('${launch.path}/${entry.key}').writeAsBytesSync(await _png(entry.value, kind: _IconKind.splash));
+      }
+    }
+    final mark = Directory('ios/Runner/Assets.xcassets/LaunchMark.imageset');
+    if (mark.existsSync()) {
+      // 启动页单独用一张大图，不再和小组件共享 80pt 的资源。
+      const splashImages = {'LaunchMark.png': 320, 'LaunchMark@2x.png': 640, 'LaunchMark@3x.png': 960};
+      for (final entry in splashImages.entries) {
+        File('${mark.path}/${entry.key}').writeAsBytesSync(await _png(entry.value, kind: _IconKind.splash));
       }
     }
     final background = Directory('ios/Runner/Assets.xcassets/LaunchBackground.imageset');

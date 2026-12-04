@@ -341,6 +341,19 @@ ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
 /// 同一进程切换账号后旧列表仍留在内存里，直接复用会显示上一个账号的相册。
 /// 与刷新分开，是因为下面的相册列表还要 watch `remoteAlbumProvider`；
 /// 若在 body 里直接 refresh，watch 会让刷新与重建互相触发。
+/// 刚退出、但本地库还没清掉成员关系的共享相册。
+///
+/// 退出只删服务端成员关系，本地库要等下一次同步；这期间任何全量刷新都会把相册
+/// 重新读回来。先在本进程里按住，等下次启动或真正的列表刷新后再自然消失。
+class ImHiddenAlbums extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  void hide(String albumId) => state = {...state, albumId};
+}
+
+final imHiddenAlbumsProvider = NotifierProvider<ImHiddenAlbums, Set<String>>(ImHiddenAlbums.new);
+
 final _imAlbumsRefreshProvider = FutureProvider.autoDispose<void>((ref) async {
   await ref.read(remoteAlbumProvider.notifier).refresh();
 });
@@ -354,9 +367,11 @@ final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) asyn
     // 不要把常驻 provider 里上一个账号的列表继续交给当前用户。
     return const [];
   }
+  final hidden = ref.watch(imHiddenAlbumsProvider);
   return ref
       .watch(remoteAlbumProvider)
       .albums
+      .where((album) => !hidden.contains(album.id))
       .map(
         (album) => ImAlbumRef(
           id: album.id,

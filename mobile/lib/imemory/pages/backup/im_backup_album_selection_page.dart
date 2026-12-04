@@ -11,6 +11,7 @@ import 'package:immich_mobile/imemory/design/im_format.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/providers/im_backup_providers.dart';
 import 'package:immich_mobile/imemory/widgets/im_controls.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
@@ -19,7 +20,11 @@ import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/imemory/widgets/im_sheet.dart';
+import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
@@ -38,6 +43,7 @@ class ImBackupAlbumSelectionPage extends ConsumerStatefulWidget {
 class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelectionPage> {
   final _search = TextEditingController();
   String _query = '';
+  int _initialTotal = 0;
   bool _closing = false;
   Future<void>? _pending;
   Future<void> _bulk = Future<void>.value();
@@ -47,6 +53,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   @override
   void initState() {
     super.initState();
+    _initialTotal = ref.read(backupProvider).totalCount;
     unawaited(_loadAlbums());
   }
 
@@ -86,6 +93,7 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     if (!mounted) {
       return;
     }
+    final container = ProviderScope.containerOf(context, listen: false);
     final user = ref.read(currentUserProvider);
     if (user != null) {
       final syncAlbums = ref.read(appConfigProvider).backup.syncAlbums;
@@ -99,8 +107,34 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
         await future;
       }
     }
-    // 重启上传交给备份页：它持有批次 token，也同步知道自动备份开关的意图，
-    // 本页弹出后不再碰 ref，也不会用旧配置把已关闭的上传重新拉起来。
+    final backupNotifier = container.read(backupProvider.notifier);
+    if (user != null) {
+      await backupNotifier.getBackupStatus(user.id);
+      if (!mounted) {
+        return;
+      }
+      if (container.read(backupProvider).totalCount != _initialTotal) {
+        // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
+        // 让同步完成后排队的重启失效。
+        final signal = container.read(imBackupStopSignalProvider.notifier).bump();
+        backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
+        final backgroundSync = container.read(backgroundSyncProvider);
+        final native = container.read(nativeSyncApiProvider);
+        unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
+        if (SettingsRepository.instance.appConfig.backup.enabled) {
+          unawaited(
+            backgroundSync.syncRemote().then((success) {
+              if (!success ||
+                  container.read(imBackupStopSignalProvider) != signal ||
+                  !SettingsRepository.instance.appConfig.backup.enabled) {
+                return;
+              }
+              unawaited(backupNotifier.startForegroundBackup(user.id));
+            }),
+          );
+        }
+      }
+    }
     if (mounted) {
       Navigator.of(context).pop(true);
     }
