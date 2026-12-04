@@ -49,12 +49,13 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   Future<void> _bulk = Future<void>.value();
   int _bulkGeneration = 0;
   bool _loading = true;
+  late final Future<void> _load;
 
   @override
   void initState() {
     super.initState();
     _initialTotal = ref.read(backupProvider).totalCount;
-    unawaited(_loadAlbums());
+    _load = _loadAlbums();
   }
 
   /// provider 是常驻的，只在构造时加载一次；每次进入都重新读，避免同一进程里
@@ -64,10 +65,22 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
       await ref.read(backupAlbumProvider.notifier).getAll();
     } catch (_) {
       // 读不到设备相册时仍然结束加载态，用户可以返回重试。
-    } finally {
-      if (mounted) {
-        setState(() => _loading = false);
+    }
+    // 进入时的总数要用读完设备相册后的真实值，否则第一次打开就把「0 → 实际值」
+    // 当成选择变化，无谓地停掉正在跑的上传。
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
+      try {
+        await ref.read(backupProvider.notifier).getBackupStatus(user.id);
+        if (mounted) {
+          _initialTotal = ref.read(backupProvider).totalCount;
+        }
+      } catch (_) {
+        // 读不到计数时保留构造时的值；宁可少重启一次，也不要在页面刚打开时打断上传。
       }
+    }
+    if (mounted) {
+      setState(() => _loading = false);
     }
   }
 
@@ -81,68 +94,92 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
     if (_closing) {
       return;
     }
-    _closing = true;
-    // 全选 / 全不选是逐项写库；返回期间还可能再点一次，必须等链尾真正稳定。
-    while (true) {
-      final pending = _bulk;
-      await pending.catchError((Object _) {});
-      if (identical(pending, _bulk)) {
-        break;
+    setState(() => _closing = true);
+    try {
+      // 全选 / 全不选是逐项写库；返回期间还可能再点一次，必须等链尾真正稳定。
+      while (true) {
+        final pending = _bulk;
+        await pending.catchError((Object _) {});
+        if (identical(pending, _bulk)) {
+          break;
+        }
       }
-    }
-    if (!mounted) {
-      return;
-    }
-    final container = ProviderScope.containerOf(context, listen: false);
-    final user = ref.read(currentUserProvider);
-    if (user != null) {
-      final syncAlbums = ref.read(appConfigProvider).backup.syncAlbums;
-      final selected = ref
-          .read(backupAlbumProvider)
-          .where((album) => album.backupSelection == BackupSelection.selected)
-          .toList();
-      if (syncAlbums && selected.isNotEmpty) {
-        final future = ref.read(syncLinkedAlbumServiceProvider).manageLinkedAlbums(selected, user.id);
-        setState(() => _pending = future);
-        await future;
-      }
-    }
-    final backupNotifier = container.read(backupProvider.notifier);
-    if (user != null) {
-      await backupNotifier.getBackupStatus(user.id);
+      // 列表 / 总数还没读完就返回时，等它读完再比较，避免把加载过程当成选择变化。
+      await _load.catchError((Object _) {});
       if (!mounted) {
         return;
       }
-      if (container.read(backupProvider).totalCount != _initialTotal) {
-        // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
-        // 让同步完成后排队的重启失效。
-        final signal = container.read(imBackupStopSignalProvider.notifier).bump();
-        backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
-        final backgroundSync = container.read(backgroundSyncProvider);
-        final native = container.read(nativeSyncApiProvider);
-        unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
-        if (SettingsRepository.instance.appConfig.backup.enabled) {
-          unawaited(
-            backgroundSync.syncRemote().then((success) {
-              if (!success ||
-                  container.read(imBackupStopSignalProvider) != signal ||
-                  !SettingsRepository.instance.appConfig.backup.enabled) {
-                return;
-              }
-              unawaited(backupNotifier.startForegroundBackup(user.id));
-            }),
-          );
+      final container = ProviderScope.containerOf(context, listen: false);
+      final user = ref.read(currentUserProvider);
+      if (user != null) {
+        final syncAlbums = ref.read(appConfigProvider).backup.syncAlbums;
+        final selected = ref
+            .read(backupAlbumProvider)
+            .where((album) => album.backupSelection == BackupSelection.selected)
+            .toList();
+        if (syncAlbums && selected.isNotEmpty) {
+          final future = ref.read(syncLinkedAlbumServiceProvider).manageLinkedAlbums(selected, user.id);
+          setState(() => _pending = future);
+          await future;
         }
       }
-    }
-    if (mounted) {
-      Navigator.of(context).pop(true);
+      if (!mounted) {
+        return;
+      }
+      final backupNotifier = container.read(backupProvider.notifier);
+      if (user != null) {
+        // 计数查询失败不能把用户锁在这个页面里；finally 仍然会弹出。
+        try {
+          await backupNotifier.getBackupStatus(user.id);
+        } catch (_) {
+          // 没读到新总数就不重启，旧批次继续按原范围跑。
+          return;
+        }
+        if (!mounted) {
+          return;
+        }
+        if (container.read(backupProvider).totalCount != _initialTotal) {
+          // 「更多」和备份页共用这个入口，重启必须留在这里；暂停会 bump 同一个信号，
+          // 让同步完成后排队的重启失效。
+          final signal = container.read(imBackupStopSignalProvider.notifier).bump();
+          backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
+          final backgroundSync = container.read(backgroundSyncProvider);
+          final native = container.read(nativeSyncApiProvider);
+          unawaited(native.cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
+          if (SettingsRepository.instance.appConfig.backup.enabled) {
+            // 按钮读的是 backupProvider.isSyncing；这条同步不经过备份页，必须自己标记。
+            backupNotifier.updateSyncing(true);
+            unawaited(
+              backgroundSync
+                  .syncRemote()
+                  .then((success) {
+                    if (!success ||
+                        container.read(imBackupStopSignalProvider) != signal ||
+                        !SettingsRepository.instance.appConfig.backup.enabled) {
+                      return;
+                    }
+                    unawaited(backupNotifier.startForegroundBackup(user.id));
+                  })
+                  .whenComplete(() => backupNotifier.updateSyncing(false)),
+            );
+          }
+        }
+      }
+    } catch (_) {
+      // 联动 / 重算失败不阻塞返回；最坏情况是这次没有重启，用户仍可手动开始。
+    } finally {
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
     }
   }
 
   /// 全选 / 全不选串行执行：后一次操作会让前一次在下一项前停下，最终备份范围
   /// 等于用户最后一次点击，而不是两个循环交错的结果。
   Future<void> _applyAll(List<LocalAlbum> albums, {required bool select}) {
+    if (_closing) {
+      return Future<void>.value();
+    }
     final generation = ++_bulkGeneration;
     final next = _bulk.catchError((Object _) {}).then((_) async {
       final notifier = ref.read(backupAlbumProvider.notifier);
@@ -172,6 +209,9 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   bool _canExclude(LocalAlbum album) => album.id != 'isAll' && album.name != 'Recents';
 
   Future<void> _showAlbumActions(LocalAlbum album) async {
+    if (_closing) {
+      return;
+    }
     final strings = ImStrings.of(context);
     final notifier = ref.read(backupAlbumProvider.notifier);
     final excluded = album.backupSelection == BackupSelection.excluded;
@@ -286,11 +326,11 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
                         ),
                       ),
                       TextButton(
-                        onPressed: filtered.isEmpty ? null : () => unawaited(_selectAll(filtered)),
+                        onPressed: filtered.isEmpty || _closing ? null : () => unawaited(_selectAll(filtered)),
                         child: Text(strings('backup.selectAll')),
                       ),
                       TextButton(
-                        onPressed: selected.isEmpty ? null : () => unawaited(_deselectAll(filtered)),
+                        onPressed: selected.isEmpty || _closing ? null : () => unawaited(_deselectAll(filtered)),
                         child: Text(strings('backup.deselectAll')),
                       ),
                     ],

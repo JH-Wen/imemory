@@ -167,9 +167,13 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
 
   Future<void> _openOptions(BuildContext context, WidgetRef ref, RemoteAlbum current) async {
     final deleted = await openIm<bool>(context, ImAlbumOptionsPage(album: current));
-    // 选项页自己会在重命名 / 共享 / 删除后刷新；退出相册不能在这里重读，
-    // 否则本地库会在远端同步清理前把刚退出的相册又拉回来。
-    if (deleted == true && context.mounted) {
+    if (!context.mounted) {
+      return;
+    }
+    // 选项页可能在请求返回前被「相册动态」盖住；此时靠全局标记在路由回来时补一次退出。
+    final gone = deleted == true || ref.read(imDeletedAlbumsProvider).contains(current.id);
+    if (gone) {
+      ref.read(imDeletedAlbumsProvider.notifier).clear(current.id);
       Navigator.of(context).maybePop();
     }
   }

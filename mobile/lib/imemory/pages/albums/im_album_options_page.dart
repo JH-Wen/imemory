@@ -277,6 +277,11 @@ class ImAlbumOptionsPage extends ConsumerWidget {
       return;
     }
     final strings = ImStrings.of(context);
+    // 请求可能在页面销毁后才返回；容器、notifier 都先拿好，不再依赖页面的 ref。
+    final container = ProviderScope.containerOf(context, listen: false);
+    final albumNotifier = ref.read(remoteAlbumProvider.notifier);
+    final hidden = container.read(imHiddenAlbumsProvider.notifier);
+    final deleted = container.read(imDeletedAlbumsProvider.notifier);
     final confirmed = await showImConfirm(
       context: context,
       title: isOwner ? strings('albums.delete') : strings('albums.leave'),
@@ -294,12 +299,13 @@ class ImAlbumOptionsPage extends ConsumerWidget {
     }
     try {
       if (isOwner) {
-        await ref.read(remoteAlbumProvider.notifier).deleteAlbum(album.id);
+        await albumNotifier.deleteAlbum(album.id);
+        deleted.mark(album.id);
       } else if (userId != null) {
-        await ref.read(remoteAlbumProvider.notifier).leaveAlbum(album.id, userId: userId);
-        // 本地成员关系要等下一次同步才清；先把这个 id 按住，任何全量刷新都不会
-        // 把它重新放回相册架。
-        ref.read(imHiddenAlbumsProvider.notifier).hide(album.id);
+        await albumNotifier.leaveAlbum(album.id, userId: userId);
+        // 本地成员关系要等下一次同步才清；先按住这个 id，全量刷新不会把它放回架子。
+        hidden.hide(userId, album.id);
+        deleted.mark(album.id);
         if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
           Navigator.of(context).pop(true);
         }

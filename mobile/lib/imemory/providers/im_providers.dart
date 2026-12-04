@@ -345,21 +345,34 @@ ImLibraryData _toData(List<ImPhotoRef> photos, int total) {
 ///
 /// 退出只删服务端成员关系，本地库要等下一次同步；这期间任何全量刷新都会把相册
 /// 重新读回来。先在本进程里按住，等下次启动或真正的列表刷新后再自然消失。
-class ImHiddenAlbums extends Notifier<Set<String>> {
+class ImHiddenAlbums extends Notifier<Map<String, DateTime>> {
+  @override
+  Map<String, DateTime> build() => const {};
+
+  void hide(String userId, String albumId) => state = {...state, '$userId/$albumId': DateTime.now()};
+}
+
+final imHiddenAlbumsProvider = NotifierProvider<ImHiddenAlbums, Map<String, DateTime>>(ImHiddenAlbums.new);
+
+/// 已经删除 / 退出的相册。选项页可能在请求返回前被别的页面盖住，
+/// 详情页靠这个标记在路由回来时仍然退出，而不是收到 null。
+class ImDeletedAlbums extends Notifier<Set<String>> {
   @override
   Set<String> build() => const {};
 
-  void hide(String albumId) => state = {...state, albumId};
+  void mark(String albumId) => state = {...state, albumId};
+
+  void clear(String albumId) => state = state.where((id) => id != albumId).toSet();
 }
 
-final imHiddenAlbumsProvider = NotifierProvider<ImHiddenAlbums, Set<String>>(ImHiddenAlbums.new);
+final imDeletedAlbumsProvider = NotifierProvider<ImDeletedAlbums, Set<String>>(ImDeletedAlbums.new);
 
 final _imAlbumsRefreshProvider = FutureProvider.autoDispose<void>((ref) async {
   await ref.read(remoteAlbumProvider.notifier).refresh();
 });
 
 final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) async {
-  ref.watch(currentUserProvider.select((user) => user?.id));
+  final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   try {
     await ref.watch(_imAlbumsRefreshProvider.future);
   } catch (error, stack) {
@@ -368,10 +381,16 @@ final imAlbumsProvider = FutureProvider.autoDispose<List<ImAlbumRef>>((ref) asyn
     return const [];
   }
   final hidden = ref.watch(imHiddenAlbumsProvider);
+  final now = DateTime.now();
+  final prefix = '${userId ?? ''}/';
+  final hiddenIds = hidden.entries
+      .where((entry) => entry.key.startsWith(prefix) && now.difference(entry.value) < const Duration(minutes: 5))
+      .map((entry) => entry.key.substring(prefix.length))
+      .toSet();
   return ref
       .watch(remoteAlbumProvider)
       .albums
-      .where((album) => !hidden.contains(album.id))
+      .where((album) => !hiddenIds.contains(album.id))
       .map(
         (album) => ImAlbumRef(
           id: album.id,

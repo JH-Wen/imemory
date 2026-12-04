@@ -707,7 +707,10 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     }
     final state = ref.read(backupProvider);
     final processing = state.processingCount > 0;
-    if (state.uploadItems.isNotEmpty || state.isSyncing) {
+    // 失败项会一直留在 uploadItems 里，不能当成「还在上传」；准备大文件时 uploadItems
+    // 又可能短暂为空，所以还要看本页的 active 标志。
+    final uploading = state.uploadItems.values.any((item) => item.isFailed != true);
+    if (uploading || state.isSyncing || _active) {
       _wasProcessing = processing;
       _idleTicks = 0;
       return;
@@ -859,7 +862,9 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
     if (mounted) {
       setState(() => _active = false);
     }
-    ref.read(backupProvider.notifier).stopForegroundBackup(reason: 'paused from backup page');
+    final notifier = ref.read(backupProvider.notifier);
+    notifier.updateSyncing(false);
+    notifier.stopForegroundBackup(reason: 'paused from backup page');
   }
 
   Future<void> _enable() async {
@@ -895,6 +900,12 @@ class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     ref.listen(imBackupStopSignalProvider, (previous, next) {
+      if (previous == next) {
+        return;
+      }
+      // 相册页触发的停止 / 重启也让本页的同步缓存作废，下一次「开始」必须重新同步。
+      _syncEpoch++;
+      _syncSuccess = null;
       if (mounted && _active) {
         setState(() => _active = false);
       }
