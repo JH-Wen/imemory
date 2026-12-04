@@ -193,7 +193,11 @@ class ImPersonPortrait extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
-    final image = person.image ?? (person.id.isEmpty ? null : RemoteImageProvider(url: getFaceThumbnailUrl(person.id)));
+    final image =
+        person.image ??
+        (person.id.isEmpty
+            ? null
+            : RemoteImageProvider(url: getFaceThumbnailUrl(person.id, updatedAt: person.updatedAt)));
     return Container(
       width: size + 8,
       height: size + 8,
@@ -294,7 +298,9 @@ class ImPersonDetailPage extends StatelessWidget {
     this.total,
     this.loading = false,
     this.loadingMore = false,
+    this.loadFailed = false,
     this.onLoadMore,
+    this.onRetry,
     this.onBack,
     this.onOpenPhotos,
   });
@@ -304,7 +310,11 @@ class ImPersonDetailPage extends StatelessWidget {
   final int? total;
   final bool loading;
   final bool loadingMore;
+
+  /// 首屏读取失败：显示重试，而不是把有照片的人物画成空。
+  final bool loadFailed;
   final VoidCallback? onLoadMore;
+  final VoidCallback? onRetry;
   final VoidCallback? onBack;
   final void Function(List<ImPhotoRef> photos, int index)? onOpenPhotos;
 
@@ -367,6 +377,8 @@ class ImPersonDetailPage extends StatelessWidget {
                   child: Center(child: ImSpinner()),
                 ),
               )
+            else if (photos.isEmpty && loadFailed)
+              SliverFillRemaining(hasScrollBody: false, child: ImRetryState(onRetry: onRetry ?? () {}))
             else if (photos.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,

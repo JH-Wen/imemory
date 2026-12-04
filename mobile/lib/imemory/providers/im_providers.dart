@@ -60,49 +60,52 @@ Future<List<BaseAsset>> _loadTimeline(TimelineService service, int start, int re
 /// 三种结果要分开：bucket 确认为空（立即返回，空库是正常状态）、
 /// 等待超时、查询本身报错。后两种必须抛出去，让上层显示错误页和重试，
 /// 而不是把数据库故障画成「这里还没有照片」。
+/// 整个等待窗口内都保留 bucket 查询本身的结果：慢查询正常返回空集合时，
+/// 不能因为 300ms 的第一段超时就把「空库」当成「读取失败」。
 Future<void> _waitForTimeline(TimelineService service) async {
   if (service.totalAssets > 0) {
     return;
   }
-  var empty = false;
-  Object? failure;
-  try {
-    final buckets = await service.watchBuckets().first.timeout(const Duration(milliseconds: 300));
-    empty = buckets.every((bucket) => bucket.assetCount == 0);
-  } on TimeoutException {
-    // 大图库的首批查询可能超过 300ms，继续等事件或轮询。
-  } catch (error) {
-    // 先给轮询一次机会；最终仍没就绪再把错误交给上层。
-    failure = error;
-  }
-  if (empty) {
-    return;
-  }
 
   final completer = Completer<void>();
-  final subscription = EventStream.shared.listen<TimelineReloadEvent>((_) {
-    if (service.totalAssets > 0 && !completer.isCompleted) {
+  void complete() {
+    if (!completer.isCompleted) {
       completer.complete();
+    }
+  }
+
+  final buckets = service.watchBuckets().listen(
+    (snapshot) {
+      if (snapshot.every((bucket) => bucket.assetCount == 0) || service.totalAssets > 0) {
+        complete();
+      }
+    },
+    onError: (Object error, StackTrace stack) {
+      if (!completer.isCompleted) {
+        completer.completeError(error, stack);
+      }
+    },
+  );
+  final events = EventStream.shared.listen<TimelineReloadEvent>((_) {
+    if (service.totalAssets > 0) {
+      complete();
     }
   });
   final timer = Timer.periodic(const Duration(milliseconds: 60), (_) {
-    if (service.totalAssets > 0 && !completer.isCompleted) {
-      completer.complete();
+    if (service.totalAssets > 0) {
+      complete();
     }
   });
+
   try {
-    await completer.future.timeout(const Duration(milliseconds: 2000), onTimeout: () {});
+    await completer.future.timeout(const Duration(milliseconds: 2000));
+  } on TimeoutException {
+    throw TimeoutException('timeline buckets did not arrive');
   } finally {
     timer.cancel();
-    await subscription.cancel();
+    await events.cancel();
+    await buckets.cancel();
   }
-  if (service.totalAssets > 0) {
-    return;
-  }
-  if (failure != null) {
-    throw StateError('timeline buckets failed: $failure');
-  }
-  throw TimeoutException('timeline buckets did not arrive');
 }
 
 /// 图库内容一旦变化（后台同步、上传、删除），上游会发出 [TimelineReloadEvent]。
@@ -380,7 +383,10 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
       );
     } catch (error, stack) {
       debugPrint('imemory: failed to load album $albumId: $error\n$stack');
-      return const ImAlbumPhotosData.empty();
+      if (generation != _generation) {
+        return const ImAlbumPhotosData.empty();
+      }
+      return const ImAlbumPhotosData.empty().copyWith(loadFailed: true);
     }
   }
 
@@ -476,7 +482,10 @@ class ImPersonPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhoto
       );
     } catch (error, stack) {
       debugPrint('imemory: failed to load person $personId: $error\n$stack');
-      return const ImAlbumPhotosData.empty();
+      if (generation != _generation) {
+        return const ImAlbumPhotosData.empty();
+      }
+      return const ImAlbumPhotosData.empty().copyWith(loadFailed: true);
     }
   }
 
@@ -548,6 +557,9 @@ class ImSearchResultsNotifier
 
   @override
   Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
+    // invalidate 之后可能复用同一个 notifier 重新 build；旧回调置过的标记必须复位，
+    // 否则新一轮的首次请求会被当成「已释放」直接丢掉。
+    _disposed = false;
     final generation = ++_generation;
     ref.onDispose(() {
       _disposed = true;
@@ -615,14 +627,43 @@ class ImSearchResultsNotifier
         .read(driftProvider)
         .remoteAssetRepository
         .watchDeletedAssetIds(ids, AssetVisibility.timeline)
-        .listen(_applyHidden);
+        .listen((hiddenIds) => unawaited(_applyHidden(hiddenIds)));
   }
 
-  void _applyHidden(Set<String> hiddenIds) {
+  Future<void> _applyHidden(Set<String> hiddenIds) async {
     if (_disposed) {
       return;
     }
-    _hiddenIds = hiddenIds;
+    final restored = _hiddenIds.difference(hiddenIds);
+    // 新隐藏项立即生效；上一批里消失的 ID 先保持隐藏，确认资产仍可见后再放出来。
+    // 单凭「不在隐藏查询结果里」无法区分「恢复可见」和「本地行被永久删除」：
+    // 后者会让该 ID 一起消失，整批替换会把照片重新放回列表。
+    _hiddenIds = {...hiddenIds, ...restored};
+    _publish();
+    if (restored.isEmpty) {
+      return;
+    }
+
+    final repository = ref.read(driftProvider).remoteAssetRepository;
+    final visible = <String>{};
+    try {
+      for (final id in restored) {
+        final asset = await repository.get(id);
+        if (asset != null && asset.deletedAt == null && asset.visibility == AssetVisibility.timeline) {
+          visible.add(id);
+        }
+      }
+    } catch (_) {
+      // 查询失败时保持隐藏：宁可少显示，也不要把已删除的照片放回来。
+    }
+    if (_disposed || visible.isEmpty) {
+      return;
+    }
+    _hiddenIds = _hiddenIds.difference(visible);
+    _publish();
+  }
+
+  void _publish() {
     final current = state.valueOrNull;
     if (current == null) {
       return;

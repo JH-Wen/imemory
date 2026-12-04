@@ -124,7 +124,7 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
           else if (groups.isEmpty && data.loadFailed)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _LibraryError(onRetry: () => ref.invalidate(imLibraryProvider(_scope))),
+              child: ImRetryState(onRetry: () => ref.invalidate(imLibraryProvider(_scope))),
             )
           else if (groups.isEmpty)
             SliverFillRemaining(
@@ -317,35 +317,6 @@ class _LibrarySkeleton extends StatelessWidget {
         ),
         itemCount: 12,
         itemBuilder: (context, index) => ImShimmer(radius: 10, child: ColoredBox(color: colors.surfaceMuted)),
-      ),
-    );
-  }
-}
-
-class _LibraryError extends StatelessWidget {
-  const _LibraryError({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.im;
-    final strings = ImStrings.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(ImSpace.xxxl, ImSpace.xl, ImSpace.xxxl, 120),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          ImIcon(ImGlyph.refresh, size: 30, color: colors.inkFaint),
-          const SizedBox(height: ImSpace.lg),
-          Text(
-            strings('common.failed'),
-            textAlign: TextAlign.center,
-            style: ImType.bodySmall.copyWith(color: colors.inkSoft),
-          ),
-          const SizedBox(height: ImSpace.lg),
-          FilledButton(onPressed: onRetry, child: Text(strings('common.retry'))),
-        ],
       ),
     );
   }

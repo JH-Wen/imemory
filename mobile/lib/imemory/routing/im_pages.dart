@@ -92,6 +92,8 @@ class ImemoryAlbumPage extends ConsumerWidget {
       photos: data.photos,
       loading: async.isLoading && !async.hasValue,
       loadingMore: data.loadingMore,
+      loadFailed: data.loadFailed,
+      onRetry: () => ref.invalidate(imAlbumPhotosProvider(album.id)),
       onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
       onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
       onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
@@ -179,6 +181,8 @@ class ImemoryPersonPage extends ConsumerWidget {
       total: data.total,
       loading: async.isLoading && !async.hasValue,
       loadingMore: data.loadingMore,
+      loadFailed: data.loadFailed,
+      onRetry: () => ref.invalidate(imPersonPhotosProvider(person.id)),
       onLoadMore: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).loadMore()),
       onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
     );

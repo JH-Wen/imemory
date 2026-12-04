@@ -144,10 +144,23 @@ class ImAlbumRef {
 
 @immutable
 class ImPersonRef {
-  const ImPersonRef({required this.id, required this.name, this.image, this.photoCount, this.birthDate});
+  const ImPersonRef({
+    required this.id,
+    required this.name,
+    this.image,
+    this.photoCount,
+    this.birthDate,
+    this.updatedAt,
+  });
 
   factory ImPersonRef.fromPerson(Person person, {int? photoCount}) {
-    return ImPersonRef(id: person.id, name: person.name, photoCount: photoCount, birthDate: person.birthDate);
+    return ImPersonRef(
+      id: person.id,
+      name: person.name,
+      photoCount: photoCount,
+      birthDate: person.birthDate,
+      updatedAt: person.updatedAt,
+    );
   }
 
   final String id;
@@ -157,6 +170,9 @@ class ImPersonRef {
   final ImageProvider? image;
   final int? photoCount;
   final DateTime? birthDate;
+
+  /// 头像 URL 的缓存版本：换封面后必须换 key，否则旧图会一直命中缓存。
+  final DateTime? updatedAt;
 }
 
 /// 首页所需的一切。所有字段都能为空，页面必须因此也好看。
@@ -240,21 +256,42 @@ class ImLibraryData {
 
 @immutable
 class ImAlbumPhotosData {
-  const ImAlbumPhotosData({required this.photos, required this.total, required this.hasMore, this.loadingMore = false});
+  const ImAlbumPhotosData({
+    required this.photos,
+    required this.total,
+    required this.hasMore,
+    this.loadingMore = false,
+    this.loadFailed = false,
+  });
 
-  const ImAlbumPhotosData.empty() : photos = const [], total = 0, hasMore = false, loadingMore = false;
+  const ImAlbumPhotosData.empty()
+    : photos = const [],
+      total = 0,
+      hasMore = false,
+      loadingMore = false,
+      loadFailed = false;
 
   final List<ImPhotoRef> photos;
   final int total;
   final bool hasMore;
   final bool loadingMore;
 
-  ImAlbumPhotosData copyWith({List<ImPhotoRef>? photos, int? total, bool? hasMore, bool? loadingMore}) {
+  /// 首屏读取失败（数据库未就绪 / 超时）：详情页要显示重试，而不是空态。
+  final bool loadFailed;
+
+  ImAlbumPhotosData copyWith({
+    List<ImPhotoRef>? photos,
+    int? total,
+    bool? hasMore,
+    bool? loadingMore,
+    bool? loadFailed,
+  }) {
     return ImAlbumPhotosData(
       photos: photos ?? this.photos,
       total: total ?? this.total,
       hasMore: hasMore ?? this.hasMore,
       loadingMore: loadingMore ?? this.loadingMore,
+      loadFailed: loadFailed ?? this.loadFailed,
     );
   }
 }

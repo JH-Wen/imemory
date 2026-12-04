@@ -49,6 +49,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
   late final Set<String> _favorites;
   var _expanded = false;
   var _currentId = '';
+  var _closing = false;
 
   ImPhotoRef get _photo => _photos[_index];
 
@@ -81,7 +82,7 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
     }
     final live = widget.livePhotos?.value ?? const <ImPhotoRef>[];
     if (live.isEmpty) {
-      _close();
+      _closeAfterClearing();
       return;
     }
     final kept = live.indexWhere((photo) => photo.id == _currentId);
@@ -103,6 +104,24 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
     } else {
       Navigator.of(context).maybePop();
     }
+  }
+
+  /// 最后一张照片被隐藏时先清空画面，再连同查看器上方的弹层一起关闭。
+  /// 只调 maybePop 会先关掉「更多」菜单或删除确认框，下面的查看器还留着旧照片。
+  void _closeAfterClearing() {
+    if (_closing) {
+      return;
+    }
+    _closing = true;
+    setState(() => _photos = const []);
+    final route = ModalRoute.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (route == null) {
+      _close();
+      return;
+    }
+    navigator.popUntil((current) => current == route);
+    _close();
   }
 
   void _toggleFavorite() {
@@ -169,9 +188,15 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                       minScale: 1,
                       maxScale: 4,
                       child: Center(
-                        // 视频交给上游的播放器，图片仍是原来的全屏照片；测试里的演示数据没有视频。
+                        // 实时列表变短时，同一位置可能换成另一段视频；key 让播放器重建，
+                        // 否则 Flutter 会复用旧播放器状态，画面还停在被隐藏的上一段。
                         child: photo.isVideo && photo.asset != null
-                            ? NativeVideoViewer(asset: photo.asset!, image: image, isCurrent: index == _index)
+                            ? NativeVideoViewer(
+                                key: ValueKey('im-video-${photo.id}'),
+                                asset: photo.asset!,
+                                image: image,
+                                isCurrent: index == _index,
+                              )
                             : image,
                       ),
                     ),
@@ -182,7 +207,10 @@ class _ImViewerPageState extends State<ImViewerPage> with SingleTickerProviderSt
                       left: 0,
                       right: 0,
                       bottom: sheet + 8,
-                      child: SizedBox(height: 112, child: VideoControls(videoPlayerName: photo.id)),
+                      child: SizedBox(
+                        height: 112,
+                        child: VideoControls(key: ValueKey('im-video-controls-${photo.id}'), videoPlayerName: photo.id),
+                      ),
                     ),
                 ],
               );

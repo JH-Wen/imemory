@@ -51,7 +51,12 @@ class ImHomePage extends StatelessWidget {
         bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxHeight < 730;
+            final height = constraints.maxHeight;
+            final compact = height < 730;
+            // 横屏 / 分屏时空间先让给主视觉：不够高就收起最近照片条，再收起金句，
+            // 否则标题、照片条和底栏会把中间的照片压到 0 高度并触发 RenderFlex overflow。
+            final showRecent = data.recent.isNotEmpty && height >= 560;
+            final showHeadline = height >= 420;
             return Stack(
               children: [
                 Column(
@@ -67,11 +72,12 @@ class ImHomePage extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            ImReveal(
-                              index: 1,
-                              child: _HomeHeadline(data: data, strings: strings),
-                            ),
-                            const SizedBox(height: ImSpace.lg),
+                            if (showHeadline)
+                              ImReveal(
+                                index: 1,
+                                child: _HomeHeadline(data: data, strings: strings),
+                              ),
+                            if (showHeadline) const SizedBox(height: ImSpace.lg),
                             Expanded(
                               child: ImReveal(
                                 index: 2,
@@ -92,7 +98,7 @@ class ImHomePage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (data.recent.isNotEmpty)
+                    if (showRecent)
                       ImReveal(
                         index: 3,
                         child: _RecentStrip(

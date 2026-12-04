@@ -252,7 +252,9 @@ class ImAlbumDetailPage extends StatelessWidget {
     required this.photos,
     this.loading = false,
     this.loadingMore = false,
+    this.loadFailed = false,
     this.onLoadMore,
+    this.onRetry,
     this.onBack,
     this.onAddPhotos,
     this.onOpenPhotos,
@@ -262,7 +264,11 @@ class ImAlbumDetailPage extends StatelessWidget {
   final List<ImPhotoRef> photos;
   final bool loading;
   final bool loadingMore;
+
+  /// 首屏读取失败：显示重试，而不是把有内容的相册画成空。
+  final bool loadFailed;
   final VoidCallback? onLoadMore;
+  final VoidCallback? onRetry;
   final VoidCallback? onBack;
   final VoidCallback? onAddPhotos;
   final void Function(List<ImPhotoRef> photos, int index)? onOpenPhotos;
@@ -392,6 +398,8 @@ class ImAlbumDetailPage extends StatelessWidget {
                       child: Center(child: ImSpinner()),
                     ),
                   )
+                else if (photos.isEmpty && loadFailed)
+                  SliverToBoxAdapter(child: ImRetryState(onRetry: onRetry ?? () {}))
                 else if (photos.isEmpty)
                   SliverToBoxAdapter(child: _AlbumEmpty(onAddPhotos: onAddPhotos))
                 else

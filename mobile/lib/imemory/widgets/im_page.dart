@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
@@ -196,6 +197,38 @@ class ImSectionLabel extends StatelessWidget {
         const Expanded(child: ImRule()),
         if (trailing != null) ...[const SizedBox(width: ImSpace.sm), trailing!],
       ],
+    );
+  }
+}
+
+/// 首屏读取失败时的统一提示：一个图标、一句说明、一个重试按钮。
+/// 时光流与相册 / 人物详情共用，避免把数据库故障画成空态。
+class ImRetryState extends StatelessWidget {
+  const ImRetryState({super.key, required this.onRetry, this.padding = const EdgeInsets.all(ImSpace.huge)});
+
+  final VoidCallback onRetry;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return Padding(
+      padding: padding,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ImIcon(ImGlyph.refresh, size: 30, color: colors.inkFaint),
+          const SizedBox(height: ImSpace.lg),
+          Text(
+            strings('common.failed'),
+            textAlign: TextAlign.center,
+            style: ImType.bodySmall.copyWith(color: colors.inkSoft),
+          ),
+          const SizedBox(height: ImSpace.lg),
+          FilledButton(onPressed: onRetry, child: Text(strings('common.retry'))),
+        ],
+      ),
     );
   }
 }
