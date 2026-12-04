@@ -293,6 +293,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('核验失败后重试发现全部不可见时关闭查看器', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final photos = [ImPhotoRef(id: 'a', remoteId: 'a', image: pixel, createdAt: DateTime(2024))];
+    final gate = StreamController<Set<String>>();
+    addTearDown(gate.close);
+    var closed = false;
+    var attempt = 0;
+
+    await tester.pumpWidget(
+      host(
+        ImLiveViewer(photos: photos, onClose: () => closed = true),
+        overrides: [
+          imHiddenAssetIdsProvider.overrideWith((ref, key) {
+            attempt++;
+            // 第一次订阅先成功再报错；重试时整批已不可见。
+            return attempt == 1 ? gate.stream : Stream.value(const <String>{'a'});
+          }),
+        ],
+      ),
+    );
+    await tester.pump();
+    gate.add(const <String>{});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ImViewerPage), findsOneWidget);
+
+    gate.addError(StateError('visibility failed'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('重试'), findsOneWidget);
+
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // 回归：失败占位卸载过查看器，重试拿到空列表时曾新建空页面而留下空白路由。
+    expect(closed, isTrue);
+    expect(find.byType(ImViewerPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('首帧核验发现全部不可见时关闭查看器而不是留空白页', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));

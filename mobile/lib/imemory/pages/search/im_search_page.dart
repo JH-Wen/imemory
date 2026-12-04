@@ -91,6 +91,21 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('search.soon'))));
   }
 
+  /// 可见性核验失败时，列表上的缩略图可能已不可信：给一行失败提示和重试。
+  Widget _visibilityFailed(ImStrings strings, ImColors colors, VoidCallback onRetry) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(strings('common.failed'), style: ImType.caption.copyWith(color: colors.inkSoft)),
+          ),
+          TextButton(onPressed: onRetry, child: Text(strings('common.retry'))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = ImStrings.of(context);
@@ -252,9 +267,17 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                   child: Center(child: ImSpinner()),
                 ),
               )
-            else if (results.isEmpty)
-              SliverToBoxAdapter(child: _SearchEmpty(query: _query))
-            else ...[
+            else if (results.isEmpty) ...[
+              if (provider != null && data.loadFailed)
+                SliverToBoxAdapter(
+                  child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
+                ),
+              SliverToBoxAdapter(child: _SearchEmpty(query: _query)),
+            ] else ...[
+              if (provider != null && data.loadFailed)
+                SliverToBoxAdapter(
+                  child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
+                ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),

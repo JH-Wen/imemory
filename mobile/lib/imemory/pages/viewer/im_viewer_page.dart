@@ -104,6 +104,8 @@ class _ImLiveViewerState extends ConsumerState<ImLiveViewer> {
     // Riverpod 2 会在 AsyncError 里保留上一次成功值：先判错误，
     // 否则「核验成功过一次、随后查询失败」仍会继续展示上次放行的旧照片。
     if (remoteAsync.hasError || localAsync.hasError) {
+      // 原来画过的查看器已被失败占位替换；重试若发现全部不可见，仍应走关闭逻辑。
+      _rendered = false;
       return _ViewerGuard(failed: true, onRetry: retry);
     }
     final hiddenRemote = remoteAsync.valueOrNull;
@@ -256,14 +258,26 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   }
 
   @override
+  void deactivate() {
+    // 实况播放中退出：在 element 卸载前停掉，别在 dispose 阶段写 provider。
+    _stopMotion();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
-    if (_motionPlayingId != null) {
-      // dispose 时 element 已卸载，ref 不能再读；用 initState 里存下的 notifier。
-      _motion.playing = false;
-    }
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 先清本地标记，`isPlayingMotionVideoProvider` 的监听回调就不会再 setState。
+  void _stopMotion() {
+    if (_motionPlayingId == null) {
+      return;
+    }
+    _motionPlayingId = null;
+    _motion.playing = false;
   }
 
   @override

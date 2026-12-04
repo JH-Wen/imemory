@@ -194,7 +194,7 @@ class ImemoryPersonPage extends ConsumerWidget {
       loadFailed: data.loadFailed,
       onRetry: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imPersonPhotosProvider(person.id).notifier).loadMore()),
-      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index, includeArchive: false)),
     );
   }
 }

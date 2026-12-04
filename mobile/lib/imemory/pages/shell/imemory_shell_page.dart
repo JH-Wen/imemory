@@ -37,7 +37,7 @@ class ImemoryShellPage extends ConsumerWidget {
         openFavorites: () =>
             unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.favorites))),
         openSettings: () => unawaited(openIm(context, const ImSettingsPage())),
-        openPhoto: (photos, index) => unawaited(openImViewer(context, photos, index)),
+        openPhoto: (photos, index) => unawaited(openImViewer(context, photos, index, includeArchive: false)),
         openMemory: (memory) => unawaited(openImViewer(context, memory.photos, 0)),
         setUpBackup: readOnly ? null : () => unawaited(context.pushRoute(const BackupRoute())),
       ),

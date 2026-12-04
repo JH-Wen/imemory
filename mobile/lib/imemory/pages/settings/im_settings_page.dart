@@ -460,14 +460,15 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
   }
 
   Future<void> _signOut() async {
+    // 注销请求等待期间用户可能按返回离开设置页；先取应用级路由器，
+    // 完成后的跳转不依赖页面是否还挂载，否则会停在一个已注销的首页。
+    final router = context.router;
     final auth = ref.read(authProvider.notifier);
     final websocket = ref.read(websocketProvider.notifier);
     await auth.logout();
     // 上游 TabShell 退出时会断开 socket；不然后面在同一进程换账号登录，
     // connect() 会因旧 socket 仍是 active 而直接返回。先取 notifier，避免页面销毁后读 ref。
     websocket.disconnect();
-    if (mounted) {
-      unawaited(context.router.replaceAll([const LoginRoute()]));
-    }
+    unawaited(router.replaceAll([const LoginRoute()]));
   }
 }

@@ -115,7 +115,12 @@ Future<void> _waitForTimeline(TimelineService service) async {
 class _TimelineRevision extends AutoDisposeNotifier<int> {
   @override
   int build() {
-    final subscription = EventStream.shared.listen<TimelineReloadEvent>((_) => state++);
+    final subscription = EventStream.shared.listen<TimelineReloadEvent>((_) {
+      // 回忆查询是一次性读取：时间线变化后要让首页重新取一次，
+      // 否则封面被锁定 / 删除后首页仍显示旧照片，直到回忆 provider 因别的原因失效。
+      ref.invalidate(memoryLaneProvider);
+      state++;
+    });
     ref.onDispose(subscription.cancel);
     return 0;
   }
@@ -650,6 +655,9 @@ class ImSearchResultsNotifier
   /// 否则新订阅会把已永久删除的上一页照片当成「尚未同步」而重新放出来。
   final Set<String> _knownRemote = {};
 
+  /// 可见性订阅本身报错（数据库故障）时，列表上的旧缩略图不能再假装可信。
+  var _visibilityFailed = false;
+
   @override
   Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
     // invalidate 之后可能复用同一个 notifier 重新 build；旧回调置过的标记必须复位，
@@ -682,6 +690,7 @@ class ImSearchResultsNotifier
     _all.clear();
     _hiddenIds = const {};
     _knownRemote.clear();
+    _visibilityFailed = false;
     try {
       final result = await ref.watch(searchServiceProvider).search(filter, 1);
       // 页面已经离开或这一代请求已被新查询取代：不要再订阅数据库、也不要写回结果。
@@ -707,6 +716,7 @@ class ImSearchResultsNotifier
       total: visible.length,
       hasMore: _nextPage != null,
       loadingMore: loadingMore,
+      loadFailed: _visibilityFailed,
     );
   }
 
@@ -719,15 +729,37 @@ class ImSearchResultsNotifier
       return;
     }
     final ids = _all.map((photo) => photo.remoteId).whereType<String>().toList(growable: false);
-    _hidden = watchHiddenAssetIds(
-      ref.read(driftProvider),
-      ids,
-      // 搜索结果是服务端刚确认的；首次同步尚未写入本地表时不能当成已删除。
-      missingIsHidden: false,
-      // 搜索查询本身排除了归档照片（display.isArchive == false），归档后应从结果里消失。
-      includeArchive: false,
-      seen: _knownRemote,
-    ).listen(_applyHidden);
+    _hidden =
+        watchHiddenAssetIds(
+          ref.read(driftProvider),
+          ids,
+          // 搜索结果是服务端刚确认的；首次同步尚未写入本地表时不能当成已删除。
+          missingIsHidden: false,
+          // 搜索查询本身排除了归档照片（display.isArchive == false），归档后应从结果里消失。
+          includeArchive: false,
+          seen: _knownRemote,
+        ).listen(
+          _applyHidden,
+          // 数据库故障时订阅会终止：不能把上一次的隐藏集合当成最新结果继续展示。
+          onError: (Object error, StackTrace stack) {
+            if (_disposed) {
+              return;
+            }
+            debugPrint('imemory: search visibility failed: $error\n$stack');
+            _visibilityFailed = true;
+            _publish();
+          },
+        );
+  }
+
+  /// 可见性订阅失败后重新核对；成功后清除失败标记。
+  void retryVisibility() {
+    if (_disposed) {
+      return;
+    }
+    _visibilityFailed = false;
+    _watchHidden();
+    _publish();
   }
 
   void _applyHidden(Set<String> hiddenIds) {
@@ -736,6 +768,7 @@ class ImSearchResultsNotifier
     }
     // 整批替换即可：监听结果已经包含「行不存在」的 ID，恢复可见时也会从集合里消失。
     _hiddenIds = hiddenIds;
+    _visibilityFailed = false;
     _publish();
   }
 
