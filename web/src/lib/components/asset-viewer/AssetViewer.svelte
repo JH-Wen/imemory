@@ -621,7 +621,7 @@
     {/if}
   </div>
 
-  {#if $slideshowState === SlideshowState.None && !showDetailPanel && !assetViewerManager.isShowEditor}
+  {#if $slideshowState === SlideshowState.None && !showDetailPanel && !assetViewerManager.isShowEditor && asset.hasMetadata && asset.fileCreatedAt}
     <div class="im-viewer-date" data-testid="im-viewer-date">
       <span class="im-viewer-date-eyebrow">iMEMORY</span>
       <span class="im-viewer-date-main">{getDateLocaleString(DateTime.fromISO(asset.fileCreatedAt))}</span>

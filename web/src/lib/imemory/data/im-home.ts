@@ -3,7 +3,9 @@ import { getAssetMediaUrl } from '#lib/utils.ts';
 import {
   AssetMediaSize,
   AssetOrder,
+  AssetVisibility,
   getAssetStatistics,
+  getMyCalendarHeatmap,
   getTimeBucket,
   getTimeBuckets,
   type AssetResponseDto,
@@ -25,6 +27,11 @@ export type ImHomeStats = {
   favorites: number;
 };
 
+export type ImHomePulse = {
+  key: string;
+  count: number;
+};
+
 const toHomeAsset = (asset: AssetResponseDto): ImHomeAsset => ({
   id: asset.id,
   thumbnail: getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Thumbnail, cacheKey: asset.thumbhash }),
@@ -43,7 +50,11 @@ const toHomeAsset = (asset: AssetResponseDto): ImHomeAsset => ({
 拿够数量就停；首页不需要完整时间线，也不需要分页游标。
 */
 export async function loadRecentAssets(limit = 24): Promise<ImHomeAsset[]> {
-  const buckets = await getTimeBuckets({ ...authManager.params, order: AssetOrder.Desc });
+  const buckets = await getTimeBuckets({
+    ...authManager.params,
+    order: AssetOrder.Desc,
+    visibility: AssetVisibility.Timeline,
+  });
   const assets: ImHomeAsset[] = [];
 
   for (const bucket of buckets) {
@@ -55,6 +66,7 @@ export async function loadRecentAssets(limit = 24): Promise<ImHomeAsset[]> {
       ...authManager.params,
       timeBucket: bucket.timeBucket,
       order: AssetOrder.Desc,
+      visibility: AssetVisibility.Timeline,
     });
 
     for (let index = 0; index < response.id.length && assets.length < limit; index++) {
@@ -85,6 +97,25 @@ export async function loadHomeStats(): Promise<ImHomeStats> {
   const [all, favorites] = await Promise.all([getAssetStatistics({}), getAssetStatistics({ isFavorite: true })]);
 
   return { total: all.total, favorites: favorites.total };
+}
+
+/**
+最近七天的上传量。首页只取了 36 张照片，用它统计会把繁忙的一天截断，
+所以改走日历热力图接口拿准确计数。
+*/
+export async function loadWeekPulse(): Promise<ImHomePulse[]> {
+  const today = new Date();
+  const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 6));
+  const iso = (date: Date) => date.toISOString().slice(0, 10);
+  const response = await getMyCalendarHeatmap({ $from: iso(start), to: iso(today) });
+  const counts = new Map(response.series.map((entry) => [entry.date.slice(0, 10), entry.count]));
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(start);
+    date.setUTCDate(start.getUTCDate() + index);
+    const key = iso(date);
+    return { key, count: counts.get(key) ?? 0 };
+  });
 }
 
 export { toHomeAsset };

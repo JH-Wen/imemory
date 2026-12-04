@@ -93,6 +93,7 @@
   --im-overlay: rgb(43 36 26 / 0.7);
   --im-viewer: #17140f;
   --im-on-sage: #fffdf8;
+  --im-on-photo: #fffdf8;
   --im-shadow: rgb(74 59 38 / 0.15);
   --im-shadow-card: 0 18px 34px -8px rgb(74 59 38 / 0.08), 0 2px 8px rgb(74 59 38 / 0.04);
   --im-shadow-float: 0 14px 30px -6px rgb(74 59 38 / 0.14), 0 2px 6px rgb(74 59 38 / 0.06);
@@ -225,6 +226,7 @@
   --im-overlay: rgb(8 7 5 / 0.72);
   --im-viewer: #0d0c0a;
   --im-on-sage: #14201a;
+  --im-on-photo: #fffdf8;
   --im-shadow: rgb(0 0 0 / 0.4);
   --im-shadow-card: 0 18px 34px -8px rgb(0 0 0 / 0.32), 0 2px 8px rgb(0 0 0 / 0.2);
   --im-shadow-float: 0 14px 30px -6px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.24);

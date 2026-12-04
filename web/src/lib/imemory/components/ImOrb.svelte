@@ -17,6 +17,8 @@
   class:im-orb-hidden={hidden}
   aria-label={hint}
   title={hint}
+  inert={hidden}
+  tabindex={hidden ? -1 : 0}
   {onclick}
 >
   <span class="im-orb-halo" aria-hidden="true"></span>

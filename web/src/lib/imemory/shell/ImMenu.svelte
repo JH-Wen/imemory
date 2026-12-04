@@ -2,6 +2,7 @@
   import ImCircleButton from '#lib/imemory/components/ImCircleButton.svelte';
   import ImIcon from '#lib/imemory/components/ImIcon.svelte';
   import ImLogo from '#lib/imemory/components/ImLogo.svelte';
+  import ImServerStatus from '#lib/imemory/components/ImServerStatus.svelte';
   import type { ImGlyph } from '#lib/imemory/design/glyphs.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
@@ -21,7 +22,7 @@
   interface Props {
     open: boolean;
     onclose: () => void;
-    onnavigate: () => void;
+    onnavigate: (event: MouseEvent, href: string) => void;
     entries: ImMenuEntry[];
     footer?: Snippet;
   }
@@ -46,7 +47,7 @@
 
   async function handleOpen() {
     await tick();
-    closeButton?.focus({ preventScroll: true });
+    closeButton?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
   }
 
   $effect(() => {
@@ -88,6 +89,10 @@
 
   function handlePointerDown(event: PointerEvent) {
     if (event.button !== 0) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('a, button, input, [data-no-drag]')) {
       return;
     }
     dragging = true;
@@ -157,8 +162,16 @@
         onpointercancel={handlePointerUp}
         role="presentation"
       >
-        <ImLogo size="md" />
-        <div bind:this={closeButton} class="contents">
+        <a
+          href={Route.home()}
+          onclick={(event) => onnavigate(event, Route.home())}
+          data-no-drag
+          class="im-press rounded-full"
+          aria-label={$t('imemory_home_title')}
+        >
+          <ImLogo size="md" />
+        </a>
+        <div bind:this={closeButton} class="contents" data-no-drag>
           <ImCircleButton label={$t('close')} onclick={onclose} size={44} variant="ghost">
             <ImIcon glyph="close" size={17} />
           </ImCircleButton>
@@ -180,7 +193,7 @@
                 href={entry.href}
                 class="im-menu-row im-press"
                 data-accent={entry.accent ?? 'sage'}
-                onclick={onnavigate}
+                onclick={(event) => onnavigate(event, entry.href)}
               >
                 <span class="im-menu-chip">
                   <ImIcon glyph={entry.icon} size={21} />
@@ -205,7 +218,7 @@
 
       <a
         href={Route.userSettings()}
-        onclick={onnavigate}
+        onclick={(event) => onnavigate(event, Route.userSettings())}
         class="im-account im-press mt-3 flex items-center gap-3 rounded-[18px] px-3 py-2.5"
       >
         <span class="im-avatar">{userInitial}</span>
@@ -220,6 +233,13 @@
         {/if}
         <ImIcon glyph="leaf" size={16} class="text-(--im-ink-faint)" />
       </a>
+
+      <div class="mt-1 flex justify-end px-3">
+        <a href={Route.logout()} onclick={(event) => onnavigate(event, Route.logout())} class="im-menu-logout">
+          <ImIcon glyph="arrowUpRight" size={12} />
+          {$t('log_out')}
+        </a>
+      </div>
 
       <div class="mt-3 flex items-center gap-2">
         <div class="im-segmented" role="group" aria-label={$t('theme')}>
@@ -239,9 +259,12 @@
         </div>
       </div>
 
-      <div class="mt-4 flex items-center gap-2">
-        <span class="size-[5px] rounded-full bg-(--im-gold)"></span>
-        <span class="im-eyebrow text-[9px]">iMEMORY · MOMENTS</span>
+      <div class="mt-4 flex items-center justify-between gap-2 px-1">
+        <ImServerStatus />
+        <span class="flex items-center gap-2">
+          <span class="size-[5px] rounded-full bg-(--im-gold)"></span>
+          <span class="im-eyebrow text-[9px]">iMEMORY · MOMENTS</span>
+        </span>
       </div>
     </div>
   </div>
@@ -392,6 +415,25 @@
 
   .im-account:hover {
     background: var(--im-surface);
+  }
+
+  .im-menu-logout {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 8px;
+    border-radius: 999px;
+    color: var(--im-ink-faint);
+    font-size: 11.5px;
+    text-decoration: none;
+    transition:
+      color 160ms ease,
+      background-color 160ms ease;
+  }
+
+  .im-menu-logout:hover {
+    color: var(--im-ink);
+    background: color-mix(in srgb, var(--im-surface) 70%, transparent);
   }
 
   .im-avatar {

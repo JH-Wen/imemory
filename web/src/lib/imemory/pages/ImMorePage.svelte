@@ -116,20 +116,28 @@
     {
       title: $t('imemory_group_discover'),
       entries: [
-        {
-          href: Route.memories(),
-          icon: 'sparkle',
-          label: $t('memories'),
-          caption: $t('imemory_nav_memories_caption'),
-          tone: 'gold',
-        },
-        {
-          href: Route.map(),
-          icon: 'map',
-          label: $t('map'),
-          caption: $t('imemory_map_caption'),
-          tone: 'sage',
-        },
+        ...(preferences.memories.enabled
+          ? [
+              {
+                href: Route.memories(),
+                icon: 'sparkle' as const,
+                label: $t('memories'),
+                caption: $t('imemory_nav_memories_caption'),
+                tone: 'gold' as const,
+              },
+            ]
+          : []),
+        ...(config.map.enabled
+          ? [
+              {
+                href: Route.map(),
+                icon: 'map' as const,
+                label: $t('map'),
+                caption: $t('imemory_map_caption'),
+                tone: 'sage' as const,
+              },
+            ]
+          : []),
         {
           href: Route.places(),
           icon: 'pin',

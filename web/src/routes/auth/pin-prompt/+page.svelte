@@ -66,7 +66,7 @@
       {/if}
 
       <div class={hasPinCode ? '' : 'flex w-full items-start'}>
-        <Button type="button" color="secondary" onclick={() => goto(Route.photos())}>{$t('cancel')}</Button>
+        <Button type="button" color="secondary" onclick={() => goto(Route.home())}>{$t('cancel')}</Button>
       </div>
     </div>
   </div>

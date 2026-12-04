@@ -26,7 +26,7 @@
 <div class="flex min-h-dvh w-full flex-col text-(--im-ink)">
   <header class="flex items-center justify-between px-5 pt-5 md:px-10 md:pt-7">
     <a href="/home" data-sveltekit-preload-data="hover"><ImLogo size="md" /></a>
-    <a href="/home" class="text-[12px] text-(--im-ink-faint) hover:text-(--im-ink)">{$t('imemory_nav_more')}</a>
+    <a href="/more" class="text-[12px] text-(--im-ink-faint) hover:text-(--im-ink)">{$t('imemory_nav_more')}</a>
   </header>
 
   <div class="flex flex-1 place-content-center place-items-center px-5 py-10">

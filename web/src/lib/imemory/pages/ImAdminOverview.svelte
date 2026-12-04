@@ -19,6 +19,7 @@
   let userCount = $state<number | undefined>(undefined);
   let libraryCount = $state<number | undefined>(undefined);
   let queues = $state<QueueResponseDto[]>([]);
+  let queuesError = $state(false);
   let version = $state('');
   let loaded = $state(false);
 
@@ -92,25 +93,35 @@
     },
   ]);
 
-  const statusTone = $derived(failedJobs > 0 ? 'danger' : activeJobs + waitingJobs > 0 ? 'busy' : 'calm');
+  const statusTone = $derived(
+    queuesError ? 'unknown' : failedJobs > 0 ? 'danger' : activeJobs + waitingJobs > 0 ? 'busy' : 'calm',
+  );
 
   onMount(async () => {
-    try {
-      const [users, libraries, queueList, serverVersion] = await Promise.all([
-        searchUsers(),
-        getAllLibraries(),
-        getQueues(),
-        getServerVersion(),
-      ]);
-      userCount = users.length;
-      libraryCount = libraries.length;
-      queues = queueList;
-      version = `${serverVersion.major}.${serverVersion.minor}.${serverVersion.patch}`;
-    } catch {
-      // 总览拿不到数据时保持静默，下面的入口仍然可用
-    } finally {
-      loaded = true;
+    const [users, libraries, queueList, serverVersion] = await Promise.allSettled([
+      searchUsers(),
+      getAllLibraries(),
+      getQueues(),
+      getServerVersion(),
+    ]);
+
+    // 队列是健康信号，失败时不能伪装成「空闲」；其余计数失败只留空。
+    if (users.status === 'fulfilled') {
+      userCount = users.value.length;
     }
+    if (libraries.status === 'fulfilled') {
+      libraryCount = libraries.value.length;
+    }
+    if (queueList.status === 'fulfilled') {
+      queues = queueList.value;
+    } else {
+      queuesError = true;
+    }
+    if (serverVersion.status === 'fulfilled') {
+      version = `${serverVersion.value.major}.${serverVersion.value.minor}.${serverVersion.value.patch}`;
+    }
+
+    loaded = true;
   });
 </script>
 
@@ -120,7 +131,9 @@
       <span class="im-status-dot" aria-hidden="true"></span>
       <div>
         <div class="im-serif text-[19px] text-(--im-ink)">
-          {#if statusTone === 'danger'}
+          {#if statusTone === 'unknown'}
+            {$t('imemory_admin_status_unknown')}
+          {:else if statusTone === 'danger'}
             {$t('imemory_admin_status_failed', { values: { count: failedJobs } })}
           {:else if statusTone === 'busy'}
             {$t('imemory_admin_status_busy', { values: { count: activeJobs + waitingJobs } })}
@@ -129,7 +142,15 @@
           {/if}
         </div>
         <div class="mt-0.5 text-[11.5px] text-(--im-ink-faint)">
-          {$t('imemory_admin_status_subline')}
+          {#if statusTone === 'unknown'}
+            {$t('imemory_admin_status_subline_unknown')}
+          {:else if statusTone === 'danger'}
+            {$t('imemory_admin_status_subline_failed')}
+          {:else if statusTone === 'busy'}
+            {$t('imemory_admin_status_subline_busy')}
+          {:else}
+            {$t('imemory_admin_status_subline')}
+          {/if}
         </div>
       </div>
     </div>

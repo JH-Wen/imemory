@@ -110,10 +110,10 @@ export const createApp = (page: Page, data: MockData) => {
     },
 
     sidebar: {
-      photosLink: link('photos'),
-      favoritesLink: link('favorites'),
-      archiveLink: link('archive'),
-      trashLink: link('trash'),
+      photosLink: { click: () => page.goto(Route.photos()) },
+      favoritesLink: { click: () => page.goto(Route.favorites()) },
+      archiveLink: { click: () => page.goto(Route.archive()) },
+      trashLink: { click: () => page.goto(Route.trash()) },
     },
 
     navbar: {

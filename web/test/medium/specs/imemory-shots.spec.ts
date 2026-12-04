@@ -32,7 +32,10 @@ const portraitFiles = [
 const names = ['外婆', '小林', '阿哲', '妈妈', '健一', '美咲', '叔叔', '由纪', '爸爸', '春子', '浩二', '阿姨'];
 
 test.describe('iMemory render', () => {
-  test.skip(!!process.env.CI, 'visual baselines are rendered locally');
+  test.skip(
+    !!process.env.CI || !process.env.IMEMORY_SHOTS,
+    'set IMEMORY_SHOTS=1 locally to regenerate the design baselines',
+  );
 
   test.beforeEach(async ({ page, data }) => {
     const months = Array.from({ length: 5 }, (_, index) => ({

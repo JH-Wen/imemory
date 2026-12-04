@@ -56,9 +56,9 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `mobile/android/app/src/main/res/mipmap-*`、`drawable*/splash.png`、`drawable*/android12splash.png`、`drawable*/background.png`、`drawable/ic_launcher_*`、`values/colors.xml`、`values*-v31/styles.xml` | 启动图标与启动页换成 iMemory 光圈标记与米色背景                                                                      | 自建 APK 不应再显示 immich 图标                                                                                        | 保留生成的资源；上游换图标时重新跑 `mobile/test/imemory/showcase/icon.dart` |
 | `mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png`、`LaunchImage.imageset/*.png`、`LaunchMark.imageset/*.png`、`LaunchBackground.imageset/*.png`、`Base.lproj/LaunchScreen.storyboard` | 图标换成 iMemory 光圈；启动图换成透明底光圈与米色 / 深色背景；`LaunchImage` 保持 80pt 供小组件使用，启动页另用 `LaunchMark`，storyboard 兜底背景改为米色 | iOS 图标和启动页不应再显示 immich 的花瓣                                                                                | 同上；重新跑 `icon.dart` 时它会一并生成启动图                  |
 
-| `web/src/app.css` | 引入 `lib/imemory/design/im-theme.css`；追加 `@layer base` / `@layer utilities`：纸卡、衬线标题、时间线日期、查看器日期胶囊、搜索顶栏、设置卡、相册 hero | 让上游页面不逐页改类名也能跟随 iMemory 的纸、墨、光 | 保留 import 与两层追加；上游若重构 `app.css`，在新入口接回同样的 token |
+| `web/src/app.css` | 顶部只加两行 `@import`（`im-theme.css`、`im-app.css`），其余全部样式放在自有文件里 | 让上游页面不逐页改类名也能跟随 iMemory 的纸、墨、光 | 保留两行 import；上游若重构 `app.css`，在新入口接回同样的 import |
 | `web/src/lib/route.ts` | 新增 `Route.home()`、`Route.more()`、`Route.admin()` | 新首页 / 功能总览 / 管理总览的路由常量 | 保留三个方法；上游若改 `Route` 结构，按同样方式补 |
-| `web/src/lib/components/layouts/UserPageLayout.svelte` | 内部改为 `ImShell`（首页 + 光圈抽屉），不再渲染侧栏；`title` / `actions` / `buttons` / `sidebar` / `scrollMemory` 契约不变 | 所有用户页面共用一套新导航与页头 | 保留外壳实现；上游若新增 props，转交给 `ImShell` |
+| `web/src/lib/components/layouts/UserPageLayout.svelte` | 内部改为 `ImShell`（首页 + 光圈抽屉），不再渲染侧栏；`title` / `actions` / `buttons` / `scrollMemory` 保持原契约，`sidebar` 仍接收但不再常驻渲染（标签 / 文件夹页改在正文提供树形入口） | 所有用户页面共用一套新导航与页头 | 保留外壳实现；上游若新增 props，转交给 `ImShell` |
 | `web/src/lib/components/layouts/AdminPageLayout.svelte` | 改为 `ImShell variant="admin"`：面包屑最后一级作标题、整条路径作描述 | 管理后台与用户端同一外壳 | 同上 |
 | `web/src/lib/components/layouts/AuthPageLayout.svelte` | 改为 55/45 插画 + 纸卡布局，窄屏上下堆叠 | 登录 / 注册 / 引导统一视觉 | 保留布局；上游新增插槽时接到纸卡里 |
 | `web/src/routes/ErrorLayout.svelte` | 暖纸错误页：纸卡、可展开堆栈、首页 / 更新日志 / 日志三个入口 | 错误页也要像 iMemory | 整体保留 |
@@ -72,27 +72,14 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/routes/(user)/people/PeopleCard.svelte` | 肖像外圈渐变环（`im-person-ring`） | 人物页统一 | 同上 |
 | `web/src/lib/components/shared-components/settings/SettingAccordion.svelte` | 手风琴改为纸卡 + 图标芯片（`@mdi/js` → `ImGlyph` 映射，未知图标仍用上游 `Icon`） | 设置页统一，且不新增依赖 | 保留映射表；上游新增分区图标时补一行 |
 | `web/src/lib/components/asset-viewer/AssetViewer.svelte`、`AssetViewerNavBar.svelte` | 查看器底色改 `--im-viewer`；详情面板纸面化；关闭详情时左下显示日期 / 类型 / 分辨率胶囊；顶栏加渐隐遮罩 | 查看器是最高频页面 | 保留胶囊与类名；上游重排查看器时在新结构里补 |
-| `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 82 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
+| `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 86 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
 | `web/test/common/data.ts`、`handlers.ts` | 补 `getQueues`、`getAllLibraries`、`searchUsers`、`getAssetStatistics`、`getClusterGroupUsers` 的 mock 与示例数据 | 管理总览与首页统计需要，截图测试也依赖 | 保留新增 handler；上游重写 mock 工具时迁移 |
 
-| `web/src/app.css` | 引入 `lib/imemory/design/im-theme.css`；追加 `@layer base` / `@layer utilities`：纸卡、衬线标题、时间线日期、查看器日期胶囊、搜索顶栏、设置卡、相册 hero | 让上游页面不逐页改类名也能跟随 iMemory 的纸、墨、光 | 保留 import 与两层追加；上游若重构 `app.css`，在新入口接回同样的 token |
-| `web/src/lib/route.ts` | 新增 `Route.home()`、`Route.more()`、`Route.admin()` | 新首页 / 功能总览 / 管理总览的路由常量 | 保留三个方法；上游若改 `Route` 结构，按同样方式补 |
-| `web/src/lib/components/layouts/UserPageLayout.svelte` | 内部改为 `ImShell`（首页 + 光圈抽屉），不再渲染侧栏；`title` / `actions` / `buttons` / `sidebar` / `scrollMemory` 契约不变 | 所有用户页面共用一套新导航与页头 | 保留外壳实现；上游若新增 props，转交给 `ImShell` |
-| `web/src/lib/components/layouts/AdminPageLayout.svelte` | 改为 `ImShell variant="admin"`：面包屑最后一级作标题、整条路径作描述 | 管理后台与用户端同一外壳 | 同上 |
-| `web/src/lib/components/layouts/AuthPageLayout.svelte` | 改为 55/45 插画 + 纸卡布局，窄屏上下堆叠 | 登录 / 注册 / 引导统一视觉 | 保留布局；上游新增插槽时接到纸卡里 |
-| `web/src/routes/ErrorLayout.svelte` | 暖纸错误页：纸卡、可展开堆栈、首页 / 更新日志 / 日志三个入口 | 错误页也要像 iMemory | 整体保留 |
-| `web/src/routes/+page.ts` | 登录后落点 `/photos` → `/home` | 新首页 | 保留 |
-| `web/src/routes/auth/login/+page.ts` | 回跳兜底改为 `/home`，标题改用 `imemory_login_title` | 跟随落点 | 保留 |
-| `web/src/routes/auth/login/+page.svelte` | 分隔线加 `relative`；次要登录按钮（Passkey / OAuth）加 `im-auth-secondary` 纸面样式 | 修掉「或」浮出纸卡与黑按钮突兀 | 保留类名；上游重排按钮时在新按钮上补 |
-| `web/src/routes/admin/+page.ts`、`admin/+page.svelte` | `+page.ts` 不再重定向到系统设置；`+page.svelte` 渲染 `ImAdminOverview` | 新增管理总览页 | 保留；上游若给 `/admin` 加内容，合并进总览 |
-| `web/src/routes/(user)/photos/.../+page.svelte`、`search/.../+page.svelte`、`people/+page.svelte`、`albums/[albumId]/.../+page.svelte` | 页头、搜索顶栏、人物卡、相册 hero 的接入点，其余仍用上游组件 | 关键页面的「皮」 | 按行保留；上游重排这些区块时在新位置补同样的类 |
-| `web/src/lib/components/timeline/Month.svelte` | 日期标题改为 `im-timeline-day-title`（衬线 + 渐隐线），高度对齐页头 48px | 时间线不再像 immich | 保留类名；上游改日期行结构时在新结构上补 |
-| `web/src/lib/components/album-page/AlbumCard.svelte` | 卡片改用 `im-album-card`：纸面、14 圆角封面、衬线标题 | 相册列表统一 | 同上 |
-| `web/src/routes/(user)/people/PeopleCard.svelte` | 肖像外圈渐变环（`im-person-ring`） | 人物页统一 | 同上 |
-| `web/src/lib/components/shared-components/settings/SettingAccordion.svelte` | 手风琴改为纸卡 + 图标芯片（`@mdi/js` → `ImGlyph` 映射，未知图标仍用上游 `Icon`） | 设置页统一，且不新增依赖 | 保留映射表；上游新增分区图标时补一行 |
-| `web/src/lib/components/asset-viewer/AssetViewer.svelte`、`AssetViewerNavBar.svelte` | 查看器底色改 `--im-viewer`；详情面板纸面化；关闭详情时左下显示日期 / 类型 / 分辨率胶囊；顶栏加渐隐遮罩 | 查看器是最高频页面 | 保留胶囊与类名；上游重排查看器时在新结构里补 |
-| `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 82 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
-| `web/test/common/data.ts`、`handlers.ts` | 补 `getQueues`、`getAllLibraries`、`searchUsers`、`getAssetStatistics`、`getClusterGroupUsers` 的 mock 与示例数据 | 管理总览与首页统计需要，截图测试也依赖 | 保留新增 handler；上游重写 mock 工具时迁移 |
+| `web/src/routes/auth/onboarding/+page.svelte`、`auth/change-password/+page.ts`、`auth/pin-prompt/+page.svelte` | 完成 / 取消后的落点从 `/photos` 改为 `/home` | 新首页 | 保留落点 |
+| `web/src/routes/(user)/tags/.../+page.svelte` | 父标签有照片时，子标签树改为正文里的可展开「浏览」块 | 不再有常驻侧栏后，父标签的子标签仍需可达 | 保留 details 块；上游若重排该页，在时间线上方补同样的入口 |
+| `web/src/routes/(user)/albums/page.spec.ts` | 侧栏断言改为抽屉菜单断言 | 侧栏已移除 | 保留菜单断言；上游改页面结构时同步 |
+| `web/test/medium/app.ts` | `sidebar` 页面对象改为直接 `page.goto` 目标页 | 侧栏已移除，业务用例只关心目标页 | 保留直达实现；上游若恢复侧栏可还原 |
+| `e2e/src/specs/web/websocket.e2e-spec.ts` | `#sidebar` 改为 `.im-server-status` | Server Online 移进抽屉菜单 | 保留新定位器 |
 
 ### 新增的文件
 
@@ -115,7 +102,8 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/imemory/`                 | 新网页端 UI：`design/`（token / 主题 CSS / 字形 / 字体）、`components/`（图标、纸卡、光圈、圆形按钮）、`shell/`（`ImShell` 与菜单）、`pages/`（首页、更多、管理总览）、`data/`（首页取数）。数据仍走上游的 `lib/queries` / managers / SDK |
 | `web/src/routes/(user)/home/`、`(user)/more/` | 新首页与功能总览路由（各含一个只做鉴权的 `+page.ts`）                                                                                                  |
 | `web/static/imemory/illustrations/`    | 从移动端复制的 7 张 WebP 插画，用于登录页与空状态                                                                                                              |
-| `web/test/medium/specs/imemory-shots.spec.ts` | Playwright 视觉验收：宽 / 窄 / 深色 / 登录，截图输出到 `docs/imemory/design/screenshots/web/`                                                          |
+| `web/src/lib/imemory/design/im-app.css` | iMemory 的全局基底与工具类（纸卡、衬线、时间线日期、查看器日期胶囊、搜索顶栏、设置卡、相册 hero），由 `app.css` import |
+| `web/test/medium/specs/imemory-shots.spec.ts` | Playwright 视觉验收：宽 / 窄 / 深色 / 登录，截图输出到 `docs/imemory/design/screenshots/web/`；只在 `IMEMORY_SHOTS=1` 时本地生成 |
 | `docs/imemory/design/web.md`、`design/screenshots/web/` | 网页端设计说明、导航图、功能 → 入口对照与 16 张基准截图                                                                                     |
 
 ### 仓库设置（不在文件里）
