@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { clickOutside } from '#lib/actions/click-outside.ts';
+  import NotificationPanel from '#lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
   import ImCircleButton from '#lib/imemory/components/ImCircleButton.svelte';
   import ImIcon from '#lib/imemory/components/ImIcon.svelte';
   import ImOrb from '#lib/imemory/components/ImOrb.svelte';
@@ -46,8 +48,10 @@
 
   let menuOpen = $state(false);
   let menuPushed = $state(false);
+  let showNotifications = $state(false);
 
   const isAdmin = $derived(!!authManager.user?.isAdmin);
+  const memoriesEnabled = $derived(authManager.preferences.memories.enabled);
 
   const enabledActions = $derived(
     actions
@@ -82,13 +86,17 @@
       href: Route.search(),
       accent: 'gold',
     },
-    {
-      icon: 'sparkle',
-      label: $t('memories'),
-      caption: $t('imemory_nav_memories_caption'),
-      href: Route.memories(),
-      accent: 'terracotta',
-    },
+    ...(memoriesEnabled
+      ? [
+          {
+            icon: 'sparkle' as const,
+            label: $t('memories'),
+            caption: $t('imemory_nav_memories_caption'),
+            href: Route.memories(),
+            accent: 'terracotta' as const,
+          },
+        ]
+      : []),
     {
       icon: 'bookmark',
       label: $t('favorites'),
@@ -102,7 +110,7 @@
             icon: 'shield' as const,
             label: $t('imemory_nav_admin'),
             caption: $t('imemory_admin_caption'),
-            href: Route.systemStatistics(),
+            href: Route.admin(),
             accent: 'sage' as const,
           },
         ]
@@ -196,8 +204,17 @@
     }
   }
 
-  function navigateFromMenu() {
+  function navigateFromMenu(event: MouseEvent, href: string) {
     menuOpen = false;
+    if (menuPushed && history.state?.imMemoryMenu) {
+      // 打开抽屉时压入的记录与当前页相同。直接让链接导航会留下 A → A → B，
+      // 用户从 B 返回一次仍停在 A。用目标页替换抽屉那条记录。
+      menuPushed = false;
+      history.replaceState({ ...history.state, imMemoryMenu: undefined }, '');
+      event.preventDefault();
+      void goto(href, { replaceState: true });
+      return;
+    }
     menuPushed = false;
     if (history.state?.imMemoryMenu) {
       history.replaceState({ ...history.state, imMemoryMenu: undefined }, '');
@@ -222,23 +239,18 @@
     }
   }
 
-  function handleKeydown(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) {
-        return;
-      }
-      event.preventDefault();
-      closeMenu();
-      void goto(Route.search());
-    }
-  }
+  const contentClass = $derived(
+    bare || flush
+      ? 'h-full min-h-0'
+      : scrollbar
+        ? 'im-scroll im-fade-bottom h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14'
+        : 'im-scroll-hidden h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14',
+  );
 
   const showHeader = $derived(!bare && (!!title || !!buttons || enabledActions.length > 0 || actions.length > 0));
 </script>
 
-<svelte:window onpopstate={handlePopState} onkeydown={handleKeydown} />
+<svelte:window onpopstate={handlePopState} />
 
 <ImWash accent={isAdmin ? 'gold' : 'sage'} />
 
@@ -276,6 +288,24 @@
 
       <div class="flex flex-wrap items-center justify-end gap-2">
         {#if variant === 'user'}
+          <div
+            class="relative"
+            use:clickOutside={{
+              onOutclick: () => (showNotifications = false),
+              onEscape: () => (showNotifications = false),
+            }}
+          >
+            <ImCircleButton
+              label={$t('notifications')}
+              variant="paper"
+              onclick={() => (showNotifications = !showNotifications)}
+            >
+              <ImIcon glyph="bell" size={17} />
+            </ImCircleButton>
+            {#if showNotifications}
+              <NotificationPanel />
+            {/if}
+          </div>
           <ImCircleButton label={$t('upload')} variant="paper" onclick={() => openFileUploadDialog()}>
             <ImIcon glyph="plus" size={18} />
           </ImCircleButton>
@@ -305,19 +335,9 @@
   {/if}
 
   <main id="im-content" class="relative min-h-0 flex-1" tabindex="-1" inert={menuOpen}>
-    {#if bare || flush}
-      <div class="h-full min-h-0">
-        {@render children?.()}
-      </div>
-    {:else if scrollbar}
-      <div class="im-scroll im-fade-bottom h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14" {...rest}>
-        {@render children?.()}
-      </div>
-    {:else}
-      <div class="h-full min-h-0" {...rest}>
-        {@render children?.()}
-      </div>
-    {/if}
+    <div class={contentClass} {...rest}>
+      {@render children?.()}
+    </div>
   </main>
 
   <ImMenu open={menuOpen} onclose={closeMenu} onnavigate={navigateFromMenu} {entries} />
@@ -328,5 +348,14 @@
   .im-scroll {
     scrollbar-width: thin;
     overscroll-behavior: contain;
+  }
+
+  .im-scroll-hidden {
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+  }
+
+  .im-scroll-hidden::-webkit-scrollbar {
+    display: none;
   }
 </style>

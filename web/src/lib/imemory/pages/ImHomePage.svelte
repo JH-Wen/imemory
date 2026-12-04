@@ -2,7 +2,14 @@
   import ImCircleButton from '#lib/imemory/components/ImCircleButton.svelte';
   import ImIcon from '#lib/imemory/components/ImIcon.svelte';
   import ImLogo from '#lib/imemory/components/ImLogo.svelte';
-  import { loadHomeStats, loadRecentAssets, type ImHomeAsset, type ImHomeStats } from '#lib/imemory/data/im-home.ts';
+  import {
+    loadHomeStats,
+    loadRecentAssets,
+    loadWeekPulse,
+    type ImHomeAsset,
+    type ImHomePulse,
+    type ImHomeStats,
+  } from '#lib/imemory/data/im-home.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { memoryManager } from '#lib/managers/memory-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
@@ -15,6 +22,7 @@
 
   let recent = $state<ImHomeAsset[]>([]);
   let stats = $state<ImHomeStats | undefined>(undefined);
+  let pulse = $state<ImHomePulse[]>([]);
   let loading = $state(true);
   let failed = $state(false);
   let tiltX = $state(0);
@@ -36,7 +44,10 @@
     })(),
   );
 
-  const heroMemory = $derived(memoryManager.memories.find((memory) => memory.assets.length > 0));
+  const memoriesEnabled = $derived(authManager.preferences.memories.enabled);
+  const heroMemory = $derived(
+    memoriesEnabled ? memoryManager.memories.find((memory) => memory.assets.length > 0) : undefined,
+  );
   const heroAsset = $derived(heroMemory?.assets[0] ?? recent[0]);
 
   const heroPreview = $derived(
@@ -63,32 +74,28 @@
 
   const polaroids = $derived(recent.filter((asset) => asset.id !== heroAsset?.id).slice(0, 6));
 
-  const dayPulse = $derived.by(() => {
-    const days: Array<{ key: string; label: string; count: number; isToday: boolean }> = [];
-    const now = new Date();
-    for (let offset = 6; offset >= 0; offset--) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-      const count = recent.filter((asset) => {
-        const date = new Date(asset.fileCreatedAt);
-        const assetKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        return assetKey === key;
-      }).length;
-      days.push({
-        key,
-        label: new Intl.DateTimeFormat($i18nLocale || 'en-US', { weekday: 'narrow' }).format(day),
-        count,
-        isToday: offset === 0,
-      });
-    }
-    return days;
-  });
+  const dayPulse = $derived.by(() =>
+    pulse.map((day, index) => {
+      const date = new Date(`${day.key}T12:00:00`);
+      return {
+        key: day.key,
+        label: new Intl.DateTimeFormat($i18nLocale || 'en-US', { weekday: 'narrow' }).format(date),
+        count: day.count,
+        isToday: index === pulse.length - 1,
+      };
+    }),
+  );
 
   onMount(async () => {
     try {
-      const [assets, homeStats] = await Promise.all([loadRecentAssets(36), loadHomeStats()]);
+      const [assets, homeStats, weekPulse] = await Promise.all([
+        loadRecentAssets(36),
+        loadHomeStats(),
+        loadWeekPulse(),
+      ]);
       recent = assets;
       stats = homeStats;
+      pulse = weekPulse;
     } catch {
       failed = true;
     } finally {
@@ -179,7 +186,7 @@
                 <span class="im-hero-label">{heroLabel}</span>
               </span>
 
-              <span class="absolute inset-x-5 bottom-5 flex items-end justify-between gap-4 text-(--im-on-sage)">
+              <span class="absolute inset-x-5 bottom-5 flex items-end justify-between gap-4 text-(--im-on-photo)">
                 <span class="flex flex-col">
                   <span class="text-[11px] tracking-[0.4px] opacity-80">{heroDate}</span>
                   <span class="im-serif mt-0.5 text-[22px] leading-tight">{heroLabel}</span>
@@ -420,7 +427,7 @@
     height: 30px;
     border-radius: 999px;
     background: rgb(23 20 15 / 0.34);
-    color: var(--im-on-sage);
+    color: var(--im-on-photo);
     backdrop-filter: blur(10px);
     border: 0.8px solid rgb(255 253 248 / 0.22);
   }
