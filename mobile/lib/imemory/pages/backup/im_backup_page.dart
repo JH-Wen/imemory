@@ -1,0 +1,724 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_format.dart';
+import 'package:immich_mobile/imemory/design/im_motion.dart';
+import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/providers/im_backup_providers.dart';
+import 'package:immich_mobile/imemory/widgets/im_controls.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
+import 'package:immich_mobile/imemory/widgets/im_paper.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/permission.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:immich_mobile/routing/router.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+/// 备份页的纯 UI。
+///
+/// 焦点只有一枚：中间那圈进度。总数、已备份、待备份是三枚并列的数字，
+/// 状态一行字 + 同尺寸的图标说清楚「在做什么」。权限与高级选项默认折叠，
+/// 想管的时候再展开。
+class ImBackupScreen extends StatelessWidget {
+  const ImBackupScreen({
+    super.key,
+    required this.summary,
+    this.uploads = const [],
+    this.selectedAlbums = 0,
+    this.notificationGranted = true,
+    this.batteryGranted = true,
+    this.showPermissions = false,
+    this.permissionsOpen = false,
+    this.busy = false,
+    this.onBack,
+    this.onOpenOptions,
+    this.onOpenAlbums,
+    this.onOpenUploads,
+    this.onTogglePermissions,
+    this.onStart,
+    this.onStop,
+    this.onEnable,
+    this.onNotification,
+    this.onBattery,
+  });
+
+  final ImBackupSummary summary;
+  final List<ImBackupUpload> uploads;
+  final int selectedAlbums;
+  final bool notificationGranted;
+  final bool batteryGranted;
+  final bool showPermissions;
+  final bool permissionsOpen;
+  final bool busy;
+  final VoidCallback? onBack;
+  final VoidCallback? onOpenOptions;
+  final VoidCallback? onOpenAlbums;
+  final VoidCallback? onOpenUploads;
+  final VoidCallback? onTogglePermissions;
+  final VoidCallback? onStart;
+  final VoidCallback? onStop;
+  final VoidCallback? onEnable;
+  final VoidCallback? onNotification;
+  final VoidCallback? onBattery;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = ImStrings.of(context);
+    return ImPage(
+      title: strings('backup.title'),
+      eyebrow: 'iMEMORY · BACKUP',
+      onBack: onBack,
+      padding: false,
+      actions: [
+        if (onOpenOptions != null)
+          ImCircleButton(
+            icon: const ImIcon(ImGlyph.more, size: 19),
+            onTap: onOpenOptions,
+            semanticLabel: strings('backup.options'),
+          ),
+      ],
+      child: ImScrollFade(
+        leading: 10,
+        trailing: 0,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          children: [
+            _HeroCard(summary: summary, busy: busy, onStart: onStart, onStop: onStop, onEnable: onEnable),
+            if (summary.error) ...[
+              const SizedBox(height: ImSpace.lg),
+              _ErrorCard(message: strings('backup.errorSync')),
+            ],
+            if (uploads.isNotEmpty) ...[
+              const SizedBox(height: ImSpace.lg),
+              _UploadsCard(uploads: uploads, onOpen: onOpenUploads),
+            ],
+            const SizedBox(height: ImSpace.lg),
+            ImPaper(
+              padding: EdgeInsets.zero,
+              child: ImActionRow(
+                icon: ImGlyph.photo,
+                title: strings('backup.albums'),
+                subtitle: selectedAlbums == 0
+                    ? strings('backup.noSelection')
+                    : strings('backup.albumCount', args: {'n': selectedAlbums}),
+                onTap: onOpenAlbums,
+                trailing: ImStatusPill(
+                  icon: selectedAlbums == 0 ? ImGlyph.plus : ImGlyph.check,
+                  label: selectedAlbums == 0 ? strings('backup.chooseAlbums') : '$selectedAlbums',
+                  color: selectedAlbums == 0 ? context.im.inkSoft : context.im.sageDeep,
+                ),
+              ),
+            ),
+            if (showPermissions) ...[
+              const SizedBox(height: ImSpace.lg),
+              _PermissionsCard(
+                open: permissionsOpen,
+                notificationGranted: notificationGranted,
+                batteryGranted: batteryGranted,
+                onToggle: onTogglePermissions,
+                onNotification: onNotification,
+                onBattery: onBattery,
+              ),
+            ],
+            if (onOpenUploads != null) ...[
+              const SizedBox(height: ImSpace.md),
+              Center(
+                child: TextButton.icon(
+                  onPressed: onOpenUploads,
+                  icon: ImIcon(ImGlyph.info, size: 15, color: context.im.inkSoft),
+                  label: Text(strings('backup.viewUploads')),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({required this.summary, required this.busy, this.onStart, this.onStop, this.onEnable});
+
+  final ImBackupSummary summary;
+  final bool busy;
+  final VoidCallback? onStart;
+  final VoidCallback? onStop;
+  final VoidCallback? onEnable;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    final percent = summary.total <= 0 ? 0 : (summary.ratio * 100).round();
+    final running = summary.processing > 0 || summary.syncing;
+
+    final (statusIcon, statusText) = _status(strings, running);
+    final action = _action(context, strings);
+
+    return ImPaper(
+      padding: const EdgeInsets.fromLTRB(ImSpace.xl, ImSpace.xl, ImSpace.xl, ImSpace.xl),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (busy || running)
+                SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: ImSpinner(size: 15, color: summary.error ? colors.terracotta : colors.sageDeep),
+                )
+              else
+                ImIcon(
+                  statusIcon,
+                  size: 15,
+                  color: summary.error ? colors.terracottaDeep : colors.sageDeep,
+                  strokeWidth: 1.7,
+                ),
+              const SizedBox(width: ImSpace.sm),
+              Flexible(
+                child: Text(
+                  statusText,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  style: ImType.bodySmall.copyWith(
+                    color: summary.error ? colors.terracottaDeep : colors.inkSoft,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: ImSpace.xl),
+          ImProgressRing(
+            value: summary.isComplete ? 1 : summary.ratio,
+            size: 152,
+            stroke: 8,
+            color: summary.error ? colors.terracotta : colors.sage,
+            semanticLabel: strings('backup.title'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  summary.total <= 0 ? '—' : '$percent',
+                  style: ImType.numeral.copyWith(color: colors.ink, fontSize: 42, height: 1),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  summary.isComplete ? strings('backup.done') : '%',
+                  style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: ImSpace.xl),
+          Row(
+            children: [
+              Expanded(
+                child: _Count(value: imCount(summary.total), label: strings('backup.total')),
+              ),
+              const _CountDivider(),
+              Expanded(
+                child: _Count(value: imCount(summary.backedUp), label: strings('backup.done')),
+              ),
+              const _CountDivider(),
+              Expanded(
+                child: _Count(value: imCount(summary.remaining), label: strings('backup.left')),
+              ),
+            ],
+          ),
+          if (summary.failed > 0) ...[
+            const SizedBox(height: ImSpace.md),
+            Text(
+              strings('backup.failed', args: {'n': summary.failed}),
+              style: ImType.caption.copyWith(color: colors.terracottaDeep),
+            ),
+          ],
+          const SizedBox(height: ImSpace.xxl),
+          SizedBox(width: double.infinity, child: action),
+        ],
+      ),
+    );
+  }
+
+  (ImGlyph, String) _status(ImStrings strings, bool running) {
+    if (!summary.enabled) {
+      return (ImGlyph.pause, strings('backup.off'));
+    }
+    if (summary.error) {
+      return (ImGlyph.refresh, strings('backup.errorSync'));
+    }
+    if (summary.processing > 0) {
+      return (ImGlyph.clock, strings('backup.preparingCount', args: {'n': summary.processing}));
+    }
+    if (running) {
+      return (ImGlyph.refresh, strings('backup.checking'));
+    }
+    if (summary.failed > 0) {
+      return (ImGlyph.refresh, strings('backup.failed', args: {'n': summary.failed}));
+    }
+    if (summary.isComplete) {
+      return (ImGlyph.check, strings('backup.complete', args: {'n': imCount(summary.total)}));
+    }
+    if (summary.hasData && summary.remaining > 0) {
+      return (ImGlyph.cloud, strings('backup.remaining', args: {'n': imCount(summary.remaining)}));
+    }
+    return (ImGlyph.cloud, strings('backup.unknown'));
+  }
+
+  Widget _action(BuildContext context, ImStrings strings) {
+    final colors = context.im;
+    if (!summary.enabled) {
+      return FilledButton.icon(
+        onPressed: busy ? null : onEnable,
+        icon: const ImIcon(ImGlyph.play, size: 15, color: Color(0xFFFFFDF8)),
+        label: Text(strings('backup.enable')),
+      );
+    }
+    if (summary.processing > 0 || summary.syncing || summary.isRunning) {
+      return OutlinedButton.icon(
+        onPressed: busy ? null : onStop,
+        icon: ImIcon(ImGlyph.pause, size: 15, color: colors.inkSoft),
+        label: Text(strings('backup.stop')),
+      );
+    }
+    if (summary.hasData && summary.remaining == 0) {
+      return FilledButton.icon(
+        onPressed: null,
+        icon: ImIcon(ImGlyph.check, size: 15, color: colors.inkFaint),
+        label: Text(strings('backup.allDone')),
+      );
+    }
+    return FilledButton.icon(
+      onPressed: busy ? null : onStart,
+      icon: const ImIcon(ImGlyph.play, size: 15, color: Color(0xFFFFFDF8)),
+      label: Text(strings('backup.start')),
+    );
+  }
+}
+
+class _Count extends StatelessWidget {
+  const _Count({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(value, style: ImType.numeralSmall.copyWith(color: colors.ink, fontSize: 20)),
+        const SizedBox(height: 3),
+        Text(label, style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5)),
+      ],
+    );
+  }
+}
+
+class _CountDivider extends StatelessWidget {
+  const _CountDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 0.8, height: 30, color: context.im.line.withValues(alpha: 0.7));
+  }
+}
+
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return ImPaper(
+      padding: const EdgeInsets.all(ImSpace.lg),
+      color: colors.terracottaWash.withValues(alpha: colors.brightness == Brightness.dark ? 0.55 : 0.75),
+      border: false,
+      shadow: false,
+      child: Row(
+        children: [
+          ImIcon(ImGlyph.refresh, size: 18, color: colors.terracottaDeep),
+          const SizedBox(width: ImSpace.md),
+          Expanded(
+            child: Text(message, style: ImType.bodySmall.copyWith(color: colors.terracottaDeep, height: 1.45)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UploadsCard extends StatelessWidget {
+  const _UploadsCard({required this.uploads, this.onOpen});
+
+  final List<ImBackupUpload> uploads;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return ImPaper(
+      padding: const EdgeInsets.all(ImSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(strings('backup.current'), style: ImType.headline.copyWith(color: colors.ink, fontSize: 13.5)),
+              const Spacer(),
+              if (onOpen != null)
+                ImPress(
+                  onTap: onOpen,
+                  borderRadius: ImRadius.brPill,
+                  child: Text(strings('common.seeAll'), style: ImType.caption.copyWith(color: colors.sageDeep)),
+                ),
+            ],
+          ),
+          const SizedBox(height: ImSpace.md),
+          for (final upload in uploads.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: ImSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          upload.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ImType.bodySmall.copyWith(color: colors.ink, fontSize: 12.5),
+                        ),
+                      ),
+                      const SizedBox(width: ImSpace.sm),
+                      Text(upload.speed, style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(ImRadius.pill),
+                    child: LinearProgressIndicator(
+                      value: upload.failed ? 1 : upload.progress.clamp(0.0, 1.0),
+                      minHeight: 4,
+                      backgroundColor: colors.surfaceMuted,
+                      valueColor: AlwaysStoppedAnimation(upload.failed ? colors.terracotta : colors.sage),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionsCard extends StatelessWidget {
+  const _PermissionsCard({
+    required this.open,
+    required this.notificationGranted,
+    required this.batteryGranted,
+    this.onToggle,
+    this.onNotification,
+    this.onBattery,
+  });
+
+  final bool open;
+  final bool notificationGranted;
+  final bool batteryGranted;
+  final VoidCallback? onToggle;
+  final VoidCallback? onNotification;
+  final VoidCallback? onBattery;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return ImPaper(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ImActionRow(
+            icon: ImGlyph.lock,
+            title: strings('backup.permissions'),
+            subtitle: open ? null : strings('backup.permissionNote'),
+            onTap: onToggle,
+            showChevron: false,
+            trailing: AnimatedRotation(
+              turns: open ? 0.5 : 0,
+              duration: ImMotion.resolve(context, ImMotion.fast),
+              child: ImIcon(ImGlyph.chevronDown, size: 15, color: colors.inkFaint),
+            ),
+          ),
+          AnimatedSize(
+            duration: ImMotion.resolve(context, ImMotion.base),
+            curve: ImMotion.enter,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.lg, 0, ImSpace.lg, ImSpace.md),
+                    child: Column(
+                      children: [
+                        _PermissionRow(
+                          icon: ImGlyph.bell,
+                          title: strings('backup.notification'),
+                          granted: notificationGranted,
+                          onTap: onNotification,
+                        ),
+                        const SizedBox(height: ImSpace.sm),
+                        _PermissionRow(
+                          icon: ImGlyph.cloud,
+                          title: strings('backup.battery'),
+                          granted: batteryGranted,
+                          onTap: onBattery,
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionRow extends StatelessWidget {
+  const _PermissionRow({required this.icon, required this.title, required this.granted, this.onTap});
+
+  final ImGlyph icon;
+  final String title;
+  final bool granted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return ImPress(
+      onTap: granted ? null : onTap,
+      borderRadius: BorderRadius.circular(ImRadius.md),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: ImSpace.md, vertical: ImSpace.sm),
+        decoration: BoxDecoration(
+          color: colors.surfaceMuted.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(ImRadius.md),
+        ),
+        child: Row(
+          children: [
+            ImIcon(icon, size: 16, color: granted ? colors.sageDeep : colors.inkSoft),
+            const SizedBox(width: ImSpace.sm),
+            Expanded(
+              child: Text(title, style: ImType.bodySmall.copyWith(color: colors.ink, fontSize: 13)),
+            ),
+            if (granted)
+              ImStatusPill(
+                icon: ImGlyph.check,
+                label: strings('backup.allowed'),
+                color: colors.sageDeep,
+                background: colors.sageWash,
+              )
+            else ...[
+              ImStatusPill(
+                icon: ImGlyph.close,
+                label: strings('backup.denied'),
+                color: colors.inkFaint,
+                background: colors.surface,
+              ),
+              const SizedBox(width: ImSpace.sm),
+              Text(strings('backup.openSettings'), style: ImType.caption.copyWith(color: colors.sageDeep)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 生产环境的备份页：读上游 provider、驱动真实的上传，并把动作接到路由。
+class ImBackupPage extends ConsumerStatefulWidget {
+  const ImBackupPage({super.key});
+
+  @override
+  ConsumerState<ImBackupPage> createState() => _ImBackupPageState();
+}
+
+class _ImBackupPageState extends ConsumerState<ImBackupPage> with WidgetsBindingObserver {
+  bool _busy = false;
+  bool _permissionsOpen = false;
+  bool? _syncSuccess;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(WakelockPlus.enable());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_initialize()));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(WakelockPlus.disable());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (Platform.isAndroid && state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(notificationPermissionProvider.notifier).getNotificationPermission());
+      unawaited(ref.read(batteryOptimizationProvider.notifier).getBatteryOptimizationPermission());
+    }
+  }
+
+  Future<void> _initialize() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) {
+      return;
+    }
+    final notifier = ref.read(backupProvider.notifier);
+    await notifier.getBackupStatus(user.id);
+    if (!mounted) {
+      return;
+    }
+    notifier.updateSyncing(true);
+    final ok = await ref.read(backgroundSyncProvider).syncRemote();
+    notifier.updateSyncing(false);
+    _syncSuccess = ok;
+    if (mounted) {
+      await notifier.getBackupStatus(user.id);
+    }
+  }
+
+  Future<void> _start() async {
+    if (_busy) {
+      return;
+    }
+    final user = ref.read(currentUserProvider);
+    if (user == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    final notifier = ref.read(backupProvider.notifier);
+    try {
+      if (_syncSuccess != true) {
+        notifier.updateSyncing(true);
+        _syncSuccess = await ref.read(backgroundSyncProvider).syncRemote();
+        notifier.updateSyncing(false);
+      }
+      if (!mounted) {
+        return;
+      }
+      await notifier.getBackupStatus(user.id);
+      if (_syncSuccess == true) {
+        await notifier.startForegroundBackup(user.id);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  void _stop() {
+    ref.read(backupProvider.notifier).stopForegroundBackup(reason: 'paused from backup page');
+  }
+
+  Future<void> _enable() async {
+    await ref.read(settingsProvider).write(.backupEnabled, true);
+    await _start();
+  }
+
+  Future<void> _requestNotification() async {
+    final status = await ref.read(notificationPermissionProvider.notifier).requestNotificationPermission();
+    if (status == PermissionStatus.permanentlyDenied) {
+      await openAppSettings();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(backupProvider);
+    final summary = ref.watch(imBackupSummaryProvider);
+    final config = ref.watch(appConfigProvider);
+    final configured = config.backup.enabled;
+    final albums = ref.watch(backupAlbumProvider);
+    final selected = albums.where((album) => album.backupSelection == BackupSelection.selected).length;
+    final notification = ref.watch(notificationPermissionProvider);
+    final battery = ref.watch(batteryOptimizationProvider).valueOrNull;
+
+    return ImBackupScreen(
+      summary: summary.copyWithEnabled(configured),
+      uploads: state.uploadItems.values
+          .map(
+            (item) => ImBackupUpload(
+              name: item.filename,
+              progress: item.progress,
+              speed: item.networkSpeedAsString,
+              failed: item.isFailed == true,
+            ),
+          )
+          .toList(growable: false),
+      selectedAlbums: selected,
+      notificationGranted: notification == PermissionStatus.granted,
+      batteryGranted: battery == PermissionStatus.granted,
+      showPermissions: Platform.isAndroid && configured,
+      permissionsOpen: _permissionsOpen,
+      busy: _busy,
+      onBack: () => Navigator.of(context).maybePop(),
+      onOpenOptions: () => unawaited(context.pushRoute(const BackupOptionsRoute())),
+      onOpenAlbums: () => unawaited(context.pushRoute(const BackupAlbumSelectionRoute())),
+      onOpenUploads: () => unawaited(context.pushRoute(const UploadDetailRoute())),
+      onTogglePermissions: () => setState(() => _permissionsOpen = !_permissionsOpen),
+      onStart: () => unawaited(_start()),
+      onStop: _stop,
+      onEnable: () => unawaited(_enable()),
+      onNotification: () => unawaited(_requestNotification()),
+      onBattery: () => unawaited(openAppSettings()),
+    );
+  }
+}
+
+extension on ImBackupSummary {
+  ImBackupSummary copyWithEnabled(bool enabled) {
+    return ImBackupSummary(
+      enabled: enabled,
+      total: total,
+      backedUp: backedUp,
+      remaining: remaining,
+      processing: processing,
+      syncing: syncing,
+      failed: failed,
+      currentName: currentName,
+      currentProgress: currentProgress,
+      error: error,
+    );
+  }
+}

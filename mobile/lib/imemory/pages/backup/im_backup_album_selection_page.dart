@@ -1,0 +1,457 @@
+import 'dart:async';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:immich_mobile/domain/models/album/local_album.model.dart';
+import 'package:immich_mobile/domain/services/sync_linked_album.service.dart';
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_format.dart';
+import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/widgets/im_controls.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
+import 'package:immich_mobile/imemory/widgets/im_paper.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
+import 'package:immich_mobile/imemory/widgets/im_sheet.dart';
+import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
+import 'package:immich_mobile/providers/background_sync.provider.dart';
+import 'package:immich_mobile/providers/backup/backup.provider.dart';
+import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:immich_mobile/routing/router.dart';
+import 'package:logging/logging.dart';
+
+/// 备份相册选择。
+///
+/// 设备相册是一张长列表：轻点选择 / 取消，长按排除整个相册；顶部的「已选」纸签
+/// 可以逐个移除。离开页面前会重新计算待备份数量并重启一次同步，与上游逻辑一致。
+class ImBackupAlbumSelectionPage extends ConsumerStatefulWidget {
+  const ImBackupAlbumSelectionPage({super.key});
+
+  @override
+  ConsumerState<ImBackupAlbumSelectionPage> createState() => _ImBackupAlbumSelectionPageState();
+}
+
+class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelectionPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  int _initialTotal = 0;
+  Future<void>? _pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialTotal = ref.read(backupProvider).totalCount;
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _close() async {
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
+      final syncAlbums = ref.read(appConfigProvider).backup.syncAlbums;
+      final selected = ref
+          .read(backupAlbumProvider)
+          .where((album) => album.backupSelection == BackupSelection.selected)
+          .toList();
+      if (syncAlbums && selected.isNotEmpty) {
+        final future = ref.read(syncLinkedAlbumServiceProvider).manageLinkedAlbums(selected, user.id);
+        setState(() => _pending = future);
+        await future;
+      }
+
+      final isBackupEnabled = SettingsRepository.instance.appConfig.backup.enabled;
+      final backupNotifier = ref.read(backupProvider.notifier);
+      await backupNotifier.getBackupStatus(user.id);
+      if (!mounted) {
+        return;
+      }
+      final totalChanged = ref.read(backupProvider).totalCount != _initialTotal;
+      if (totalChanged) {
+        final backgroundSync = ref.read(backgroundSyncProvider);
+        // 等 hash 真正停下再重新开始，否则两份扫描会互相覆盖。
+        unawaited(ref.read(nativeSyncApiProvider).cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
+        if (isBackupEnabled) {
+          backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
+          unawaited(
+            backgroundSync.syncRemote().then((success) {
+              if (success) {
+                return backupNotifier.startForegroundBackup(user.id);
+              }
+              Logger('ImBackupAlbumSelectionPage').warning('background sync failed, not starting backup');
+            }),
+          );
+        }
+      }
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _selectAll(List<LocalAlbum> albums) async {
+    for (final album in albums) {
+      if (album.backupSelection != BackupSelection.selected) {
+        await ref.read(backupAlbumProvider.notifier).selectAlbum(album);
+      }
+    }
+  }
+
+  Future<void> _deselectAll(List<LocalAlbum> albums) async {
+    for (final album in albums) {
+      if (album.backupSelection == BackupSelection.selected) {
+        await ref.read(backupAlbumProvider.notifier).deselectAlbum(album);
+      }
+    }
+  }
+
+  Future<void> _showAlbumActions(LocalAlbum album) async {
+    final strings = ImStrings.of(context);
+    final notifier = ref.read(backupAlbumProvider.notifier);
+    final excluded = album.backupSelection == BackupSelection.excluded;
+    await showImSheet<void>(
+      context: context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ImSheetHeader(title: album.name, subtitle: strings('backup.albums')),
+          ImPaper(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ImActionRow(
+                  icon: ImGlyph.photo,
+                  title: strings('backup.openAlbum'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(context.pushRoute(LocalTimelineRoute(album: album)));
+                  },
+                ),
+                const ImRowDivider(),
+                ImActionRow(
+                  icon: excluded ? ImGlyph.check : ImGlyph.close,
+                  title: excluded ? strings('backup.include') : strings('backup.exclude'),
+                  tint: excluded ? null : context.im.terracottaDeep,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(excluded ? notifier.deselectAlbum(album) : notifier.excludeAlbum(album));
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    final albums = ref.watch(backupAlbumProvider);
+    final loading = albums.isEmpty;
+    final query = _query.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? albums
+        : albums.where((album) => album.name.toLowerCase().contains(query)).toList(growable: false);
+    final selected = albums.where((album) => album.backupSelection == BackupSelection.selected).toList();
+    final excluded = albums.where((album) => album.backupSelection == BackupSelection.excluded).toList();
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(_close());
+        }
+      },
+      child: Stack(
+        children: [
+          ImPage(
+            title: strings('backup.albums'),
+            eyebrow: 'iMEMORY · BACKUP',
+            subtitle: albums.isEmpty ? null : '${albums.length}',
+            onBack: () => unawaited(_close()),
+            padding: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (value) => setState(() => _query = value),
+                    style: ImType.body.copyWith(color: colors.ink),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: strings('language.search'),
+                      prefixIcon: Center(widthFactor: 1, child: ImIcon(ImGlyph.lens, size: 18, color: colors.inkFaint)),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: ImIcon(ImGlyph.close, size: 15, color: colors.inkFaint),
+                            ),
+                    ),
+                  ),
+                ),
+                if (selected.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.sm),
+                    child: Wrap(
+                      spacing: ImSpace.sm,
+                      runSpacing: ImSpace.xs,
+                      children: [
+                        for (final album in selected)
+                          ImStatusPill(
+                            icon: ImGlyph.check,
+                            label: album.name,
+                            color: colors.sageDeep,
+                            background: colors.sageWash,
+                            onTap: () => unawaited(ref.read(backupAlbumProvider.notifier).deselectAlbum(album)),
+                            trailing: ImIcon(ImGlyph.close, size: 10, color: colors.sageDeep),
+                          ),
+                      ],
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.sm),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          strings('backup.selectHint'),
+                          style: ImType.caption.copyWith(color: colors.inkFaint, height: 1.45),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: filtered.isEmpty ? null : () => unawaited(_selectAll(filtered)),
+                        child: Text(strings('backup.selectAll')),
+                      ),
+                      TextButton(
+                        onPressed: selected.isEmpty ? null : () => unawaited(_deselectAll(filtered)),
+                        child: Text(strings('backup.deselectAll')),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ImScrollFade(
+                    leading: 8,
+                    trailing: 24,
+                    child: loading
+                        ? const Center(child: ImSpinner(size: 22))
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
+                            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                            children: [
+                              ImPaper(
+                                padding: EdgeInsets.zero,
+                                child: Column(
+                                  children: [
+                                    for (var i = 0; i < filtered.length; i++) ...[
+                                      if (i > 0)
+                                        Divider(
+                                          height: 0.8,
+                                          thickness: 0.8,
+                                          color: colors.line.withValues(alpha: 0.6),
+                                          indent: ImSpace.lg + 40 + ImSpace.md,
+                                          endIndent: ImSpace.lg,
+                                        ),
+                                      _AlbumRow(
+                                        album: filtered[i],
+                                        onTap: () {
+                                          final notifier = ref.read(backupAlbumProvider.notifier);
+                                          if (filtered[i].backupSelection == BackupSelection.selected) {
+                                            unawaited(notifier.deselectAlbum(filtered[i]));
+                                          } else {
+                                            unawaited(notifier.selectAlbum(filtered[i]));
+                                          }
+                                        },
+                                        onLongPress: () => unawaited(_showAlbumActions(filtered[i])),
+                                        onMore: () => unawaited(_showAlbumActions(filtered[i])),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              if (query.isNotEmpty && filtered.isEmpty) ...[
+                                const SizedBox(height: ImSpace.huge),
+                                ImEmptyState(
+                                  icon: ImGlyph.photo,
+                                  title: strings('language.noResults'),
+                                  body: strings('backup.deviceAlbums'),
+                                ),
+                              ],
+                              if (excluded.isNotEmpty) ...[
+                                const SizedBox(height: ImSpace.xl),
+                                Text(
+                                  strings('backup.excluded').toUpperCase(),
+                                  style: ImType.eyebrow.copyWith(color: colors.inkFaint, fontSize: 9.5),
+                                ),
+                                const SizedBox(height: ImSpace.sm),
+                                ImPaper(
+                                  padding: EdgeInsets.zero,
+                                  child: Column(
+                                    children: [
+                                      for (var i = 0; i < excluded.length; i++) ...[
+                                        if (i > 0)
+                                          Divider(
+                                            height: 0.8,
+                                            thickness: 0.8,
+                                            color: colors.line.withValues(alpha: 0.6),
+                                            indent: ImSpace.lg + 40 + ImSpace.md,
+                                            endIndent: ImSpace.lg,
+                                          ),
+                                        _AlbumRow(
+                                          album: excluded[i],
+                                          excluded: true,
+                                          onTap: () => unawaited(
+                                            ref.read(backupAlbumProvider.notifier).deselectAlbum(excluded[i]),
+                                          ),
+                                          onLongPress: () => unawaited(_showAlbumActions(excluded[i])),
+                                          onMore: () => unawaited(_showAlbumActions(excluded[i])),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_pending != null)
+            Positioned.fill(
+              child: ColoredBox(
+                color: colors.canvas.withValues(alpha: 0.82),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const ImSpinner(size: 24),
+                      const SizedBox(height: ImSpace.md),
+                      Text(strings('backup.linking'), style: ImType.bodySmall.copyWith(color: colors.inkSoft)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlbumRow extends StatelessWidget {
+  const _AlbumRow({
+    required this.album,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onMore,
+    this.excluded = false,
+  });
+
+  final LocalAlbum album;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onMore;
+  final bool excluded;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    final selected = album.backupSelection == BackupSelection.selected;
+    final foreground = excluded ? colors.terracottaDeep : colors.sageDeep;
+    return ImPress(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      borderRadius: BorderRadius.circular(ImRadius.lg),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(ImSpace.lg, ImSpace.sm, ImSpace.sm, ImSpace.sm),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color:
+                      (excluded
+                              ? colors.terracotta
+                              : selected
+                              ? colors.sage
+                              : colors.inkFaint)
+                          .withValues(alpha: selected || excluded ? 1 : 0.12),
+                  borderRadius: BorderRadius.circular(ImRadius.sm),
+                ),
+                alignment: Alignment.center,
+                child: ImIcon(
+                  excluded
+                      ? ImGlyph.close
+                      : selected
+                      ? ImGlyph.check
+                      : ImGlyph.photo,
+                  size: 18,
+                  color: selected || excluded ? colors.onSage : colors.inkSoft,
+                  strokeWidth: 1.8,
+                ),
+              ),
+              const SizedBox(width: ImSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      album.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ImType.body.copyWith(color: colors.ink, fontSize: 14.5, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      album.isIosSharedAlbum ? '${imCount(album.assetCount)} · iCloud' : imCount(album.assetCount),
+                      style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ),
+              if (excluded)
+                Padding(
+                  padding: const EdgeInsets.only(right: ImSpace.xs),
+                  child: Text(strings('backup.excluded'), style: ImType.caption.copyWith(color: foreground)),
+                ),
+              IconButton(
+                onPressed: onMore,
+                icon: ImIcon(ImGlyph.more, size: 17, color: colors.inkFaint),
+                tooltip: strings('backup.albums'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

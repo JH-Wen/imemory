@@ -15,6 +15,7 @@ import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 
 /// 搜索：一个安静的输入框 + 六扇门。用户不需要先想「按什么搜」，门就在眼前。
 class ImSearchPage extends ConsumerStatefulWidget {
@@ -225,201 +226,205 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
           }
           return false;
         },
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xl),
-                child: _SearchField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  hint: strings('search.hint'),
-                  onSubmitted: _submit,
-                  onClear: () {
-                    _controller.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-              ),
-            ),
-            if (_range != null)
+        child: ImScrollFade(
+          leading: 8,
+          trailing: 0,
+          child: CustomScrollView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: InputChip(
-                      label: Text(
-                        '${_day(_range!.start)} – ${_day(_range!.end)}',
-                        style: ImType.caption.copyWith(color: colors.inkSoft),
-                      ),
-                      deleteIcon: const ImIcon(ImGlyph.close, size: 13),
-                      onDeleted: _clearRange,
-                      backgroundColor: colors.surface,
-                      side: BorderSide(color: colors.line.withValues(alpha: 0.8), width: 0.7),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ImRadius.pill)),
-                    ),
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xl),
+                  child: _SearchField(
+                    controller: _controller,
+                    focusNode: _focusNode,
+                    hint: strings('search.hint'),
+                    onSubmitted: _submit,
+                    onClear: () {
+                      _controller.clear();
+                      setState(() => _query = '');
+                    },
                   ),
                 ),
               ),
-            if (_query.isEmpty && _range == null) ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
-                  child: ImSectionLabel(title: strings('search.fromHere')),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
-                sliver: SliverGrid.count(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: ImSpace.md,
-                  mainAxisSpacing: ImSpace.md,
-                  childAspectRatio: 1.45,
-                  children: [
-                    _Door(
-                      icon: ImGlyph.faces,
-                      label: strings('search.people'),
-                      caption: strings('search.peopleCaption'),
-                      tint: colors.sageWash,
-                      iconColor: colors.sageDeep,
-                      onTap: widget.onOpenPeople ?? _soon,
-                    ),
-                    _Door(
-                      icon: ImGlyph.pin,
-                      label: strings('search.places'),
-                      caption: strings('search.placesCaption'),
-                      tint: colors.terracottaWash,
-                      iconColor: colors.terracottaDeep,
-                      onTap: widget.onOpenPlaces ?? _soon,
-                    ),
-                    _Door(
-                      icon: ImGlyph.calendar,
-                      label: strings('search.dates'),
-                      caption: strings('search.datesCaption'),
-                      tint: colors.goldWash,
-                      iconColor: colors.gold,
-                      onTap: widget.onOpenDates ?? _pickDates,
-                    ),
-                    _Door(
-                      icon: ImGlyph.sparkle,
-                      label: strings('search.things'),
-                      caption: strings('search.thingsCaption'),
-                      tint: colors.sageWash,
-                      iconColor: colors.sageDeep,
-                      onTap: widget.onOpenThings ?? _focusSearch,
-                    ),
-                    _Door(
-                      icon: ImGlyph.bookmark,
-                      label: strings('search.archive'),
-                      caption: strings('search.archiveCaption'),
-                      tint: colors.goldWash,
-                      iconColor: colors.gold,
-                      onTap: widget.onOpenArchive ?? _soon,
-                    ),
-                    _Door(
-                      icon: ImGlyph.video,
-                      label: strings('search.videos'),
-                      caption: strings('search.videosCaption'),
-                      tint: colors.terracottaWash,
-                      iconColor: colors.terracottaDeep,
-                      onTap: widget.onOpenVideos ?? _soon,
-                    ),
-                  ],
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.xxl, ImSpace.page, ImSpace.sm),
-                  child: ImSectionLabel(title: strings('search.recent')),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
-                  child: _recent.isEmpty
-                      ? Text(strings('search.none'), style: ImType.bodySmall.copyWith(color: colors.inkFaint))
-                      : Wrap(
-                          spacing: ImSpace.sm,
-                          runSpacing: ImSpace.sm,
-                          children: [
-                            for (final entry in _recent)
-                              ImPress(
-                                onTap: () {
-                                  _controller.text = entry;
-                                  _submit(entry);
-                                },
-                                borderRadius: ImRadius.brPill,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: ImSpace.md, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    color: colors.surface.withValues(alpha: 0.8),
-                                    borderRadius: BorderRadius.circular(ImRadius.pill),
-                                    border: Border.all(color: colors.line.withValues(alpha: 0.8), width: 0.7),
-                                  ),
-                                  child: Text(entry, style: ImType.caption.copyWith(color: colors.inkSoft)),
-                                ),
-                              ),
-                          ],
+              if (_range != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: InputChip(
+                        label: Text(
+                          '${_day(_range!.start)} – ${_day(_range!.end)}',
+                          style: ImType.caption.copyWith(color: colors.inkSoft),
                         ),
-                ),
-              ),
-            ] else if (searching)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(ImSpace.huge),
-                  child: Center(child: ImSpinner()),
-                ),
-              )
-            else if (results.isEmpty) ...[
-              if (provider != null && data.loadFailed)
-                SliverToBoxAdapter(
-                  child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
-                ),
-              SliverToBoxAdapter(child: _SearchEmpty(query: _query)),
-            ] else ...[
-              if (provider != null && data.loadFailed)
-                SliverToBoxAdapter(
-                  child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
-                ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
-                  child: ImSectionLabel(title: strings('library.title'), count: '${results.length}'),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
-                sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 5,
-                    mainAxisSpacing: 5,
-                  ),
-                  itemCount: results.length,
-                  itemBuilder: (context, index) => GestureDetector(
-                    onTap: () => widget.onOpenPhotos?.call(
-                      results,
-                      index,
-                      preview == null ? _live : null,
-                      _dropDeleted,
-                      _refreshResults,
+                        deleteIcon: const ImIcon(ImGlyph.close, size: 13),
+                        onDeleted: _clearRange,
+                        backgroundColor: colors.surface,
+                        side: BorderSide(color: colors.line.withValues(alpha: 0.8), width: 0.7),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ImRadius.pill)),
+                      ),
                     ),
-                    child: ImPhoto(photo: results[index], radius: 10, hero: true),
                   ),
                 ),
-              ),
-              if (data.loadingMore)
+              if (_query.isEmpty && _range == null) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                    child: ImSectionLabel(title: strings('search.fromHere')),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: ImSpace.md,
+                    mainAxisSpacing: ImSpace.md,
+                    childAspectRatio: 1.45,
+                    children: [
+                      _Door(
+                        icon: ImGlyph.faces,
+                        label: strings('search.people'),
+                        caption: strings('search.peopleCaption'),
+                        tint: colors.sageWash,
+                        iconColor: colors.sageDeep,
+                        onTap: widget.onOpenPeople ?? _soon,
+                      ),
+                      _Door(
+                        icon: ImGlyph.pin,
+                        label: strings('search.places'),
+                        caption: strings('search.placesCaption'),
+                        tint: colors.terracottaWash,
+                        iconColor: colors.terracottaDeep,
+                        onTap: widget.onOpenPlaces ?? _soon,
+                      ),
+                      _Door(
+                        icon: ImGlyph.calendar,
+                        label: strings('search.dates'),
+                        caption: strings('search.datesCaption'),
+                        tint: colors.goldWash,
+                        iconColor: colors.gold,
+                        onTap: widget.onOpenDates ?? _pickDates,
+                      ),
+                      _Door(
+                        icon: ImGlyph.sparkle,
+                        label: strings('search.things'),
+                        caption: strings('search.thingsCaption'),
+                        tint: colors.sageWash,
+                        iconColor: colors.sageDeep,
+                        onTap: widget.onOpenThings ?? _focusSearch,
+                      ),
+                      _Door(
+                        icon: ImGlyph.bookmark,
+                        label: strings('search.archive'),
+                        caption: strings('search.archiveCaption'),
+                        tint: colors.goldWash,
+                        iconColor: colors.gold,
+                        onTap: widget.onOpenArchive ?? _soon,
+                      ),
+                      _Door(
+                        icon: ImGlyph.video,
+                        label: strings('search.videos'),
+                        caption: strings('search.videosCaption'),
+                        tint: colors.terracottaWash,
+                        iconColor: colors.terracottaDeep,
+                        onTap: widget.onOpenVideos ?? _soon,
+                      ),
+                    ],
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.xxl, ImSpace.page, ImSpace.sm),
+                    child: ImSectionLabel(title: strings('search.recent')),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
+                    child: _recent.isEmpty
+                        ? Text(strings('search.none'), style: ImType.bodySmall.copyWith(color: colors.inkFaint))
+                        : Wrap(
+                            spacing: ImSpace.sm,
+                            runSpacing: ImSpace.sm,
+                            children: [
+                              for (final entry in _recent)
+                                ImPress(
+                                  onTap: () {
+                                    _controller.text = entry;
+                                    _submit(entry);
+                                  },
+                                  borderRadius: ImRadius.brPill,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: ImSpace.md, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: colors.surface.withValues(alpha: 0.8),
+                                      borderRadius: BorderRadius.circular(ImRadius.pill),
+                                      border: Border.all(color: colors.line.withValues(alpha: 0.8), width: 0.7),
+                                    ),
+                                    child: Text(entry, style: ImType.caption.copyWith(color: colors.inkSoft)),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+              ] else if (searching)
                 const SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: ImSpace.xl),
-                    child: Center(child: ImSpinner(size: 16)),
+                    padding: EdgeInsets.all(ImSpace.huge),
+                    child: Center(child: ImSpinner()),
+                  ),
+                )
+              else if (results.isEmpty) ...[
+                if (provider != null && data.loadFailed)
+                  SliverToBoxAdapter(
+                    child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
+                  ),
+                SliverToBoxAdapter(child: _SearchEmpty(query: _query)),
+              ] else ...[
+                if (provider != null && data.loadFailed)
+                  SliverToBoxAdapter(
+                    child: _visibilityFailed(strings, colors, () => ref.read(provider.notifier).retryVisibility()),
+                  ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                    child: ImSectionLabel(title: strings('library.title'), count: '${results.length}'),
                   ),
                 ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 5,
+                      mainAxisSpacing: 5,
+                    ),
+                    itemCount: results.length,
+                    itemBuilder: (context, index) => GestureDetector(
+                      onTap: () => widget.onOpenPhotos?.call(
+                        results,
+                        index,
+                        preview == null ? _live : null,
+                        _dropDeleted,
+                        _refreshResults,
+                      ),
+                      child: ImPhoto(photo: results[index], radius: 10, hero: true),
+                    ),
+                  ),
+                ),
+                if (data.loadingMore)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: ImSpace.xl),
+                      child: Center(child: ImSpinner(size: 16)),
+                    ),
+                  ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 120)),
             ],
-            const SliverToBoxAdapter(child: SizedBox(height: 120)),
-          ],
+          ),
         ),
       ),
     );

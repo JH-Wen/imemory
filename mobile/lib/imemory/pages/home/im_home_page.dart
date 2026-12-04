@@ -7,6 +7,7 @@ import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/widgets/im_backup_status.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
@@ -14,6 +15,7 @@ import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 
 /// 首页：一整张「记忆画布」。
 ///
@@ -31,6 +33,7 @@ class ImHomePage extends StatelessWidget {
     required this.onOpenPhoto,
     required this.onOpenMemory,
     this.onSetUpBackup,
+    this.onOpenBackup,
   });
 
   final ImHomeData data;
@@ -42,6 +45,7 @@ class ImHomePage extends StatelessWidget {
   final void Function(List<ImPhotoRef> photos, int index) onOpenPhoto;
   final void Function(ImMemoryRef memory) onOpenMemory;
   final VoidCallback? onSetUpBackup;
+  final VoidCallback? onOpenBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +70,14 @@ class ImHomePage extends StatelessWidget {
                       index: 0,
                       child: _HomeHeader(name: data.userName, avatar: data.avatar, onAvatarTap: onOpenSettings),
                     ),
+                    if (data.backup != null && onOpenBackup != null)
+                      ImReveal(
+                        index: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xs),
+                          child: ImBackupStrip(backup: data.backup, onTap: onOpenBackup),
+                        ),
+                      ),
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
@@ -493,7 +505,6 @@ class _RecentStrip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
             child: ImSectionLabel(
               title: strings('home.recent'),
-              count: '${photos.length}',
               trailing: ImPress(
                 onTap: onSeeAll,
                 borderRadius: ImRadius.brPill,
@@ -514,26 +525,31 @@ class _RecentStrip extends StatelessWidget {
           const SizedBox(height: ImSpace.md),
           SizedBox(
             height: height,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: ImSpace.page, vertical: ImSpace.xs),
-              physics: const BouncingScrollPhysics(),
-              itemCount: photos.length.clamp(0, 12),
-              separatorBuilder: (_, _) => const SizedBox(width: ImSpace.md),
-              itemBuilder: (context, index) {
-                final photo = photos[index];
-                return ImReveal(
-                  index: index + 5,
-                  child: ImPrint(
-                    photo: photo,
-                    width: compact ? 74 : 82,
-                    rotation: index.isEven ? -0.025 : 0.018,
-                    caption: imStamp(photo.createdAt),
-                    hero: photo.id != heroId,
-                    onTap: () => onOpen(index),
-                  ),
-                );
-              },
+            child: ImScrollFade(
+              axis: Axis.horizontal,
+              leading: 0,
+              trailing: ImSpace.fade,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: ImSpace.page, vertical: ImSpace.xs),
+                physics: const BouncingScrollPhysics(),
+                itemCount: photos.length.clamp(0, 12),
+                separatorBuilder: (_, _) => const SizedBox(width: ImSpace.md),
+                itemBuilder: (context, index) {
+                  final photo = photos[index];
+                  return ImReveal(
+                    index: index + 5,
+                    child: ImPrint(
+                      photo: photo,
+                      width: compact ? 74 : 82,
+                      rotation: index.isEven ? -0.025 : 0.018,
+                      caption: imStamp(photo.createdAt),
+                      hero: photo.id != heroId,
+                      onTap: () => onOpen(index),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ],

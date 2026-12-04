@@ -9,11 +9,13 @@ import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/pages/settings/im_settings_sub_page.dart';
 import 'package:immich_mobile/imemory/routing/im_navigation.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
 import 'package:immich_mobile/presentation/pages/dev/main_timeline.page.dart';
 import 'package:immich_mobile/presentation/pages/search/search.page.dart';
@@ -41,185 +43,189 @@ class ImFeaturesPage extends ConsumerWidget {
       eyebrow: 'iMEMORY · MORE',
       subtitle: strings('features.subtitle'),
       padding: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.huge),
-        children: [
-          _Group(
-            title: strings('features.organize'),
-            rows: [
-              _Row(
-                glyph: ImGlyph.bookmark,
-                label: strings('features.favorites'),
-                onTap: () => context.pushRoute(const FavoriteRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.folder,
-                label: strings('features.archive'),
-                onTap: () => context.pushRoute(const ArchiveRoute()),
-              ),
-              if (trash && !readOnly)
+      child: ImScrollFade(
+        leading: 8,
+        trailing: 0,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.huge),
+          children: [
+            _Group(
+              title: strings('features.organize'),
+              rows: [
                 _Row(
-                  glyph: ImGlyph.trash,
-                  label: strings('features.trash'),
-                  onTap: () => context.pushRoute(const TrashRoute()),
-                ),
-              _Row(
-                glyph: ImGlyph.lock,
-                label: strings('features.locked'),
-                onTap: () => context.pushRoute(const LockedFolderRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.lens,
-                label: strings('features.searchFilters'),
-                // SearchRoute 是 TabShell 的子路由，推不进独立页面；直接承载上游 SearchPage。
-                onTap: () => unawaited(openIm(context, const SearchPage())),
-              ),
-            ],
-          ),
-          _Group(
-            title: strings('features.shared'),
-            rows: [
-              if (!readOnly)
-                _Row(
-                  glyph: ImGlyph.users,
-                  label: strings('features.sharedLinks'),
-                  onTap: () => context.pushRoute(const SharedLinkRoute()),
-                ),
-              if (!readOnly)
-                _Row(
-                  glyph: ImGlyph.faces,
-                  label: strings('features.partner'),
-                  onTap: () => context.pushRoute(const PartnerRoute()),
-                ),
-            ],
-          ),
-          _Group(
-            title: strings('features.places'),
-            rows: [
-              _Row(
-                glyph: ImGlyph.pin,
-                label: strings('features.placesLabel'),
-                onTap: () => context.pushRoute(PlaceRoute(currentLocation: null)),
-              ),
-              _Row(glyph: ImGlyph.globe, label: strings('features.map'), onTap: () => context.pushRoute(MapRoute())),
-              _Row(
-                glyph: ImGlyph.sparkle,
-                label: strings('features.memories'),
-                onTap: () => context.pushRoute(const MemoryListRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.clock,
-                label: strings('features.recentlyAdded'),
-                onTap: () => context.pushRoute(const RecentlyAddedRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.calendar,
-                label: strings('features.recentlyTaken'),
-                onTap: () => context.pushRoute(const RecentlyTakenRoute()),
-              ),
-            ],
-          ),
-          _Group(
-            title: strings('features.device'),
-            rows: [
-              if (!readOnly)
-                _Row(
-                  glyph: ImGlyph.grid,
-                  label: strings('features.library'),
-                  // 上游时间线自带上传入口与多选工具条；嵌成独立页面，功能不再依赖 TabShell。
-                  onTap: () => unawaited(openIm(context, const MainTimelinePage())),
-                ),
-              _Row(
-                glyph: ImGlyph.albums,
-                label: strings('features.localAlbums'),
-                onTap: () => context.pushRoute(const LocalAlbumsRoute()),
-              ),
-              if (!readOnly) ...[
-                _Row(
-                  glyph: ImGlyph.cloud,
-                  label: strings('features.backup'),
-                  onTap: () => context.pushRoute(const BackupRoute()),
+                  glyph: ImGlyph.bookmark,
+                  label: strings('features.favorites'),
+                  onTap: () => context.pushRoute(const FavoriteRoute()),
                 ),
                 _Row(
-                  glyph: ImGlyph.photo,
-                  label: strings('features.backupAlbums'),
-                  onTap: () => context.pushRoute(const BackupAlbumSelectionRoute()),
+                  glyph: ImGlyph.folder,
+                  label: strings('features.archive'),
+                  onTap: () => context.pushRoute(const ArchiveRoute()),
                 ),
-              ],
-              _Row(
-                glyph: ImGlyph.refresh,
-                label: strings('features.sync'),
-                onTap: () => context.pushRoute(const SyncStatusRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.download,
-                label: strings('features.downloads'),
-                onTap: () => context.pushRoute(const DownloadInfoRoute()),
-              ),
-              if (!readOnly)
-                _Row(
-                  glyph: ImGlyph.minus,
-                  label: strings('features.freeUp'),
-                  onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.freeUpSpace)),
-                ),
-            ],
-          ),
-          _Group(
-            title: strings('features.system'),
-            rows: [
-              _Row(
-                glyph: ImGlyph.leaf,
-                label: strings('features.advanced'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.advanced)),
-              ),
-              _Row(
-                glyph: ImGlyph.globe,
-                label: strings('features.networking'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.networking)),
-              ),
-              _Row(
-                glyph: ImGlyph.bell,
-                label: strings('features.notifications'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.notifications)),
-              ),
-              _Row(
-                glyph: ImGlyph.globe,
-                label: strings('features.language'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.languages)),
-              ),
-              _Row(
-                glyph: ImGlyph.grid,
-                label: strings('features.timeline'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.timeline)),
-              ),
-              _Row(
-                glyph: ImGlyph.aperture,
-                label: strings('features.viewer'),
-                onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.assetViewer)),
-              ),
-              if (passkeys)
+                if (trash && !readOnly)
+                  _Row(
+                    glyph: ImGlyph.trash,
+                    label: strings('features.trash'),
+                    onTap: () => context.pushRoute(const TrashRoute()),
+                  ),
                 _Row(
                   glyph: ImGlyph.lock,
-                  label: strings('features.passkeys'),
-                  onTap: () => context.pushRoute(SettingsSubRoute(section: SettingSection.passkeys)),
+                  label: strings('features.locked'),
+                  onTap: () => context.pushRoute(const LockedFolderRoute()),
                 ),
-              _Row(
-                glyph: ImGlyph.more,
-                label: strings('features.headers'),
-                onTap: () => context.pushRoute(const HeaderSettingsRoute()),
-              ),
-              _Row(
-                glyph: ImGlyph.scan,
-                label: strings('features.logs'),
-                onTap: () => context.pushRoute(const AppLogRoute()),
-              ),
-            ],
-          ),
-          ImPaper(
-            padding: const EdgeInsets.all(ImSpace.lg),
-            child: Text(strings('features.paletteNote'), style: ImType.bodySmall.copyWith(color: context.im.inkSoft)),
-          ),
-        ],
+                _Row(
+                  glyph: ImGlyph.lens,
+                  label: strings('features.searchFilters'),
+                  // SearchRoute 是 TabShell 的子路由，推不进独立页面；直接承载上游 SearchPage。
+                  onTap: () => unawaited(openIm(context, const SearchPage())),
+                ),
+              ],
+            ),
+            _Group(
+              title: strings('features.shared'),
+              rows: [
+                if (!readOnly)
+                  _Row(
+                    glyph: ImGlyph.users,
+                    label: strings('features.sharedLinks'),
+                    onTap: () => context.pushRoute(const SharedLinkRoute()),
+                  ),
+                if (!readOnly)
+                  _Row(
+                    glyph: ImGlyph.faces,
+                    label: strings('features.partner'),
+                    onTap: () => context.pushRoute(const PartnerRoute()),
+                  ),
+              ],
+            ),
+            _Group(
+              title: strings('features.places'),
+              rows: [
+                _Row(
+                  glyph: ImGlyph.pin,
+                  label: strings('features.placesLabel'),
+                  onTap: () => context.pushRoute(PlaceRoute(currentLocation: null)),
+                ),
+                _Row(glyph: ImGlyph.globe, label: strings('features.map'), onTap: () => context.pushRoute(MapRoute())),
+                _Row(
+                  glyph: ImGlyph.sparkle,
+                  label: strings('features.memories'),
+                  onTap: () => context.pushRoute(const MemoryListRoute()),
+                ),
+                _Row(
+                  glyph: ImGlyph.clock,
+                  label: strings('features.recentlyAdded'),
+                  onTap: () => context.pushRoute(const RecentlyAddedRoute()),
+                ),
+                _Row(
+                  glyph: ImGlyph.calendar,
+                  label: strings('features.recentlyTaken'),
+                  onTap: () => context.pushRoute(const RecentlyTakenRoute()),
+                ),
+              ],
+            ),
+            _Group(
+              title: strings('features.device'),
+              rows: [
+                if (!readOnly)
+                  _Row(
+                    glyph: ImGlyph.grid,
+                    label: strings('features.library'),
+                    // 上游时间线自带上传入口与多选工具条；嵌成独立页面，功能不再依赖 TabShell。
+                    onTap: () => unawaited(openIm(context, const MainTimelinePage())),
+                  ),
+                _Row(
+                  glyph: ImGlyph.albums,
+                  label: strings('features.localAlbums'),
+                  onTap: () => context.pushRoute(const LocalAlbumsRoute()),
+                ),
+                if (!readOnly) ...[
+                  _Row(
+                    glyph: ImGlyph.cloud,
+                    label: strings('features.backup'),
+                    onTap: () => context.pushRoute(const BackupRoute()),
+                  ),
+                  _Row(
+                    glyph: ImGlyph.photo,
+                    label: strings('features.backupAlbums'),
+                    onTap: () => context.pushRoute(const BackupAlbumSelectionRoute()),
+                  ),
+                ],
+                _Row(
+                  glyph: ImGlyph.refresh,
+                  label: strings('features.sync'),
+                  onTap: () => context.pushRoute(const SyncStatusRoute()),
+                ),
+                _Row(
+                  glyph: ImGlyph.download,
+                  label: strings('features.downloads'),
+                  onTap: () => context.pushRoute(const DownloadInfoRoute()),
+                ),
+                if (!readOnly)
+                  _Row(
+                    glyph: ImGlyph.minus,
+                    label: strings('features.freeUp'),
+                    onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.freeUpSpace)),
+                  ),
+              ],
+            ),
+            _Group(
+              title: strings('features.system'),
+              rows: [
+                _Row(
+                  glyph: ImGlyph.leaf,
+                  label: strings('features.advanced'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.advanced)),
+                ),
+                _Row(
+                  glyph: ImGlyph.globe,
+                  label: strings('features.networking'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.networking)),
+                ),
+                _Row(
+                  glyph: ImGlyph.bell,
+                  label: strings('features.notifications'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.notifications)),
+                ),
+                _Row(
+                  glyph: ImGlyph.globe,
+                  label: strings('features.language'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.languages)),
+                ),
+                _Row(
+                  glyph: ImGlyph.grid,
+                  label: strings('features.timeline'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.timeline)),
+                ),
+                _Row(
+                  glyph: ImGlyph.aperture,
+                  label: strings('features.viewer'),
+                  onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.assetViewer)),
+                ),
+                if (passkeys)
+                  _Row(
+                    glyph: ImGlyph.lock,
+                    label: strings('features.passkeys'),
+                    onTap: () => openIm(context, const ImSettingsSubPage(section: SettingSection.passkeys)),
+                  ),
+                _Row(
+                  glyph: ImGlyph.more,
+                  label: strings('features.headers'),
+                  onTap: () => context.pushRoute(const HeaderSettingsRoute()),
+                ),
+                _Row(
+                  glyph: ImGlyph.scan,
+                  label: strings('features.logs'),
+                  onTap: () => context.pushRoute(const AppLogRoute()),
+                ),
+              ],
+            ),
+            ImPaper(
+              padding: const EdgeInsets.all(ImSpace.lg),
+              child: Text(strings('features.paletteNote'), style: ImType.bodySmall.copyWith(color: context.im.inkSoft)),
+            ),
+          ],
+        ),
       ),
     );
   }

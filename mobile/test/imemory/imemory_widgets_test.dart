@@ -11,9 +11,11 @@ import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
 import 'package:immich_mobile/imemory/pages/home/im_home_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
+import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/widgets/im_controls.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 
@@ -37,7 +39,6 @@ void main() {
     openLibrary: () {},
     openSearch: () {},
     openAlbums: () {},
-    openLibraryHub: () {},
     openPeople: () {},
     openFavorites: () {},
     openFeatures: () {},
@@ -101,6 +102,76 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('去往'), findsOneWidget);
+  });
+
+  testWidgets('菜单可以向右拖回关闭', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(host(ImShellScreen(data: sampleHomeData(), actions: actions(), initialMenuOpen: true)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('去往'), findsOneWidget);
+
+    // 回归：菜单只能点右上角关闭；向右拖动应当跟手收起。
+    await tester.drag(find.byType(ImMenuPanel), const Offset(320, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('去往'), findsNothing);
+  });
+
+  testWidgets('外观分段控件等宽排列并回调所选模式', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    ThemeMode? changed;
+    await tester.pumpWidget(
+      host(
+        ImSettingsScreen(
+          user: sampleSettingsUser(),
+          themeMode: ThemeMode.light,
+          onThemeChanged: (mode) => changed = mode,
+          onBack: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 回归：选中态曾缩成一条窄胶囊；滑块宽度必须是三等分之一。
+    final segmented = find.byType(ImSegmented<ThemeMode>);
+    final width = tester.getSize(segmented).width;
+    final thumb = tester.getSize(find.byType(AnimatedPositioned).first).width;
+    expect(thumb, closeTo(width / 3, 1.5));
+
+    await tester.tap(find.text('深色'));
+    expect(changed, ThemeMode.dark);
+  });
+
+  testWidgets('首页显示备份状态并可进入备份页', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var opened = false;
+    await tester.pumpWidget(
+      host(
+        ImHomePage(
+          data: sampleHomeData(),
+          loading: false,
+          onOpenMenu: () {},
+          onOpenSettings: () {},
+          onOpenLibrary: () {},
+          onOpenSearch: () {},
+          onOpenPhoto: (_, _) {},
+          onOpenMemory: (_) {},
+          onOpenBackup: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('还有 182 张待备份'), findsOneWidget);
+    await tester.tap(find.text('还有 182 张待备份'));
+    await tester.pump();
+    expect(opened, isTrue);
   });
 
   testWidgets('相册的加载态使用真实 spinner 不会在 initState 触发断言', (tester) async {

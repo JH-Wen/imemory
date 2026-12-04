@@ -19,7 +19,10 @@ import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
+import 'package:immich_mobile/imemory/providers/im_theme_providers.dart';
 import 'package:immich_mobile/infrastructure/repositories/network.repository.dart';
 import 'package:immich_mobile/pages/common/splash_screen.page.dart';
 import 'package:immich_mobile/platform/background_worker_lock_api.g.dart';
@@ -276,6 +279,9 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
+    // 直接 watch 整个 AppConfig：`select` 只比较 ThemeMode，写入链路中若出现
+    // 「值已写入但快照对象没换」的情况，选择器不会重建 MaterialApp，页面就会停在原主题。
+    final themeMode = ref.watch(imThemeModePreviewProvider) ?? ref.watch(appConfigProvider).theme.mode;
     return ProviderScope(
       overrides: [localeProvider.overrideWithValue(context.locale)],
       child: MaterialApp.router(
@@ -285,17 +291,25 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
         localizationsDelegates: [...context.localizationDelegates, ...fallbackLocalizationDelegates],
         supportedLocales: context.supportedLocales,
         locale: context.locale,
-        themeMode: ref.watch(appConfigProvider.select((config) => config.theme.mode)),
+        themeMode: themeMode,
         darkTheme: ImTheme.dark(locale: context.locale),
         theme: ImTheme.light(locale: context.locale),
-        builder: (context, child) => ImmichTranslationProvider(
-          translations: ImmichTranslations(
-            submit: context.t.submit,
-            password: context.t.password,
-            undo: context.t.undo,
-          ),
-          child: ImmichThemeProvider(colorScheme: context.colorScheme, child: child!),
-        ),
+        themeAnimationDuration: ImMotion.base,
+        themeAnimationCurve: ImMotion.enter,
+        builder: (context, child) {
+          final colors = context.im;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: ImTheme.systemOverlay(colors),
+            child: ImmichTranslationProvider(
+              translations: ImmichTranslations(
+                submit: context.t.submit,
+                password: context.t.password,
+                undo: context.t.undo,
+              ),
+              child: ImmichThemeProvider(colorScheme: context.colorScheme, child: child!),
+            ),
+          );
+        },
         routerConfig: router.config(
           deepLinkBuilder: _deepLinkBuilder,
           navigatorObservers: () => [AppNavigationObserver(ref: ref), TransitioningRouteObserver()],

@@ -8,6 +8,7 @@ import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/pages/albums/im_album_options_page.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/people/im_people_page.dart';
@@ -145,6 +146,7 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
       onRetry: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
       onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
+      onOpenOptions: currentAlbum == null ? null : () => unawaited(_openOptions(context, ref, currentAlbum)),
       onOpenPhotos: (photos, index) {
         _live.value = photos;
         unawaited(
@@ -160,6 +162,14 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
         );
       },
     );
+  }
+
+  Future<void> _openOptions(BuildContext context, WidgetRef ref, RemoteAlbum current) async {
+    final deleted = await openIm<bool>(context, ImAlbumOptionsPage(album: current));
+    ref.invalidate(imAlbumsProvider);
+    if (deleted == true && context.mounted) {
+      Navigator.of(context).maybePop();
+    }
   }
 
   Future<void> _addPhotos(BuildContext context, WidgetRef ref) async {

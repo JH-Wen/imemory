@@ -9,12 +9,16 @@ import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/pages/hub/im_features_page.dart';
+import 'package:immich_mobile/imemory/pages/language/im_language_page.dart';
+import 'package:immich_mobile/imemory/pages/settings/im_settings_sub_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/providers/im_theme_providers.dart';
 import 'package:immich_mobile/imemory/routing/im_navigation.dart';
+import 'package:immich_mobile/imemory/widgets/im_controls.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
-import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
@@ -79,86 +83,86 @@ class ImSettingsScreen extends StatelessWidget {
       eyebrow: 'iMEMORY · SETTINGS',
       onBack: onBack,
       padding: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        children: [
-          _ProfileCard(user: user),
-          const SizedBox(height: ImSpace.xl),
-          Text(strings('settings.appearance').toUpperCase(), style: ImType.eyebrow.copyWith(color: colors.inkFaint)),
-          const SizedBox(height: ImSpace.sm),
-          ImPaper(
-            padding: const EdgeInsets.all(ImSpace.sm),
-            child: _ThemeSegment(mode: themeMode, onChanged: onThemeChanged),
-          ),
-          const SizedBox(height: ImSpace.xl),
-          ImPaper(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                if (onOpenBackup != null) ...[
-                  _SettingRow(
-                    icon: ImGlyph.cloud,
-                    title: strings('settings.backup'),
-                    subtitle: strings('settings.backupCaption'),
-                    onTap: onOpenBackup,
-                  ),
-                  const _RowDivider(),
-                ],
-                _SettingRow(
-                  icon: ImGlyph.bell,
-                  title: strings('settings.notifications'),
-                  subtitle: strings('settings.notificationsCaption'),
-                  onTap: onOpenNotifications,
-                ),
-                const _RowDivider(),
-                _SettingRow(icon: ImGlyph.globe, title: strings('settings.language'), onTap: onOpenLanguage),
-                const _RowDivider(),
-                _SettingRow(icon: ImGlyph.leaf, title: strings('settings.more'), onTap: onOpenMore),
-              ],
-            ),
-          ),
-          if (user.hasQuota) ...[const SizedBox(height: ImSpace.xl), _StorageCard(user: user)],
-          const SizedBox(height: ImSpace.xl),
-          ImPaper(
-            padding: const EdgeInsets.all(ImSpace.lg),
-            color: colors.sageWash.withValues(alpha: 0.55),
-            border: false,
-            shadow: false,
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: colors.sage, shape: BoxShape.circle),
-                  alignment: Alignment.center,
-                  child: ImIcon(ImGlyph.sun, size: 20, color: colors.onSage, strokeWidth: 1.5),
-                ),
-                const SizedBox(width: ImSpace.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('iMemory', style: ImType.title.copyWith(color: colors.ink, fontSize: 17)),
-                      const SizedBox(height: 2),
-                      Text(strings('app.tagline'), style: ImType.caption.copyWith(color: colors.inkSoft, fontSize: 10)),
+      child: ImScrollFade(
+        leading: 16,
+        trailing: 0,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          children: [
+            _ProfileCard(user: user),
+            const SizedBox(height: ImSpace.xxl),
+            _SectionLabel(text: strings('settings.appearance')),
+            const SizedBox(height: ImSpace.sm),
+            ImPaper(
+              padding: const EdgeInsets.all(6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ImSegmented<ThemeMode>(
+                    value: themeMode,
+                    onChanged: onThemeChanged,
+                    segments: [
+                      ImSegment(value: ThemeMode.light, label: strings('settings.lightShort'), icon: ImGlyph.sun),
+                      ImSegment(value: ThemeMode.dark, label: strings('settings.darkShort'), icon: ImGlyph.moon),
+                      ImSegment(
+                        value: ThemeMode.system,
+                        label: strings('settings.systemShort'),
+                        icon: ImGlyph.contrast,
+                      ),
                     ],
                   ),
-                ),
-                if (version != null)
-                  Text('v$version', style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5)),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(ImSpace.md, 10, ImSpace.md, 6),
+                    child: Text(
+                      strings('settings.appearanceCaption'),
+                      style: ImType.caption.copyWith(color: colors.inkFaint),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: ImSpace.xxl),
-          Center(
-            child: TextButton(
-              onPressed: onSignOut == null ? null : () => _confirmSignOut(context),
-              style: TextButton.styleFrom(foregroundColor: colors.terracottaDeep),
-              child: Text(strings('settings.signOut'), style: ImType.label.copyWith(color: colors.terracottaDeep)),
+            const SizedBox(height: ImSpace.xl),
+            _SectionLabel(text: strings('settings.account')),
+            const SizedBox(height: ImSpace.sm),
+            ImPaper(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  if (onOpenBackup != null) ...[
+                    ImActionRow(
+                      icon: ImGlyph.cloud,
+                      title: strings('settings.backup'),
+                      subtitle: strings('settings.backupCaption'),
+                      onTap: onOpenBackup,
+                    ),
+                    const ImRowDivider(),
+                  ],
+                  ImActionRow(
+                    icon: ImGlyph.bell,
+                    title: strings('settings.notifications'),
+                    subtitle: strings('settings.notificationsCaption'),
+                    onTap: onOpenNotifications,
+                  ),
+                  const ImRowDivider(),
+                  ImActionRow(icon: ImGlyph.globe, title: strings('settings.language'), onTap: onOpenLanguage),
+                  const ImRowDivider(),
+                  ImActionRow(icon: ImGlyph.grid, title: strings('settings.more'), onTap: onOpenMore),
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: ImSpace.xxl),
+            _AboutCard(version: version),
+            const SizedBox(height: ImSpace.xxl),
+            Center(
+              child: TextButton(
+                onPressed: onSignOut == null ? null : () => _confirmSignOut(context),
+                style: TextButton.styleFrom(foregroundColor: colors.terracottaDeep),
+                child: Text(strings('settings.signOut'), style: ImType.label.copyWith(color: colors.terracottaDeep)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -171,7 +175,7 @@ class ImSettingsScreen extends StatelessWidget {
         title: Text(strings('settings.signOut')),
         content: Text(strings('settings.signOutBody')),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('settings.cancel'))),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('common.cancel'))),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: FilledButton.styleFrom(backgroundColor: context.im.terracottaDeep),
@@ -186,6 +190,20 @@ class ImSettingsScreen extends StatelessWidget {
   }
 }
 
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2),
+      child: Text(text.toUpperCase(), style: ImType.eyebrow.copyWith(color: context.im.inkFaint, fontSize: 9.5)),
+    );
+  }
+}
+
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({required this.user});
 
@@ -195,213 +213,163 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
+    final ratio = user.hasQuota ? (user.usedBytes / user.quotaBytes).clamp(0.0, 1.0) : 0.0;
     return ImPaper(
       padding: const EdgeInsets.all(ImSpace.xl),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.sage, colors.sageDeep],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [colors.sage, colors.sageDeep],
+                  ),
+                  border: Border.all(color: colors.surface, width: 2.2),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  user.name.isEmpty ? 'iM' : user.name.characters.first,
+                  style: ImType.title.copyWith(color: colors.onSage, fontSize: 24),
+                ),
               ),
-              border: Border.all(color: colors.surface, width: 2.5),
-              boxShadow: [
-                BoxShadow(color: colors.shadow.withValues(alpha: 0.4), blurRadius: 16, offset: const Offset(0, 8)),
-              ],
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              user.name.isEmpty ? 'iM' : user.name.characters.first,
-              style: ImType.title.copyWith(color: colors.onSage, fontSize: 26),
-            ),
+              const SizedBox(width: ImSpace.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      user.name.isEmpty ? strings('settings.account') : user.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ImType.title.copyWith(color: colors.ink, fontSize: 23),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      user.email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: ImSpace.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user.name.isEmpty ? strings('settings.account') : user.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ImType.title.copyWith(color: colors.ink, fontSize: 21),
+          const SizedBox(height: ImSpace.lg),
+          Divider(color: colors.line.withValues(alpha: 0.7), height: 0.8),
+          const SizedBox(height: ImSpace.md),
+          Row(
+            children: [
+              Expanded(
+                child: _Stat(
+                  value: imCount(user.moments),
+                  label: strings('settings.momentsLabel'),
+                  align: CrossAxisAlignment.start,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  user.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 10),
+              ),
+              Container(width: 0.8, height: 34, color: colors.line.withValues(alpha: 0.7)),
+              Expanded(
+                child: _Stat(
+                  value: user.hasQuota ? imBytes(user.usedBytes) : '—',
+                  label: user.hasQuota
+                      ? strings('settings.usedOf', args: {'total': imBytes(user.quotaBytes)})
+                      : strings('settings.storage'),
+                  align: CrossAxisAlignment.end,
                 ),
-                const SizedBox(height: ImSpace.sm),
-                Text(
-                  strings('settings.kept', args: {'n': user.moments}),
-                  style: ImType.caption.copyWith(color: colors.sageDeep, fontSize: 10),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
+          if (user.hasQuota) ...[
+            const SizedBox(height: ImSpace.md),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(ImRadius.pill),
+              child: LinearProgressIndicator(
+                value: ratio,
+                minHeight: 4,
+                backgroundColor: colors.surfaceMuted,
+                valueColor: AlwaysStoppedAnimation(ratio > 0.9 ? colors.terracotta : colors.sage),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _ThemeSegment extends StatelessWidget {
-  const _ThemeSegment({required this.mode, required this.onChanged});
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label, this.align = CrossAxisAlignment.start});
 
-  final ThemeMode mode;
-  final ValueChanged<ThemeMode> onChanged;
+  final String value;
+  final String label;
+  final CrossAxisAlignment align;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
-    final strings = ImStrings.of(context);
-    final entries = [
-      (ThemeMode.light, strings('settings.light'), ImGlyph.sun),
-      (ThemeMode.dark, strings('settings.dark'), ImGlyph.moon),
-      (ThemeMode.system, strings('settings.system'), ImGlyph.contrast),
-    ];
-    return Row(
+    return Column(
+      crossAxisAlignment: align,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        for (final entry in entries)
-          Expanded(
-            child: ImPress(
-              onTap: () => onChanged(entry.$1),
-              borderRadius: ImRadius.brMd,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.all(2),
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                decoration: BoxDecoration(
-                  color: mode == entry.$1 ? colors.sage : Colors.transparent,
-                  borderRadius: BorderRadius.circular(ImRadius.md - 2),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ImIcon(
-                      entry.$3,
-                      size: 18,
-                      color: mode == entry.$1 ? colors.onSage : colors.inkFaint,
-                      strokeWidth: 1.5,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      entry.$2,
-                      style: ImType.caption.copyWith(
-                        color: mode == entry.$1 ? colors.onSage : colors.inkSoft,
-                        fontSize: 10,
-                        fontWeight: mode == entry.$1 ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        Text(value, style: ImType.numeralSmall.copyWith(color: colors.ink, fontSize: 21)),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: align == CrossAxisAlignment.end ? TextAlign.right : TextAlign.left,
+          style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5),
+        ),
       ],
     );
   }
 }
 
-class _SettingRow extends StatelessWidget {
-  const _SettingRow({required this.icon, required this.title, this.subtitle, this.onTap});
+class _AboutCard extends StatelessWidget {
+  const _AboutCard({this.version});
 
-  final ImGlyph icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.im;
-    return ImPress(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: ImSpace.lg, vertical: 13),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(color: colors.sageWash.withValues(alpha: 0.8), shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: ImIcon(icon, size: 18, color: colors.sageDeep, strokeWidth: 1.6),
-            ),
-            const SizedBox(width: ImSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: ImType.body.copyWith(color: colors.ink, fontSize: 14.5)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 1),
-                    Text(subtitle!, style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5)),
-                  ],
-                ],
-              ),
-            ),
-            ImIcon(ImGlyph.chevronRight, size: 14, color: colors.inkFaint),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RowDivider extends StatelessWidget {
-  const _RowDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 66, right: ImSpace.lg),
-      child: Divider(color: context.im.line.withValues(alpha: 0.7), height: 0.8),
-    );
-  }
-}
-
-class _StorageCard extends StatelessWidget {
-  const _StorageCard({required this.user});
-
-  final ImUserSummary user;
+  final String? version;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
-    final ratio = (user.usedBytes / user.quotaBytes).clamp(0.0, 1.0);
     return ImPaper(
       padding: const EdgeInsets.all(ImSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      color: colors.sageWash.withValues(alpha: colors.brightness == Brightness.dark ? 0.65 : 0.55),
+      border: false,
+      shadow: false,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Text(strings('settings.storage'), style: ImType.headline.copyWith(color: colors.ink, fontSize: 14)),
-              const Spacer(),
-              Text(
-                strings('settings.used', args: {'used': imBytes(user.usedBytes), 'total': imBytes(user.quotaBytes)}),
-                style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5),
-              ),
-            ],
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(color: colors.sage, shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: ImIcon(ImGlyph.aperture, size: 21, color: colors.onSage, strokeWidth: 1.5),
           ),
-          const SizedBox(height: ImSpace.md),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(ImRadius.pill),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 6,
-              backgroundColor: colors.surfaceMuted,
-              valueColor: AlwaysStoppedAnimation(ratio > 0.9 ? colors.terracotta : colors.sage),
+          const SizedBox(width: ImSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('iMemory', style: ImType.title.copyWith(color: colors.ink, fontSize: 17)),
+                const SizedBox(height: 2),
+                Text(strings('app.tagline'), style: ImType.caption.copyWith(color: colors.inkSoft, fontSize: 9.5)),
+              ],
             ),
           ),
+          if (version != null) Text('v$version', style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5)),
         ],
       ),
     );
@@ -439,7 +407,8 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    final themeMode = ref.watch(appConfigProvider.select((config) => config.theme.mode));
+    final configMode = ref.watch(appConfigProvider).theme.mode;
+    final themeMode = ref.watch(imThemeModePreviewProvider) ?? configMode;
     final moments = ref.watch(imHomeProvider).valueOrNull?.totalPhotos ?? 0;
     final readOnly = ref.watch(readonlyModeProvider);
 
@@ -453,13 +422,39 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
       ),
       themeMode: themeMode,
       version: _version,
-      onThemeChanged: (mode) => unawaited(ref.read(settingsProvider).write(.themeMode, mode)),
+      onThemeChanged: _changeTheme,
       onOpenBackup: readOnly ? null : () => unawaited(context.pushRoute(const BackupRoute())),
-      onOpenNotifications: () => unawaited(context.pushRoute(SettingsSubRoute(section: SettingSection.notifications))),
-      onOpenLanguage: () => unawaited(context.pushRoute(SettingsSubRoute(section: SettingSection.languages))),
+      onOpenNotifications: () =>
+          unawaited(openIm(context, const ImSettingsSubPage(section: SettingSection.notifications))),
+      onOpenLanguage: () => unawaited(openIm(context, const ImLanguagePage())),
       onOpenMore: () => unawaited(openIm(context, const ImFeaturesPage())),
       onSignOut: () => unawaited(_signOut()),
     );
+  }
+
+  void _changeTheme(ThemeMode mode) {
+    final current = ref.read(imThemeModePreviewProvider) ?? ref.read(appConfigProvider).theme.mode;
+    if (current == mode) {
+      return;
+    }
+    ref.read(imThemeModePreviewProvider.notifier).preview(mode);
+    unawaited(_writeTheme(mode));
+  }
+
+  Future<void> _writeTheme(ThemeMode mode) async {
+    try {
+      await ref.read(settingsProvider).write(.themeMode, mode);
+      // 给数据库流一点时间回流；如果持久化值已经是这个模式，就让预览退场。
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (mounted) {
+        ref.read(imThemeModePreviewProvider.notifier).settle(mode);
+      }
+    } catch (_) {
+      // 写入失败时不能让界面停在配置之外；回到持久化的模式。
+      if (mounted) {
+        ref.read(imThemeModePreviewProvider.notifier).preview(ref.read(appConfigProvider).theme.mode);
+      }
+    }
   }
 
   Future<void> _signOut() async {

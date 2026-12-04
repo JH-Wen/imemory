@@ -44,7 +44,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `.github/workflows/test.yml`                        | `Lint Web` 的 runner 从 `mich` 改为 `ubuntu-latest`；删除 `e2e-tests-ml` job 及 `success-check-e2e` 对它的依赖      | 上游自托管 runner / GPU 服务器在本仓库不存在，会一直排队                                                                | 保留我们的改动；上游若新增指定自托管 runner 的 job 也照此处理  |
 | `.github/workflows/static_analysis.yml`             | `mise //mobile:analyze --full` 改为 `mise //mobile:analyze:dart`                                                    | 去掉需要付费授权的 DCM，只用 Dart 官方分析器                                                                            | 保留我们的改动                                                 |
 | `.github/workflows/` 下 23 个上游工作流             | 删除（列表见 workflow.md §7）                                                                                       | 只对 immich 官方仓库有意义，在本仓库失败或排队                                                                          | `just upstream-merge` 自动保持删除；上游新增的工作流需自行判断 |
-| `mobile/lib/main.dart`                              | 主题来源从 `theme_data.dart` / `theme.provider.dart` 换成 `imemory/design/im_theme.dart`，App 名改为 `iMemory`       | 新 UI 使用自己的 `ThemeExtension` 与字体；上游主题不再参与渲染                                                          | 保留这两处；上游若重排 `MaterialApp` 参数，把同样的主题接回去  |
+| `mobile/lib/main.dart`                              | 主题来源换成 `imemory/design/im_theme.dart`；`themeMode` 优先读进程内的即时预览；根节点用 `AnnotatedRegion` 翻转状态栏 / 导航栏图标；App 名改为 `iMemory` | 新 UI 使用自己的 `ThemeExtension` 与字体；切换深浅色要立即生效，且上游页面也跟随                                      | 保留这几处；上游若重排 `MaterialApp` 参数，把同样的主题接回去  |
 | `mobile/lib/pages/common/tab_shell.page.dart`       | `TabShellPage.build` 直接返回 `ImemoryShellPage`（`@RoutePage` 保留）                                               | 登录后的落点换成新首页，所有既有跳转自动生效；路由表不动                                                                | 保留一行委托；上游若改了 `TabShellPage` 的职责，先确认落点仍正确 |
 | `mobile/lib/pages/login/login.page.dart`            | `LoginPage.build` 返回 `ImLoginPage`（`@RoutePage` 保留）                                                           | 登录页换成新设计；完整上游表单作为「其他登录方式」保留                                                                  | 保留委托；上游登录逻辑变更时同步 `ImLoginPage` 的调用          |
 | `mobile/lib/presentation/widgets/asset_viewer/asset_details/description.widget.dart` | 描述输入在只读模式下不可编辑：`IgnorePointer` 同时看 `readonlyModeProvider`，`saveDescription` 提前返回 | 收藏 / 归档等入口直接打开上游查看器，只读账号原本仍能改描述                                                             | 保留这两处判断；上游若重写描述组件，在新组件上恢复只读判断     |
@@ -67,11 +67,11 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `nas/`                                 | NAS 编排文件、部署脚本、配置模板                                                                                                                               |
 | `.claude/skills/codex-review-loop/`    | Codex 循环外审的项目级 skill（从个人 skill 复制，末尾加了本项目的审查要点）                                                                                    |
 | `docs/imemory/`                        | 本分支文档                                                                                                                                                     |
-| `mobile/lib/imemory/`                  | 新移动端 UI：`design/`（token / 主题 / 文案）、`widgets/`（纸卡、图标、照片、导航）、`pages/`（首页、时光流、查看器、相册、人物、搜索、设置、引导与登录）、`providers/`、`routing/`。数据仍走上游的 repository / service |
+| `mobile/lib/imemory/`                  | 新移动端 UI：`design/`（token / 主题 / 文案）、`widgets/`（纸卡、图标、照片、导航、分段控件、滚动羽化、弹窗 / 面板）、`pages/`（首页、时光流、查看器、相册与相册选项、人物、搜索、设置与设置子页、备份与备份相册、语言、更多、引导与登录）、`providers/`、`routing/`。数据仍走上游的 repository / service |
 | `mobile/assets/imemory/`               | 新 UI 的插画（7 张 WebP，约 0.8MB）与字体子集（Fraunces + Noto Serif/Sans SC，约 2.2MB）                                                                        |
 | `mobile/test/imemory/`                 | 截图验收（18 个场景，`showcase/shots.dart`）、启动图标生成（`showcase/icon.dart`）与仅在测试里使用的演示照片                                                    |
 | `mobile/tool/gen_imemory_fonts.py`     | 按 UI 源码字符集重新生成中文字体子集                                                                                                                            |
-| `docs/imemory/design/`                 | 移动端设计体系文档与 [`screenshots/mobile/`](design/screenshots/mobile/) 基准截图                                                                             |
+| `docs/imemory/design/`                 | 移动端设计体系文档与 [`screenshots/mobile/`](design/screenshots/mobile/) 基准截图；[`mobile-page-audit.md`](design/mobile-page-audit.md) 是逐页检查清单             |
 
 ### 仓库设置（不在文件里）
 

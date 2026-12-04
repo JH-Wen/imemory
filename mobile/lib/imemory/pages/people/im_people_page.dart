@@ -11,6 +11,7 @@ import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo_mosaic.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/presentation/widgets/images/remote_image_provider.dart';
 import 'package:immich_mobile/utils/image_url_builder.dart';
 
@@ -50,42 +51,49 @@ class _ImPeoplePageState extends State<ImPeoplePage> {
       eyebrow: 'iMEMORY · PEOPLE',
       subtitle: widget.people.isEmpty ? null : '${widget.people.length}',
       padding: false,
-      child: CustomScrollView(
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.lg),
-              child: _PeopleSearch(
-                controller: _controller,
-                hint: strings('people.search'),
-                onChanged: (value) => setState(() => _query = value),
-              ),
-            ),
-          ),
-          if (widget.loading && widget.people.isEmpty)
-            const SliverFillRemaining(hasScrollBody: false, child: Center(child: ImSpinner(size: 22)))
-          else if (filtered.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: _PeopleEmpty(searching: _query.isNotEmpty))
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: ImSpace.lg),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  crossAxisSpacing: ImSpace.sm,
-                  mainAxisSpacing: ImSpace.xl,
-                  childAspectRatio: 0.72,
-                ),
-                itemCount: filtered.length,
-                itemBuilder: (context, index) => ImReveal(
-                  index: index,
-                  child: _PersonTile(person: filtered[index], onTap: () => widget.onOpenPerson?.call(filtered[index])),
+      child: ImScrollFade(
+        leading: 8,
+        trailing: 0,
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.lg),
+                child: _PeopleSearch(
+                  controller: _controller,
+                  hint: strings('people.search'),
+                  onChanged: (value) => setState(() => _query = value),
                 ),
               ),
             ),
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
-        ],
+            if (widget.loading && widget.people.isEmpty)
+              const SliverFillRemaining(hasScrollBody: false, child: Center(child: ImSpinner(size: 22)))
+            else if (filtered.isEmpty)
+              SliverFillRemaining(hasScrollBody: false, child: _PeopleEmpty(searching: _query.isNotEmpty))
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: ImSpace.lg),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: ImSpace.sm,
+                    mainAxisSpacing: ImSpace.xl,
+                    childAspectRatio: 0.72,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) => ImReveal(
+                    index: index,
+                    child: _PersonTile(
+                      person: filtered[index],
+                      onTap: () => widget.onOpenPerson?.call(filtered[index]),
+                    ),
+                  ),
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+          ],
+        ),
       ),
     );
   }
