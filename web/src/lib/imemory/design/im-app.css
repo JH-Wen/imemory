@@ -1,0 +1,412 @@
+/*
+ * iMemory 页面基底与工具类。
+ *
+ * 从上游的 app.css 里独立出来，上游文件只留一行 import，合并上游时不会因为
+ * 这几百行样式反复冲突。
+ */
+
+/* ------------------------------------------------------------------ */
+/* iMemory 全局基底                                                     */
+/* ------------------------------------------------------------------ */
+
+@layer base {
+  :root {
+    /* 新版外壳没有常驻顶栏；保留变量以兼容上游布局 */
+    --navbar-height: 0px;
+    --navbar-height-md: 0px;
+  }
+
+  html,
+  html.dark,
+  html.light {
+    background-color: var(--im-canvas);
+  }
+
+  body {
+    background-color: transparent;
+    color: var(--im-ink);
+    font-family: var(--font-sans);
+    letter-spacing: 0.1px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.012em;
+  }
+
+  ::selection {
+    background: var(--im-sage-wash);
+    color: var(--im-ink);
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--im-sage);
+    outline-offset: 2px;
+  }
+
+  body.asset-viewer-open {
+    background-color: var(--im-viewer);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--im-ink-faint) 30%, transparent) transparent;
+  }
+
+  /* 上游大量使用 1px 的冷灰边框；统一压成 0.8px 暖线 */
+  hr {
+    border-color: var(--im-line);
+  }
+}
+
+@layer utilities {
+  /* 纸面：卡片 / 浮层。只保留一层很浅的暖影，避免「处处浮起」。 */
+  .im-paper {
+    background: var(--im-surface);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 75%, transparent);
+    box-shadow: var(--im-shadow-card);
+    border-radius: var(--im-radius-lg, 24px);
+  }
+
+  .im-paper-flat {
+    background: var(--im-surface);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 75%, transparent);
+    border-radius: var(--im-radius-lg, 24px);
+  }
+
+  .im-serif {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.012em;
+  }
+
+  .im-eyebrow {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+    color: var(--im-ink-faint);
+  }
+
+  .im-caption {
+    font-size: 11.5px;
+    line-height: 1.35;
+    letter-spacing: 0.35px;
+    color: var(--im-ink-faint);
+  }
+
+  .im-fade-bottom {
+    mask-image: linear-gradient(to bottom, black calc(100% - 56px), transparent 100%);
+  }
+
+  .im-fade-top {
+    mask-image: linear-gradient(to bottom, transparent 0, black 56px);
+  }
+
+  .im-fade-x {
+    mask-image: linear-gradient(to right, transparent 0, black 24px, black calc(100% - 24px), transparent 100%);
+  }
+
+  /* 纸张纹理：稀疏的暖色点，和移动端的 ImWash 同一种光 */
+  .im-grain {
+    background-image:
+      radial-gradient(circle at 20% 30%, rgb(80 63 40 / 0.035) 0.5px, transparent 0.6px),
+      radial-gradient(circle at 70% 65%, rgb(80 63 40 / 0.03) 0.5px, transparent 0.6px);
+    background-size:
+      7px 9px,
+      11px 13px;
+    opacity: var(--im-grain-opacity);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* iMemory 局部组件（尽量只作用于 imemory 自有类名）                     */
+/* ------------------------------------------------------------------ */
+
+@layer utilities {
+  .im-album-card {
+    background: color-mix(in srgb, var(--im-surface) 82%, transparent);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 70%, transparent);
+    box-shadow: 0 8px 24px -18px var(--im-shadow);
+    transition:
+      transform 220ms cubic-bezier(0.18, 0.82, 0.22, 1),
+      background-color 160ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .im-album-card:hover {
+    background: var(--im-surface);
+    transform: translateY(-3px);
+    box-shadow: var(--im-shadow-card);
+  }
+
+  .im-album-card img {
+    border-radius: 14px;
+  }
+
+  .im-person-ring {
+    padding: 2.5px;
+    border-radius: 999px;
+    background: conic-gradient(from 150deg, var(--im-sage), var(--im-gold), var(--im-sage-wash), var(--im-sage));
+  }
+
+  .im-person-inner {
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--im-canvas);
+    overflow: hidden;
+  }
+
+  .im-person-input {
+    margin-top: 8px;
+    width: 100%;
+    border-radius: 14px;
+    border: 0.8px solid transparent;
+    background: transparent;
+    padding: 7px 8px;
+    text-align: center;
+    font-family: var(--font-serif);
+    font-size: 13px;
+    color: var(--im-ink);
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+
+  .im-person-input::placeholder {
+    color: var(--im-sage);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+  }
+
+  .im-person-input:focus {
+    background: var(--im-surface);
+    border-color: color-mix(in srgb, var(--im-sage) 40%, var(--im-line));
+    outline: none;
+  }
+}
+
+/* 查看器：暖黑底上的日期胶囊与纸面详情 */
+@layer utilities {
+  .im-viewer-date {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 10px 14px 11px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--im-viewer) 58%, transparent);
+    border: 0.8px solid rgb(255 253 248 / 0.12);
+    backdrop-filter: blur(14px);
+    color: #f2ebdd;
+    pointer-events: none;
+    max-width: 280px;
+  }
+
+  .im-viewer-date-eyebrow {
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.55;
+  }
+
+  .im-viewer-date-main {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 1.25;
+    margin-top: 2px;
+  }
+
+  .im-viewer-date-sub {
+    font-size: 10.5px;
+    letter-spacing: 0.3px;
+    opacity: 0.55;
+    margin-top: 1px;
+  }
+
+  .im-viewer-nav-shade {
+    background: linear-gradient(to bottom, rgb(13 12 10 / 0.72), rgb(13 12 10 / 0));
+  }
+
+  .im-viewer-panel {
+    width: min(400px, 38vw);
+    background: var(--im-surface);
+    color: var(--im-ink);
+    border-left: 0.8px solid var(--im-line);
+    border-top-left-radius: 28px;
+    border-bottom-left-radius: 28px;
+    box-shadow: -24px 0 60px -36px rgb(0 0 0 / 0.6);
+  }
+}
+
+@layer utilities {
+  .im-timeline-day-title {
+    font-family: var(--font-serif);
+    font-size: 14px;
+    line-height: 1.2;
+    letter-spacing: 0.1px;
+    color: var(--im-ink);
+  }
+}
+
+@layer utilities {
+  .im-search-topbar {
+    background: linear-gradient(to bottom, var(--im-canvas) 72%, color-mix(in srgb, var(--im-canvas) 55%, transparent));
+    backdrop-filter: blur(10px);
+    padding-bottom: 10px;
+  }
+
+  .im-search-results {
+    padding-top: 92px;
+  }
+}
+
+@layer utilities {
+  .im-auth-secondary {
+    background: var(--im-surface) !important;
+    color: var(--im-ink) !important;
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 80%, transparent) !important;
+    box-shadow: 0 2px 8px rgb(74 59 38 / 0.05) !important;
+  }
+}
+
+@layer utilities {
+  .im-album-hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: 28px;
+    min-height: 300px;
+    display: flex;
+    align-items: flex-end;
+    background: linear-gradient(140deg, var(--im-sage-wash), var(--im-terracotta-wash));
+    box-shadow: var(--im-shadow-card);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 65%, transparent);
+  }
+
+  .im-album-hero-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .im-album-hero-shade {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to top, rgb(23 20 15 / 0.78) 0%, rgb(23 20 15 / 0.22) 48%, transparent 78%),
+      linear-gradient(to right, rgb(23 20 15 / 0.35), transparent 60%);
+  }
+
+  .im-album-meta {
+    margin-top: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgb(23 20 15 / 0.28);
+    border: 0.8px solid rgb(255 253 248 / 0.16);
+    backdrop-filter: blur(8px);
+  }
+
+  .im-album-meta span {
+    color: rgb(255 253 248 / 0.82) !important;
+    font-size: 11.5px;
+    font-weight: 400;
+  }
+}
+
+@layer utilities {
+  .im-album-hero-paper {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px;
+    border-radius: 28px;
+    background: color-mix(in srgb, var(--im-surface) 82%, transparent);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 70%, transparent);
+    box-shadow: var(--im-shadow-card);
+  }
+
+  .im-album-hero-cover {
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+    border-radius: 18px;
+    background: var(--im-surface-muted);
+  }
+
+  .im-album-hero-paper h1,
+  .im-album-hero-paper .text-primary {
+    color: var(--im-ink) !important;
+    font-family: var(--font-serif) !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.02em;
+    font-size: 32px;
+    line-height: 1.15;
+  }
+
+  .im-album-hero-paper input {
+    font-family: var(--font-serif);
+    color: var(--im-ink);
+    background: var(--im-surface-muted);
+    border-radius: 10px;
+  }
+
+  @media (min-width: 768px) {
+    .im-album-hero-paper {
+      flex-direction: row;
+      align-items: stretch;
+      padding: 24px;
+      gap: 28px;
+    }
+
+    .im-album-hero-cover {
+      width: 240px;
+      flex: none;
+      aspect-ratio: 3 / 4;
+    }
+  }
+}
+
+@layer utilities {
+  .im-home-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--im-surface) 78%, transparent);
+    border: 0.8px solid color-mix(in srgb, var(--im-line) 72%, transparent);
+    color: var(--im-ink-soft);
+    font-size: 12px;
+    transition: background-color 160ms ease;
+  }
+
+  .im-home-upload:hover {
+    background: var(--im-surface);
+    color: var(--im-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .im-album-card,
+  .im-admin-card {
+    transition: background-color 160ms ease;
+  }
+
+  .im-album-card:hover,
+  .im-admin-card:hover {
+    transform: none;
+  }
+}

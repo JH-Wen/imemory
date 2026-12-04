@@ -9,7 +9,7 @@ import type { PageLoad } from './$types';
 export const load = (async ({ parent, url }) => {
   await parent();
 
-  const continueUrl = Route.continue(url.searchParams.get('continue'), Route.photos());
+  const continueUrl = Route.continue(url.searchParams.get('continue'), Route.home());
 
   if (authManager.authenticated) {
     redirect(307, continueUrl);
@@ -23,7 +23,7 @@ export const load = (async ({ parent, url }) => {
   const $t = await getFormatter();
   return {
     meta: {
-      title: $t('login'),
+      title: $t('imemory_login_title'),
     },
     continueUrl,
   };

@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 @import '@immich/ui/theme/default.css';
+@import './lib/imemory/design/im-theme.css';
+@import './lib/imemory/design/im-app.css';
 
 @source "../node_modules/@immich/ui";
 /* @import '../../../ui/packages/ui/dist/theme/default.css'; */
