@@ -18,6 +18,7 @@ iMemory 不是「换了配色的 Immich」，而是一套按「记忆」重新�
 | [icons-and-illustrations.md](icons-and-illustrations.md) | 手绘图标族、插画与照片素材规范、体积预算、生成与压缩流程 |
 | [navigation.md](navigation.md) | 无底部 Tab 的导航结构、光圈菜单、二级页面与返回、深链 |
 | [screens.md](screens.md) | 首页、时光流、查看器、相册、人物、搜索、设置、引导 / 登录的逐屏设计说明 |
+| [feature-parity.md](feature-parity.md) | 上游每个功能在新 UI 里的入口位置，以及主题色、图标与启动页的处理 |
 | [web-handoff.md](web-handoff.md) | 交给网页端复用的 token 映射、响应式规则与组件配方 |
 
 ## 一眼看懂

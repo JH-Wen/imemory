@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/domain/services/timeline.service.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_format.dart';
 import 'package:immich_mobile/imemory/design/im_motion.dart';
@@ -20,6 +22,8 @@ import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/presentation/widgets/asset_viewer/video_viewer.widget.dart';
 import 'package:immich_mobile/providers/asset_viewer/is_motion_video_playing.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/routing/router.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
 /// 生产环境的查看器入口：先跟随本地可见性撤下被锁定 / 删除的照片，
@@ -569,6 +573,22 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     return media.size.height - media.padding.top >= 64 + 112 + 12;
   }
 
+  /// 打开上游的完整查看器：编辑、幻灯片、投屏、下载等操作都在那里，
+  /// 新界面不重新实现这些工具，但必须能从照片上到达。
+  void _openFullActions() {
+    final assets = [
+      for (final photo in _photos)
+        if (photo.asset != null) photo.asset!,
+    ];
+    if (assets.isEmpty) {
+      return;
+    }
+    final current = _photo.asset?.id;
+    final found = current == null ? -1 : assets.indexWhere((asset) => asset.id == current);
+    final service = ref.read(timelineFactoryProvider).fromAssets(assets, TimelineOrigin.remoteAssets);
+    unawaited(context.pushRoute(AssetViewerRoute(initialIndex: found < 0 ? 0 : found, timelineService: service)));
+  }
+
   Future<void> _showMore(BuildContext context) async {
     final strings = ImStrings.of(context);
     await showModalBottomSheet<void>(
@@ -579,9 +599,12 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const ImIcon(ImGlyph.download, size: 20),
-              title: Text(strings('common.seeAll')),
-              onTap: () => Navigator.of(context).pop(),
+              leading: const ImIcon(ImGlyph.edit, size: 20),
+              title: Text(strings('viewer.fullActions')),
+              onTap: () {
+                Navigator.of(context).pop();
+                _openFullActions();
+              },
             ),
             ListTile(
               leading: const ImIcon(ImGlyph.info, size: 20),

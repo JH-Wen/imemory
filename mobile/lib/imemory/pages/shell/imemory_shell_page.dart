@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/pages/hub/im_features_page.dart';
 import 'package:immich_mobile/imemory/pages/library/im_library_page.dart';
 import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
 import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
@@ -36,6 +37,7 @@ class ImemoryShellPage extends ConsumerWidget {
         openPeople: () => unawaited(openIm(context, const ImemoryPeoplePage())),
         openFavorites: () =>
             unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.favorites))),
+        openFeatures: () => unawaited(openIm(context, const ImFeaturesPage())),
         openSettings: () => unawaited(openIm(context, const ImSettingsPage())),
         openPhoto: (photos, index) => unawaited(openImViewer(context, photos, index, includeArchive: false)),
         openMemory: (memory) => unawaited(openImViewer(context, memory.photos, 0)),

@@ -46,8 +46,10 @@ class ImemorySearchPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return ImSearchPage(
       onOpenPeople: () => unawaited(openIm(context, const ImemoryPeoplePage())),
-      onOpenDates: () => unawaited(openIm(context, const ImemoryLibraryPage())),
+      // 日期入口在搜索页内部选时间范围，不再跳去普通时光流。
+      onOpenPlaces: () => unawaited(context.pushRoute(PlaceRoute(currentLocation: null))),
       onOpenVideos: () => unawaited(openIm(context, const ImemoryLibraryPage(initialFilter: ImLibraryFilter.videos))),
+      onOpenArchive: () => unawaited(context.pushRoute(const ArchiveRoute())),
       onOpenPhotos: (photos, index, live) =>
           unawaited(openImViewer(context, photos, index, live: live, missingIsHidden: false, includeArchive: false)),
     );

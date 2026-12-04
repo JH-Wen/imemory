@@ -26,7 +26,7 @@ class ImSearchPage extends ConsumerStatefulWidget {
     this.onOpenPlaces,
     this.onOpenDates,
     this.onOpenVideos,
-    this.onOpenScreenshots,
+    this.onOpenArchive,
     this.onOpenThings,
     this.onOpenPhotos,
   });
@@ -37,7 +37,7 @@ class ImSearchPage extends ConsumerStatefulWidget {
   final VoidCallback? onOpenPlaces;
   final VoidCallback? onOpenDates;
   final VoidCallback? onOpenVideos;
-  final VoidCallback? onOpenScreenshots;
+  final VoidCallback? onOpenArchive;
   final VoidCallback? onOpenThings;
   final void Function(List<ImPhotoRef> photos, int index, ValueListenable<List<ImPhotoRef>>? live)? onOpenPhotos;
 
@@ -47,45 +47,92 @@ class ImSearchPage extends ConsumerStatefulWidget {
 
 class _ImSearchPageState extends ConsumerState<ImSearchPage> {
   late final TextEditingController _controller;
+  late final FocusNode _focusNode;
   late final ValueNotifier<List<ImPhotoRef>> _live;
   final List<String> _recent = [];
   String _query = '';
+  DateTimeRange? _range;
 
   @override
   void initState() {
     super.initState();
     _query = widget.previewQuery ?? '';
     _controller = TextEditingController(text: _query);
+    _focusNode = FocusNode();
     _live = ValueNotifier(const []);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _focusNode.dispose();
     _live.dispose();
     super.dispose();
   }
 
   void _submit(String value) {
     final text = value.trim();
-    if (text.isEmpty) {
+    if (text.isEmpty && _range == null) {
       return;
     }
     // 同一关键词再次提交也要重新请求：首屏可能正好断网，provider 会复用旧实例。
     if (widget.previewResults == null) {
       final language = Localizations.localeOf(context).toLanguageTag();
-      ref.invalidate(imSearchResultsProvider((text: text, language: language)));
+      ref.invalidate(
+        imSearchResultsProvider((text: text, language: language, after: _range?.start, before: _range?.end)),
+      );
     }
     setState(() {
       _query = text;
-      _recent
-        ..remove(text)
-        ..insert(0, text);
-      if (_recent.length > 6) {
-        _recent.removeRange(6, _recent.length);
+      if (text.isNotEmpty) {
+        _recent
+          ..remove(text)
+          ..insert(0, text);
+        if (_recent.length > 6) {
+          _recent.removeRange(6, _recent.length);
+        }
       }
     });
   }
+
+  /// 日期入口：选一段拍摄时间，只按时间范围也能搜索（上游 SearchDateFilter 支持）。
+  Future<void> _pickDates() async {
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      initialDateRange: _range,
+    );
+    if (range == null || !mounted) {
+      return;
+    }
+    setState(() => _range = range);
+    if (widget.previewResults == null) {
+      final language = Localizations.localeOf(context).toLanguageTag();
+      ref.invalidate(
+        imSearchResultsProvider((
+          text: _query,
+          language: language,
+          after: range.start,
+          // 结束日当天也要包含在内。
+          before: range.end.add(const Duration(days: 1)),
+        )),
+      );
+    }
+  }
+
+  void _focusSearch() => _focusNode.requestFocus();
+
+  void _clearRange() {
+    setState(() => _range = null);
+    if (widget.previewResults == null && _query.isNotEmpty) {
+      final language = Localizations.localeOf(context).toLanguageTag();
+      ref.invalidate(imSearchResultsProvider((text: _query, language: language, after: null, before: null)));
+    }
+  }
+
+  String _day(DateTime date) =>
+      '${date.year}.${date.month.toString().padLeft(2, '0')}.${date.day.toString().padLeft(2, '0')}';
 
   void _soon() {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('search.soon'))));
@@ -112,8 +159,8 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
     final colors = context.im;
     final language = Localizations.localeOf(context).toLanguageTag();
     final preview = widget.previewResults;
-    final provider = preview == null && _query.isNotEmpty
-        ? imSearchResultsProvider((text: _query, language: language))
+    final provider = preview == null && (_query.isNotEmpty || _range != null)
+        ? imSearchResultsProvider((text: _query, language: language, after: _range?.start, before: _range?.end))
         : null;
     final async = provider == null ? null : ref.watch(provider);
     final data = preview != null
@@ -149,6 +196,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                 padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xl),
                 child: _SearchField(
                   controller: _controller,
+                  focusNode: _focusNode,
                   hint: strings('search.hint'),
                   onSubmitted: _submit,
                   onClear: () {
@@ -158,7 +206,27 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                 ),
               ),
             ),
-            if (_query.isEmpty) ...[
+            if (_range != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InputChip(
+                      label: Text(
+                        '${_day(_range!.start)} – ${_day(_range!.end)}',
+                        style: ImType.caption.copyWith(color: colors.inkSoft),
+                      ),
+                      deleteIcon: const ImIcon(ImGlyph.close, size: 13),
+                      onDeleted: _clearRange,
+                      backgroundColor: colors.surface,
+                      side: BorderSide(color: colors.line.withValues(alpha: 0.8), width: 0.7),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ImRadius.pill)),
+                    ),
+                  ),
+                ),
+              ),
+            if (_query.isEmpty && _range == null) ...[
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
@@ -195,7 +263,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                       caption: strings('search.datesCaption'),
                       tint: colors.goldWash,
                       iconColor: colors.gold,
-                      onTap: widget.onOpenDates ?? _soon,
+                      onTap: widget.onOpenDates ?? _pickDates,
                     ),
                     _Door(
                       icon: ImGlyph.sparkle,
@@ -203,15 +271,15 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                       caption: strings('search.thingsCaption'),
                       tint: colors.sageWash,
                       iconColor: colors.sageDeep,
-                      onTap: widget.onOpenThings ?? _soon,
+                      onTap: widget.onOpenThings ?? _focusSearch,
                     ),
                     _Door(
-                      icon: ImGlyph.scan,
-                      label: strings('search.screenshots'),
-                      caption: strings('search.screenshotsCaption'),
+                      icon: ImGlyph.bookmark,
+                      label: strings('search.archive'),
+                      caption: strings('search.archiveCaption'),
                       tint: colors.goldWash,
                       iconColor: colors.gold,
-                      onTap: widget.onOpenScreenshots ?? _soon,
+                      onTap: widget.onOpenArchive ?? _soon,
                     ),
                     _Door(
                       icon: ImGlyph.video,
@@ -316,9 +384,16 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller, required this.hint, required this.onSubmitted, required this.onClear});
+  const _SearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.hint,
+    required this.onSubmitted,
+    required this.onClear,
+  });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final String hint;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onClear;
@@ -342,6 +417,7 @@ class _SearchField extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               textInputAction: TextInputAction.search,
               onSubmitted: onSubmitted,
               decoration: InputDecoration(

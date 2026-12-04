@@ -134,6 +134,8 @@ class ImMenuPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
+    // 菜单从 6 项增加到 7 项后，常规行距会把最后一项挤到页脚下面。
+    final compact = entries.length > 6;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = (constraints.maxWidth * 0.88).clamp(280.0, 380.0);
@@ -192,22 +194,26 @@ class ImMenuPanel extends StatelessWidget {
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: ImSpace.xl),
+                                    SizedBox(height: compact ? ImSpace.md : ImSpace.xl),
                                     Text(title, style: ImType.hero.copyWith(color: colors.ink)),
                                     const SizedBox(height: ImSpace.xs),
                                     Text(subtitle, style: ImType.bodySmall.copyWith(color: colors.inkFaint)),
-                                    const SizedBox(height: ImSpace.lg),
+                                    SizedBox(height: compact ? ImSpace.sm : ImSpace.lg),
                                     Expanded(
                                       child: ListView.separated(
                                         padding: EdgeInsets.zero,
                                         physics: const BouncingScrollPhysics(),
                                         itemCount: entries.length,
                                         separatorBuilder: (_, _) => Padding(
-                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          padding: EdgeInsets.symmetric(vertical: compact ? 0.5 : 2),
                                           child: ImRule(color: colors.line.withValues(alpha: 0.65)),
                                         ),
-                                        itemBuilder: (context, index) =>
-                                            _MenuRow(entry: entries[index], index: index, progress: progress),
+                                        itemBuilder: (context, index) => _MenuRow(
+                                          entry: entries[index],
+                                          index: index,
+                                          progress: progress,
+                                          compact: compact,
+                                        ),
                                       ),
                                     ),
                                     if (footer != null) ...[const SizedBox(height: ImSpace.sm), footer!],
@@ -246,11 +252,12 @@ class ImMenuPanel extends StatelessWidget {
 }
 
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.entry, required this.index, required this.progress});
+  const _MenuRow({required this.entry, required this.index, required this.progress, this.compact = false});
 
   final ImMenuEntry entry;
   final int index;
   final Animation<double> progress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -259,19 +266,19 @@ class _MenuRow extends StatelessWidget {
       onTap: entry.onTap,
       borderRadius: ImRadius.brMd,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: EdgeInsets.symmetric(vertical: compact ? 6 : 10),
         child: Row(
           children: [
             Container(
-              width: 46,
-              height: 46,
+              width: compact ? 42 : 46,
+              height: compact ? 42 : 46,
               decoration: BoxDecoration(
                 color: colors.surface.withValues(alpha: 0.8),
                 shape: BoxShape.circle,
                 border: Border.all(color: colors.line.withValues(alpha: 0.7), width: 0.8),
               ),
               alignment: Alignment.center,
-              child: ImIcon(entry.icon, size: 21, color: colors.sageDeep, strokeWidth: 1.6),
+              child: ImIcon(entry.icon, size: compact ? 19 : 21, color: colors.sageDeep, strokeWidth: 1.6),
             ),
             const SizedBox(width: ImSpace.lg),
             Expanded(

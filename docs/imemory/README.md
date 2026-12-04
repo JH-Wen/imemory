@@ -13,6 +13,7 @@ immich 本身的用户 / 开发文档在 `docs/docs/`（即 https://docs.immich.
 | [design/icons-and-illustrations.md](design/icons-and-illustrations.md) | 自绘图标族、插画规范与生成记录、字体子集、体积预算 |
 | [design/navigation.md](design/navigation.md)  | 无底部 Tab 的导航：光圈、菜单、转场、深链、响应式               |
 | [design/screens.md](design/screens.md)        | 关键页面结构、状态与已知不足                                    |
+| [design/feature-parity.md](design/feature-parity.md) | **功能与入口对照**：上游每个功能在新 UI 里的真实入口             |
 | [design/web-handoff.md](design/web-handoff.md) | 给网页端复用的 token、组件配方与桌面布局                       |
 | [../../AGENTS.md](../../AGENTS.md)            | 开发准则（给人和 AI Agent 看的）                                |
 
@@ -48,6 +49,8 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `mobile/lib/pages/login/login.page.dart`            | `LoginPage.build` 返回 `ImLoginPage`（`@RoutePage` 保留）                                                           | 登录页换成新设计；完整上游表单作为「其他登录方式」保留                                                                  | 保留委托；上游登录逻辑变更时同步 `ImLoginPage` 的调用          |
 | `mobile/pubspec.yaml`                              | 增加 `flutter_localizations`、`assets/imemory/illustrations/`、字体族 `ImSerif` / `ImSerifSC` / `ImSansSC`           | 新 UI 的本地化、插画与字体                                                                                              | 保留这些条目；上游升级 Flutter 时确认字体声明格式仍有效        |
 | `mobile/pubspec.lock`                              | `flutter_localizations` 从传递依赖变为直接依赖                                                                       | 跟随 `pubspec.yaml`                                                                                                     | 保留；上游升级依赖后重新 `flutter pub get`                     |
+| `mobile/android/app/src/main/res/mipmap-*`、`drawable*/splash.png`、`drawable*/background.png`、`drawable/ic_launcher_*`、`values/colors.xml` | 启动图标与启动页换成 iMemory 光圈标记与米色背景                                                                      | 自建 APK 不应再显示 immich 图标                                                                                        | 保留生成的资源；上游换图标时重新跑 `mobile/test/imemory/showcase/icon.dart` |
+| `mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png` | 全部尺寸换成同一枚 iMemory 光圈标记                                                                                 | iOS 图标与 Android 保持一致                                                                                            | 同上                                                           |
 
 ### 新增的文件
 
@@ -63,7 +66,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `docs/imemory/`                        | 本分支文档                                                                                                                                                     |
 | `mobile/lib/imemory/`                  | 新移动端 UI：`design/`（token / 主题 / 文案）、`widgets/`（纸卡、图标、照片、导航）、`pages/`（首页、时光流、查看器、相册、人物、搜索、设置、引导与登录）、`providers/`、`routing/`。数据仍走上游的 repository / service |
 | `mobile/assets/imemory/`               | 新 UI 的插画（7 张 WebP，约 0.8MB）与字体子集（Fraunces + Noto Serif/Sans SC，约 2.2MB）                                                                        |
-| `mobile/test/imemory/`                 | 截图验收（18 个场景，`showcase/shots.dart`）与仅在测试里使用的演示照片                                                                                          |
+| `mobile/test/imemory/`                 | 截图验收（18 个场景，`showcase/shots.dart`）、启动图标生成（`showcase/icon.dart`）与仅在测试里使用的演示照片                                                    |
 | `mobile/tool/gen_imemory_fonts.py`     | 按 UI 源码字符集重新生成中文字体子集                                                                                                                            |
 | `docs/imemory/design/`                 | 移动端设计体系文档与 [`screenshots/mobile/`](design/screenshots/mobile/) 基准截图                                                                             |
 

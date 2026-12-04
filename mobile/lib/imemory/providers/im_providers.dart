@@ -638,7 +638,11 @@ final imShellCountsProvider = Provider.autoDispose<({int? albums, int? people})>
 /// 服务端关闭智能搜索时不能只发 `context`（上游会走 smart search 并失败），
 /// 要退回文件名搜索；结果超过一页时也要能继续取，而不是只看到前 100 张。
 class ImSearchResultsNotifier
-    extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotosData, ({String text, String language})> {
+    extends
+        AutoDisposeFamilyAsyncNotifier<
+          ImAlbumPhotosData,
+          ({String text, String language, DateTime? after, DateTime? before})
+        > {
   SearchFilter? _filter;
   int? _nextPage;
   bool _loadingMore = false;
@@ -659,7 +663,7 @@ class ImSearchResultsNotifier
   var _visibilityFailed = false;
 
   @override
-  Future<ImAlbumPhotosData> build(({String text, String language}) query) async {
+  Future<ImAlbumPhotosData> build(({String text, String language, DateTime? after, DateTime? before}) query) async {
     // invalidate 之后可能复用同一个 notifier 重新 build；旧回调置过的标记必须复位，
     // 否则新一轮的首次请求会被当成「已释放」直接丢掉。
     _disposed = false;
@@ -669,18 +673,19 @@ class ImSearchResultsNotifier
       unawaited(_hidden?.cancel());
     });
     final text = query.text.trim();
-    if (text.isEmpty) {
+    // 日期入口可以不带关键词：只按拍摄时间范围搜索也是上游支持的查询。
+    if (text.isEmpty && query.after == null && query.before == null) {
       return const ImAlbumPhotosData.empty();
     }
     final smartSearch = ref.watch(serverInfoProvider.select((state) => state.serverFeatures.smartSearch));
     final filter = SearchFilter(
-      context: smartSearch ? text : null,
-      filename: smartSearch ? null : text,
+      context: smartSearch && text.isNotEmpty ? text : null,
+      filename: !smartSearch && text.isNotEmpty ? text : null,
       language: query.language,
       people: const {},
       location: const SearchLocationFilter(),
       camera: const SearchCameraFilter(),
-      date: const SearchDateFilter(),
+      date: SearchDateFilter(takenAfter: query.after, takenBefore: query.before),
       rating: const SearchRatingFilter(),
       display: const SearchDisplayFilters(isNotInAlbum: false, isArchive: false, isFavorite: false),
       mediaType: AssetType.other,
@@ -818,4 +823,8 @@ class ImSearchResultsNotifier
 }
 
 final imSearchResultsProvider = AsyncNotifierProvider.autoDispose
-    .family<ImSearchResultsNotifier, ImAlbumPhotosData, ({String text, String language})>(ImSearchResultsNotifier.new);
+    .family<
+      ImSearchResultsNotifier,
+      ImAlbumPhotosData,
+      ({String text, String language, DateTime? after, DateTime? before})
+    >(ImSearchResultsNotifier.new);

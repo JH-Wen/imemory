@@ -21,6 +21,7 @@ class ImShellActions {
     required this.openLibraryHub,
     required this.openPeople,
     required this.openFavorites,
+    required this.openFeatures,
     required this.openSettings,
     required this.openPhoto,
     required this.openMemory,
@@ -35,6 +36,7 @@ class ImShellActions {
   final VoidCallback openLibraryHub;
   final VoidCallback openPeople;
   final VoidCallback openFavorites;
+  final VoidCallback openFeatures;
   final VoidCallback openSettings;
   final void Function(List<ImPhotoRef> photos, int index) openPhoto;
   final void Function(ImMemoryRef memory) openMemory;
@@ -145,6 +147,12 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
         label: strings('menu.favorites'),
         caption: strings('menu.favoritesCaption'),
         onTap: () => _select(widget.actions.openFavorites),
+      ),
+      ImMenuEntry(
+        icon: ImGlyph.grid,
+        label: strings('features.title'),
+        caption: strings('features.subtitle'),
+        onTap: () => _select(widget.actions.openFeatures),
       ),
       ImMenuEntry(
         icon: ImGlyph.leaf,

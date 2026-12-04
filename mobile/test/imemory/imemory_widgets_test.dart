@@ -34,6 +34,7 @@ void main() {
     openLibraryHub: () {},
     openPeople: () {},
     openFavorites: () {},
+    openFeatures: () {},
     openSettings: () {},
     openPhoto: (_, _) {},
     openMemory: (_) {},

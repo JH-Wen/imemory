@@ -8,11 +8,14 @@ import 'package:immich_mobile/imemory/design/im_format.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/pages/hub/im_features_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/routing/im_navigation.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
@@ -452,9 +455,9 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
       version: _version,
       onThemeChanged: (mode) => unawaited(ref.read(settingsProvider).write(.themeMode, mode)),
       onOpenBackup: readOnly ? null : () => unawaited(context.pushRoute(const BackupRoute())),
-      onOpenNotifications: () => unawaited(context.pushRoute(const SettingsRoute())),
-      onOpenLanguage: () => unawaited(context.pushRoute(const SettingsRoute())),
-      onOpenMore: () => unawaited(context.pushRoute(const SettingsRoute())),
+      onOpenNotifications: () => unawaited(context.pushRoute(SettingsSubRoute(section: SettingSection.notifications))),
+      onOpenLanguage: () => unawaited(context.pushRoute(SettingsSubRoute(section: SettingSection.languages))),
+      onOpenMore: () => unawaited(openIm(context, const ImFeaturesPage())),
       onSignOut: () => unawaited(_signOut()),
     );
   }
