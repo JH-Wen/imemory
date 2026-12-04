@@ -53,6 +53,22 @@ void main() {
       File('${res.path}/drawable$density/background.png').writeAsBytesSync(await _solid(4, const ui.Color(0xFFF4EFE6)));
     }
   });
+
+  test('ios launch screen', () async {
+    final launch = Directory('ios/Runner/Assets.xcassets/LaunchImage.imageset');
+    if (launch.existsSync()) {
+      // 上游这里还是 immich 的彩色花瓣；换成同一枚透明底光圈。
+      const images = {'LaunchImage.png': 320, 'LaunchImage@2x.png': 640, 'LaunchImage@3x.png': 960};
+      for (final entry in images.entries) {
+        File('${launch.path}/${entry.key}').writeAsBytesSync(await _png(entry.value, kind: _IconKind.splash));
+      }
+    }
+    final background = Directory('ios/Runner/Assets.xcassets/LaunchBackground.imageset');
+    if (background.existsSync()) {
+      File('${background.path}/background.png').writeAsBytesSync(await _solid(1, const ui.Color(0xFFF4EFE6)));
+      File('${background.path}/darkbackground.png').writeAsBytesSync(await _solid(1, const ui.Color(0xFF14120F)));
+    }
+  });
 }
 
 enum _IconKind { legacy, ios, splash }

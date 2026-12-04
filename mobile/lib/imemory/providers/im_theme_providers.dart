@@ -43,3 +43,33 @@ class ImThemeModeNotifier extends Notifier<ThemeMode?> {
 }
 
 final imThemeModePreviewProvider = NotifierProvider<ImThemeModeNotifier, ThemeMode?>(ImThemeModeNotifier.new);
+
+/// 主题写库的进程级串行队列。
+///
+/// 页面可能在写入完成前销毁、重开；若队列跟着页面实例走，旧页排队的写入会晚于
+/// 新页的选择落库，把最后一次选择覆盖掉。这里按入队顺序执行，并只保留最后一次：
+/// 排在前面的旧选择在轮到它时代号已经过期，直接跳过。
+class ImThemeWriter {
+  Future<void> _queue = Future<void>.value();
+  int _generation = 0;
+
+  Future<bool> schedule(Future<void> Function() write) {
+    final generation = ++_generation;
+    final completer = Completer<bool>();
+    _queue = _queue.then((_) async {
+      if (generation != _generation) {
+        completer.complete(true);
+        return;
+      }
+      try {
+        await write();
+        completer.complete(true);
+      } catch (_) {
+        completer.complete(false);
+      }
+    });
+    return completer.future;
+  }
+}
+
+final imThemeWriterProvider = Provider<ImThemeWriter>((_) => ImThemeWriter());

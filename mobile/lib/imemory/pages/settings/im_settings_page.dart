@@ -388,8 +388,7 @@ class ImSettingsPage extends ConsumerStatefulWidget {
 class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
   String? _version;
 
-  /// 主题写库必须串行：快速连点两次时，后一笔不能在前一笔更新缓存前被「相同值」提前返回。
-  Future<void> _themeWrite = Future<void>.value();
+  /// 只用于让最后一次选择的预览结算生效；写库顺序由 [imThemeWriterProvider] 保证。
   int _themeGeneration = 0;
 
   @override
@@ -445,23 +444,24 @@ class _ImSettingsPageState extends ConsumerState<ImSettingsPage> {
     ref.read(imThemeModePreviewProvider.notifier).preview(mode);
     // 页面可能在队列里下一笔开始前就销毁；先取仓库实例，写入不再触碰 ref。
     final settings = ref.read(settingsProvider);
+    final writer = ref.read(imThemeWriterProvider);
     final generation = ++_themeGeneration;
-    _themeWrite = _themeWrite.then((_) => _writeTheme(settings, mode, generation));
+    unawaited(_persistTheme(writer, settings, mode, generation));
   }
 
-  Future<void> _writeTheme(SettingsRepository settings, ThemeMode mode, int generation) async {
-    try {
-      await settings.write(.themeMode, mode);
-      // 给数据库流一点时间回流；如果持久化值已经是这个模式，就让预览退场。
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (mounted && generation == _themeGeneration) {
-        ref.read(imThemeModePreviewProvider.notifier).settle(mode);
-      }
-    } catch (_) {
+  Future<void> _persistTheme(ImThemeWriter writer, SettingsRepository settings, ThemeMode mode, int generation) async {
+    final written = await writer.schedule(() => settings.write(.themeMode, mode));
+    // 给数据库流一点时间回流；如果持久化值已经是这个模式，就让预览退场。
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted || generation != _themeGeneration) {
+      return;
+    }
+    final preview = ref.read(imThemeModePreviewProvider.notifier);
+    if (written) {
+      preview.settle(mode);
+    } else {
       // 写入失败时不能让界面停在配置之外；只有最后一次选择失败才撤掉预览。
-      if (mounted && generation == _themeGeneration) {
-        ref.read(imThemeModePreviewProvider.notifier).reset();
-      }
+      preview.reset();
     }
   }
 

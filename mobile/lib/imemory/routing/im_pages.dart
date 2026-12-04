@@ -114,7 +114,8 @@ class _ImemoryAlbumPageState extends ConsumerState<ImemoryAlbumPage> {
 
   void _refreshAlbum() {
     ref.invalidate(imAlbumPhotosProvider(album.id));
-    ref.invalidate(imAlbumsProvider);
+    // 相册架 watch 的是 remoteAlbumProvider；重新算一次张数，删除的照片才会从架上的数字里消失。
+    unawaited(ref.read(remoteAlbumProvider.notifier).refresh());
   }
 
   @override

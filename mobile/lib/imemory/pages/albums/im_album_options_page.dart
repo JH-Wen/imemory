@@ -20,6 +20,7 @@ import 'package:immich_mobile/imemory/widgets/im_sheet.dart';
 import 'package:immich_mobile/providers/auth.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/album.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/remote_album.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
 
 /// 相册选项：名称、描述、共享、动态、删除 / 退出。
@@ -232,14 +233,13 @@ class ImAlbumOptionsPage extends ConsumerWidget {
       ),
     );
     controller.dispose();
-    if (saved == null) {
+    if (saved == null || !context.mounted) {
       return;
     }
     try {
       await ref
           .read(remoteAlbumProvider.notifier)
           .updateAlbum(album.id, name: rename ? saved : null, description: rename ? null : saved);
-      ref.invalidate(imAlbumsProvider);
       if (context.mounted) {
         Navigator.of(context).maybePop();
       }
@@ -253,12 +253,14 @@ class ImAlbumOptionsPage extends ConsumerWidget {
   Future<void> _share(BuildContext context, WidgetRef ref) async {
     final strings = ImStrings.of(context);
     final users = await context.pushRoute<List<String>>(UserSelectionRoute(album: album));
-    if (users == null || users.isEmpty) {
+    if (users == null || users.isEmpty || !context.mounted) {
       return;
     }
     try {
       await ref.read(remoteAlbumProvider.notifier).addUsers(album.id, users);
-      ref.invalidate(imAlbumsProvider);
+      // 用户选择器按 remoteAlbumSharedUsersProvider 排除已有成员，且这个 provider keepAlive；
+      // 不清掉的话再次邀请还能选中刚加入的人。
+      ref.invalidate(remoteAlbumSharedUsersProvider(album.id));
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(strings('common.failed'))));
@@ -280,7 +282,7 @@ class ImAlbumOptionsPage extends ConsumerWidget {
       icon: isOwner ? ImGlyph.trash : ImGlyph.close,
       destructive: true,
     );
-    if (!confirmed) {
+    if (!confirmed || !context.mounted) {
       return;
     }
     // 确认框可能停留很久；这期间用户在别处打开只读模式，就不能再发写请求。

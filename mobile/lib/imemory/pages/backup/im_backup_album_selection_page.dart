@@ -19,15 +19,10 @@ import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/imemory/widgets/im_sheet.dart';
-import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
-import 'package:immich_mobile/providers/background_sync.provider.dart';
-import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/backup/backup_album.provider.dart';
-import 'package:immich_mobile/providers/infrastructure/platform.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
-import 'package:logging/logging.dart';
 
 /// 备份相册选择。
 ///
@@ -43,7 +38,7 @@ class ImBackupAlbumSelectionPage extends ConsumerStatefulWidget {
 class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelectionPage> {
   final _search = TextEditingController();
   String _query = '';
-  int _initialTotal = 0;
+  bool _closing = false;
   Future<void>? _pending;
   Future<void> _bulk = Future<void>.value();
   int _bulkGeneration = 0;
@@ -52,7 +47,6 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   @override
   void initState() {
     super.initState();
-    _initialTotal = ref.read(backupProvider).totalCount;
     unawaited(_loadAlbums());
   }
 
@@ -77,8 +71,18 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
   }
 
   Future<void> _close() async {
-    // 全选 / 全不选是逐项写库；先等它写完，否则离页时只保存了一部分。
-    await _bulk.catchError((Object _) {});
+    if (_closing) {
+      return;
+    }
+    _closing = true;
+    // 全选 / 全不选是逐项写库；返回期间还可能再点一次，必须等链尾真正稳定。
+    while (true) {
+      final pending = _bulk;
+      await pending.catchError((Object _) {});
+      if (identical(pending, _bulk)) {
+        break;
+      }
+    }
     if (!mounted) {
       return;
     }
@@ -94,34 +98,11 @@ class _ImBackupAlbumSelectionPageState extends ConsumerState<ImBackupAlbumSelect
         setState(() => _pending = future);
         await future;
       }
-
-      final isBackupEnabled = SettingsRepository.instance.appConfig.backup.enabled;
-      final backupNotifier = ref.read(backupProvider.notifier);
-      await backupNotifier.getBackupStatus(user.id);
-      if (!mounted) {
-        return;
-      }
-      final totalChanged = ref.read(backupProvider).totalCount != _initialTotal;
-      if (totalChanged) {
-        final backgroundSync = ref.read(backgroundSyncProvider);
-        // 等 hash 真正停下再重新开始，否则两份扫描会互相覆盖。
-        unawaited(ref.read(nativeSyncApiProvider).cancelHashing().whenComplete(() => backgroundSync.hashAssets()));
-        if (isBackupEnabled) {
-          backupNotifier.stopForegroundBackup(reason: 'backup albums updated');
-          unawaited(
-            backgroundSync.syncRemote().then((success) {
-              // 页面已经弹出，这里不能再读 ref；配置从单例仓库读。
-              if (success && SettingsRepository.instance.appConfig.backup.enabled) {
-                return backupNotifier.startForegroundBackup(user.id);
-              }
-              Logger('ImBackupAlbumSelectionPage').warning('background sync failed or backup disabled');
-            }),
-          );
-        }
-      }
     }
+    // 重启上传交给备份页：它持有批次 token，也同步知道自动备份开关的意图，
+    // 本页弹出后不再碰 ref，也不会用旧配置把已关闭的上传重新拉起来。
     if (mounted) {
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
     }
   }
 
