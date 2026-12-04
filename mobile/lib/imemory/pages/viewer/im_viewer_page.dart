@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/domain/models/events.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/domain/utils/event_stream.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_format.dart';
 import 'package:immich_mobile/imemory/design/im_motion.dart';
@@ -28,6 +31,7 @@ import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.da
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
+import 'package:immich_mobile/providers/user.provider.dart';
 import 'package:immich_mobile/repositories/asset_media.repository.dart';
 import 'package:immich_mobile/widgets/asset_viewer/video_controls.dart';
 
@@ -41,6 +45,7 @@ class ImLiveViewer extends ConsumerStatefulWidget {
     this.livePhotos,
     this.onClose,
     this.onDelete,
+    this.album,
     this.missingIsHidden = true,
     this.includeArchive = true,
   });
@@ -50,6 +55,9 @@ class ImLiveViewer extends ConsumerStatefulWidget {
   final ValueListenable<List<ImPhotoRef>>? livePhotos;
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
+
+  /// 从相册打开时传给上游完整查看器，让「移出相册」等操作知道当前相册。
+  final RemoteAlbum? album;
 
   /// 跟随入口的查询范围：搜索保留「服务端刚返回、本机还没同步」的照片；
   /// 普通搜索只看时间线，收藏墙才允许归档照片。
@@ -140,6 +148,7 @@ class _ImLiveViewerState extends ConsumerState<ImLiveViewer> {
       initialIndex: targetIndex < 0 ? 0 : targetIndex,
       onClose: widget.onClose,
       onDelete: widget.onDelete,
+      album: widget.album,
     );
   }
 }
@@ -223,6 +232,7 @@ class ImViewerPage extends ConsumerStatefulWidget {
     this.livePhotos,
     this.onClose,
     this.onDelete,
+    this.album,
   });
 
   final List<ImPhotoRef> photos;
@@ -233,6 +243,9 @@ class ImViewerPage extends ConsumerStatefulWidget {
   final ValueListenable<List<ImPhotoRef>>? livePhotos;
   final VoidCallback? onClose;
   final ValueChanged<ImPhotoRef>? onDelete;
+
+  /// 相册上下文：只用于上游完整查看器的相册操作，不参与新界面渲染。
+  final RemoteAlbum? album;
 
   @override
   ConsumerState<ImViewerPage> createState() => _ImViewerPageState();
@@ -251,6 +264,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   StreamController<int>? _fullCounts;
   var _upstreamOpen = false;
   var _closed = false;
+  var _sharing = false;
 
   ImPhotoRef get _photo => _photos[_index];
 
@@ -286,18 +300,29 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   @override
   void dispose() {
     widget.livePhotos?.removeListener(_onLivePhotosChanged);
+    // 上层还停着完整查看器时，把它的列表清空再关流：只关流会让上游
+    // 继续浏览已经撤下的照片，编辑 / 删除还会作用到看不见的资源上。
+    _publishFullCount(0);
     unawaited(_fullCounts?.close());
     _controller.dispose();
     super.dispose();
   }
 
   /// 先清本地标记，`isPlayingMotionVideoProvider` 的监听回调就不会再 setState。
+  /// 写入推迟一帧：列表监听可能发生在 build 期间。
   void _stopMotion() {
     if (_motionPlayingId == null) {
       return;
     }
     _motionPlayingId = null;
-    _motion.playing = false;
+    scheduleMicrotask(() => _motion.playing = false);
+  }
+
+  void _publishFullCount(int count) {
+    final counts = _fullCounts;
+    if (counts != null && !counts.isClosed) {
+      counts.add(count);
+    }
   }
 
   @override
@@ -365,6 +390,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     }
     _closing = true;
     _stopMotion();
+    _publishFullCount(0);
     setState(() => _photos = const []);
     final route = ModalRoute.of(context);
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -402,14 +428,32 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     // 目标必须在弹框前固定，确认时若已撤下就什么都不做。
     final target = _photo;
     final asset = target.asset;
-    final trashEnabled = ref.read(serverInfoProvider).serverFeatures.trash;
-    final willTrash = asset is RemoteAsset && trashEnabled && !asset.isTrashed && !asset.isLocked;
     final strings = ImStrings.of(context);
+    final userId = ref.read(currentUserProvider)?.id;
+    // 共享相册里别人上传的照片只能从本设备移除，远端副本属于所有者。
+    final owned = asset is RemoteAsset && asset.ownerId == userId;
+    final localId = asset is RemoteAsset ? asset.localId : null;
+    if (asset is RemoteAsset && !owned && localId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(strings('viewer.deleteNoPermission'))));
+      return;
+    }
+    final remoteDelete = owned && !asset.isLocked;
+    final trashEnabled = ref.read(serverInfoProvider).serverFeatures.trash;
+    final willTrash = remoteDelete && trashEnabled && !asset.isTrashed;
+    final localOnly = asset is LocalAsset || !remoteDelete;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(strings('viewer.delete')),
-        content: Text(strings(willTrash ? 'viewer.deleteBody' : 'viewer.deletePermanentBody')),
+        content: Text(
+          strings(
+            localOnly
+                ? 'viewer.deleteLocalBody'
+                : willTrash
+                ? 'viewer.deleteBody'
+                : 'viewer.deletePermanentBody',
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(strings('settings.cancel'))),
           FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(strings('viewer.delete'))),
@@ -423,27 +467,30 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       if (asset != null) {
         final service = ref.read(assetServiceProvider);
         if (asset is RemoteAsset) {
-          if (willTrash) {
-            await service.trash([asset.id]);
-          } else {
-            await service.delete([asset.id]);
-          }
-          final localId = asset.localId;
+          // 先删本机副本：系统「最近删除」确认框被取消时返回 0，
+          // 此时绝不能已经动过服务器上的原图。
           if (localId != null) {
-            await service.deleteLocal([localId]);
+            final removed = await service.deleteLocal([localId]);
+            if (removed == 0) {
+              return;
+            }
+          }
+          if (remoteDelete) {
+            if (willTrash) {
+              await service.trash([asset.id]);
+            } else {
+              await service.delete([asset.id]);
+            }
           }
         } else if (asset is LocalAsset) {
           final removed = await service.deleteLocal([asset.id]);
           if (removed == 0) {
-            if (mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(ImStrings.of(context)('common.failed'))));
-            }
             return;
           }
         }
       }
+      // 删除后让时光流 / 相册等来源页重新读取，而不是停在打开查看器时的旧列表。
+      EventStream.shared.emit(const TimelineReloadEvent());
       widget.onDelete?.call(target);
       if (mounted) {
         _close();
@@ -457,13 +504,14 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   }
 
   Future<void> _share() async {
-    if (ref.read(readonlyModeProvider)) {
+    if (ref.read(readonlyModeProvider) || _sharing) {
       return;
     }
     final asset = _photo.asset;
     if (asset == null) {
       return;
     }
+    _sharing = true;
     try {
       final count = await ref
           .read(assetMediaRepositoryProvider)
@@ -473,6 +521,8 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       }
     } catch (error, stack) {
       debugPrint('imemory: share failed: $error $stack');
+    } finally {
+      _sharing = false;
     }
   }
 
@@ -666,6 +716,10 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
   /// 打开上游的完整查看器：编辑、幻灯片、投屏、下载等操作都在那里，
   /// 新界面不重新实现这些工具，但必须能从照片上到达。
   Future<void> _openFullActions() async {
+    // 只读账号也能看照片信息，但上游完整查看器允许改描述、编辑，属于写操作。
+    if (ref.read(readonlyModeProvider)) {
+      return;
+    }
     final assets = [
       for (final photo in _photos)
         if (photo.asset != null) photo.asset!,
@@ -678,8 +732,7 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
     _stopMotion();
 
     unawaited(_fullCounts?.close());
-    // 这个 controller 由查看器持有，dispose 时统一关闭；上游查看器通过它跟随可见性变化。
-    // ignore: close_sinks
+    // 由查看器持有：返回时在 finally 里关闭，页面被撤下时在 dispose 里关闭。
     final counts = StreamController<int>.broadcast();
     _fullCounts = counts;
     final service = ref
@@ -705,14 +758,27 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
       AssetViewer.setAsset(ref, current);
     }
     setState(() => _upstreamOpen = true);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => AssetViewerPage(initialIndex: found < 0 ? 0 : found, timelineService: service),
-      ),
-    );
-    if (mounted) {
-      setState(() => _upstreamOpen = false);
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => AssetViewerPage(
+            initialIndex: found < 0 ? 0 : found,
+            timelineService: service,
+            currentAlbum: widget.album,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _upstreamOpen = false);
+      }
+      // 返回后没有人再听这个流；否则每次打开都会多留一份 TimelineService 和它的订阅。
+      if (identical(_fullCounts, counts)) {
+        _fullCounts = null;
+        unawaited(counts.close());
+        unawaited(service.dispose());
+      }
     }
   }
 
@@ -725,14 +791,15 @@ class _ImViewerPageState extends ConsumerState<ImViewerPage> with SingleTickerPr
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const ImIcon(ImGlyph.edit, size: 20),
-              title: Text(strings('viewer.fullActions')),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_openFullActions());
-              },
-            ),
+            if (!ref.read(readonlyModeProvider))
+              ListTile(
+                leading: const ImIcon(ImGlyph.edit, size: 20),
+                title: Text(strings('viewer.fullActions')),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(_openFullActions());
+                },
+              ),
             ListTile(
               leading: const ImIcon(ImGlyph.info, size: 20),
               title: Text(strings('viewer.info')),

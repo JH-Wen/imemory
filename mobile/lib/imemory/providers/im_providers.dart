@@ -391,6 +391,9 @@ class ImAlbumPhotosNotifier extends AutoDisposeFamilyAsyncNotifier<ImAlbumPhotos
   @override
   Future<ImAlbumPhotosData> build(String albumId) async {
     ref.watch(currentUserProvider.select((user) => user?.id));
+    // 在查看器里删除 / 移出相册后，上游会发 TimelineReloadEvent；相册页也要跟着重取，
+    // 否则返回时仍会看到刚删掉的那张。
+    ref.watch(_timelineRevisionProvider);
     final generation = ++_generation;
     _loadingMore = false;
     try {

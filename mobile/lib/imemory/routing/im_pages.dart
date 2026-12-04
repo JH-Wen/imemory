@@ -89,6 +89,7 @@ class ImemoryAlbumPage extends ConsumerWidget {
     final async = ref.watch(imAlbumPhotosProvider(album.id));
     final data = async.valueOrNull ?? const ImAlbumPhotosData.empty();
     final live = ref.watch(imAlbumsProvider).valueOrNull?.where((item) => item.id == album.id).firstOrNull;
+    final currentAlbum = ref.watch(remoteAlbumProvider).albums.where((item) => item.id == album.id).firstOrNull;
     final canAdd = ref.watch(imAlbumCanAddProvider(album.id)).valueOrNull ?? false;
     final readOnly = ref.watch(readonlyModeProvider);
     return ImAlbumDetailPage(
@@ -100,7 +101,7 @@ class ImemoryAlbumPage extends ConsumerWidget {
       onRetry: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).retry()),
       onLoadMore: () => unawaited(ref.read(imAlbumPhotosProvider(album.id).notifier).loadMore()),
       onAddPhotos: canAdd && !readOnly ? () => unawaited(_addPhotos(context, ref)) : null,
-      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index)),
+      onOpenPhotos: (photos, index) => unawaited(openImViewer(context, photos, index, album: currentAlbum)),
     );
   }
 

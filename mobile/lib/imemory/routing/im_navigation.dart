@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
@@ -39,6 +40,7 @@ Future<void> openImViewer(
   ValueListenable<List<ImPhotoRef>>? live,
   bool missingIsHidden = true,
   bool includeArchive = true,
+  RemoteAlbum? album,
 }) {
   if (photos.isEmpty) {
     return Future<void>.value();
@@ -51,6 +53,7 @@ Future<void> openImViewer(
       livePhotos: live,
       missingIsHidden: missingIsHidden,
       includeArchive: includeArchive,
+      album: album,
       onClose: () => Navigator.of(context, rootNavigator: true).maybePop(),
     ),
   );
