@@ -101,6 +101,6 @@ test.describe('Database Backups', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click();
 
     await page.waitForURL('/maintenance?**');
-    await page.waitForURL('/photos', { timeout: 60_000 });
+    await page.waitForURL('/home', { timeout: 60_000 });
   });
 });

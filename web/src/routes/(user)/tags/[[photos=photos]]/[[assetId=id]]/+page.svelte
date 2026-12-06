@@ -81,7 +81,11 @@
 
 <OnEvents onTagCreate={onRefresh} {onTagUpdate} {onTagDelete} />
 
-<UserPageLayout title={data.meta.title} actions={[Create, Update, Delete]}>
+<UserPageLayout
+  title={data.meta.title}
+  hideNavbar={assetMultiSelectManager.selectionActive}
+  actions={[Create, Update, Delete]}
+>
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_tags')} breakpoint="md" />
@@ -95,6 +99,15 @@
   {/snippet}
 
   <TreeBreadcrumbs node={tag} icon={mdiTagMultiple} title={$t('tags')} {getLink} />
+
+  {#if tag.hasAssets && tag.children.length > 0}
+    <details class="im-tag-children mt-2">
+      <summary class="cursor-pointer text-[12px] text-gray-500">{$t('explorer')}</summary>
+      <div class="mt-2">
+        <TreeItemThumbnails items={tag.children} icon={mdiTag} onClick={handleNavigation} />
+      </div>
+    </details>
+  {/if}
 
   <section class="mt-2 h-[calc(100%-(--spacing(20)))] immich-scrollbar overflow-auto">
     {#if tag.hasAssets}

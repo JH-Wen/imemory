@@ -88,7 +88,12 @@
   memoryManager.setFilters({ $for: DateTime.now().toISODate() });
 </script>
 
-<UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
+<UserPageLayout
+  hideNavbar={assetMultiSelectManager.selectionActive}
+  title={$t('imemory_nav_timeline')}
+  eyebrow="IMEMORY · MOMENTS"
+  scrollbar={false}
+>
   <Timeline
     enableRouting={true}
     bind:timelineManager

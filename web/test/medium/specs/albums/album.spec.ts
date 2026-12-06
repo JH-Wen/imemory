@@ -28,9 +28,8 @@ test('removing an asset updates the summary and closes the gap in the timeline',
   data.addAlbums(album).addToAlbum(album.id, [first, second]);
   await page.goto(Route.viewAlbum({ id: album.id }));
   await expect(app.album.summary).toContainText('Jun 10 – 20, 2026');
-  const firstPosition = await app.timeline.position(first);
-
   await app.timeline.select(first);
+  const firstPosition = await app.timeline.position(first);
   await app.timeline.selectionBar.removeFromAlbum();
 
   await expect(app.timeline.thumbnail(first)).toHaveCount(0);

@@ -2,7 +2,7 @@ import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/common/factories.ts';
 import { fromBase64, minimalMp4, placeholderImage } from '#test/common/helpers.ts';
 import type { Handlers } from '#test/common/types.ts';
-import { AssetUploadAction } from '@immich/sdk';
+import { AssetUploadAction, CalendarHeatmapType } from '@immich/sdk';
 
 const notFound = { status: 404, json: { message: 'Not found', statusCode: 404 } };
 const passwordRequired = { status: 401, json: { message: 'Password required', statusCode: 401 } };
@@ -27,6 +27,44 @@ export const createHandlers = (data: MockData): Handlers => {
     getServerFeatures: () => ({ json: data.serverFeatures }),
     getAboutInfo: () => ({ json: data.aboutInfo }),
     getStorage: () => ({ json: data.storage }),
+    getQueues: () => ({
+      status: 200,
+      json: Object.entries(data.queues).map(([name, queue]) => ({
+        name,
+        isPaused: queue.queueStatus?.isPaused ?? false,
+        statistics: (queue as { jobCounts?: object }).jobCounts ?? {
+          active: 0,
+          completed: 0,
+          delayed: 0,
+          failed: 0,
+          paused: 0,
+          waiting: 0,
+        },
+      })),
+    }),
+    getAllLibraries: () => ({ json: [] }),
+    searchUsers: () => ({ json: data.userList() }),
+    getAssetStatistics: ({ params = {} }) => ({ json: data.assetStatistics(params) }),
+    getMyCalendarHeatmap: ({ params = {} }) => {
+      // 与服务端一致：上传图按 createdAt、拍摄图按 localDateTime 统计，并对请求范围逐日补零
+      const to = params.to ?? new Date().toISOString().slice(0, 10);
+      const from = params.$from ?? to;
+      const column = params.$type === CalendarHeatmapType.Taken ? 'localDateTime' : 'createdAt';
+      const counts = new Map<string, number>();
+      for (const asset of data.timelineAssets()) {
+        const date = asset[column].slice(0, 10);
+        counts.set(date, (counts.get(date) ?? 0) + 1);
+      }
+      const series: Array<{ date: string; count: number }> = [];
+      const end = new Date(`${to}T00:00:00.000Z`);
+      for (let day = new Date(`${from}T00:00:00.000Z`); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
+        const date = day.toISOString().slice(0, 10);
+        series.push({ date, count: counts.get(date) ?? 0 });
+      }
+      return {
+        json: { from, to, series, totalCount: series.reduce((total, entry) => total + entry.count, 0) },
+      };
+    },
     getVersionHistory: () => ({ json: data.versionHistory }),
     getSupportedMediaTypes: () => ({ json: data.mediaTypes }),
     getMyUser: () => ({ json: data.user }),
@@ -41,6 +79,7 @@ export const createHandlers = (data: MockData): Handlers => {
     getUserStatisticsAdmin: () => ({ json: { images: 0, videos: 0, total: 0 } }),
     getUserSessionsAdmin: () => ({ json: [] }),
     getPartners: () => ({ json: [] }),
+    getClusterGroupUsers: () => ({ json: [] }),
     getApiKeys: () => ({ json: [] }),
     getSessions: () => ({ json: [] }),
     searchPasskeys: () => ({ json: [] }),

@@ -71,6 +71,19 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
   `ActionItem` 和打开弹窗。
 - 未使用的变量必须命名为 `_`；`svelte-check` 以 `--fail-on-warnings` 运行。
 - web 构建 / 测试前要先构建 `@immich/sdk`（`mise //web:start` 会自动做）。
+- 网页端 UI 是本分支自有的 iMemory 设计：新组件 / 页面放 `web/src/lib/imemory/`（`design/` 放 token 与
+  字形、`components/` 放基础件、`shell/` 放外壳与菜单、`pages/` 放整页、`data/` 放首页取数）。
+  上游页面只留最小接入点，不要把整套样式复制进上游组件。
+- 主题集中在 `lib/imemory/design/im-theme.css`：`--im-*` 是语义 token，同时重映射 `@immich/ui` 的
+  调色板与 Tailwind 的 `gray-*` / `neutral-*`。新代码不写死颜色、字号、圆角，深色模式靠 token 自动切换。
+- 图标用 `ImIcon` + `design/glyphs.ts` 的 `ImGlyph`，不新增 `@mdi/js` 图标；缺图标时先补 `glyphs.ts`。
+- 导航是「`/home` 首页 + 右下光圈抽屉 + `/more` 功能总览」，不恢复左侧栏或常驻顶栏；新页面用 `ImShell`，
+  新功能的入口同时登记到菜单（`shell/ImMenu.svelte`）或 `/more`（`pages/ImMorePage.svelte`）。
+- 新文案写进 `i18n/{en,zh_Hans,ja}.json` 的 `imemory_*` 键，不在组件里硬编码中文；动效统一
+  160 / 280 / 560ms，装饰性动画必须在 `prefers-reduced-motion` 下停用。
+- 设计说明与「功能 → 入口」对照见 `docs/imemory/design/web.md`；视觉基准截图在
+  `docs/imemory/design/screenshots/web/`，改完跑 `just wlint`、`just wtest` 与
+  `pnpm --filter @immich/web check:svelte`。
 
 ### machine-learning
 

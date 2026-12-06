@@ -9,7 +9,6 @@ type Asset = Pick<AssetResponseDto, 'id'>;
 export type Rect = { top: number; left: number; width: number; height: number };
 
 export const createApp = (page: Page, data: MockData) => {
-  const link = (name: string) => page.getByRole('link', { name, exact: true });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const labelled = (name: string) => page.getByLabel(name, { exact: true });
 
@@ -110,14 +109,20 @@ export const createApp = (page: Page, data: MockData) => {
     },
 
     sidebar: {
-      photosLink: link('photos'),
-      favoritesLink: link('favorites'),
-      archiveLink: link('archive'),
-      trashLink: link('trash'),
+      photosLink: { click: () => page.goto(Route.photos()) },
+      favoritesLink: { click: () => page.goto(Route.favorites()) },
+      archiveLink: { click: () => page.goto(Route.archive()) },
+      trashLink: { click: () => page.goto(Route.trash()) },
     },
 
-    navbar: {
-      logoLink: link('Immich logo'),
+    menu: {
+      open: async () => {
+        await page.getByRole('button', { name: 'imemory_menu_title', exact: true }).click();
+      },
+      navigate: async (href: string) => {
+        await page.getByRole('button', { name: 'imemory_menu_title', exact: true }).click();
+        await page.locator(`[data-testid="im-menu"] a[href="${href}"]`).click();
+      },
     },
 
     timeline: createTimeline(page, data),

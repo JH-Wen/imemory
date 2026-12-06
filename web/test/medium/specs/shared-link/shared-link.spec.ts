@@ -67,13 +67,13 @@ test.describe('shared link', () => {
   });
 
   test('authenticated user can navigate from the share page to the timeline', async ({ page, data, app }) => {
-    const { link, assets } = setup(data);
+    const { link } = setup(data);
     await page.goto(Route.viewSharedLink({ key: link.key }));
     await expect(app.sharedLink.heading('Test Album')).toBeVisible();
 
     await app.sharedLink.homeLink.click();
-    await page.waitForURL(Route.photos());
-    await expect(app.timeline.thumbnail(assets[0])).toBeVisible();
+    await page.waitForURL(Route.home());
+    await expect(page.getByRole('heading', { name: 'imemory_home_recent' })).toBeVisible();
   });
 
   test('turning show metadata off also turns downloads off in the create form', async ({ page, data, app }) => {

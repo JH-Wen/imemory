@@ -65,8 +65,11 @@ test.describe('FUTO Backups', () => {
 
     await expect(page.getByRole('heading', { name: 'FUTO Backups', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Get Started' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Set up Backups' })).toBeVisible();
     await expect(getServerFeatures({ headers })).resolves.toMatchObject({ backups: true });
+
+    await page.goto('/admin');
+    await page.locator('a[href="/admin/backups"]').first().click();
+    await page.waitForURL('/admin/backups');
   });
 
   test('the backups link opens the dashboard once backups are configured', async ({ context, page }) => {
@@ -163,6 +166,6 @@ test.describe('FUTO Backups', () => {
     await expect(dialog.filter({ hasText: 'Restoring' })).toBeVisible();
     await expect(dialog.filter({ hasText: 'Restoring' })).toBeHidden({ timeout: 60_000 });
 
-    await page.waitForURL('/photos', { timeout: 90_000 });
+    await page.waitForURL('/home', { timeout: 90_000 });
   });
 });

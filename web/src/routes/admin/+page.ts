@@ -1,5 +1,7 @@
-import { Route } from '#lib/route.ts';
-import { redirect } from '@sveltejs/kit';
+import { getFormatter } from '#lib/utils/i18n.ts';
 import type { PageLoad } from './$types';
 
-export const load = (() => redirect(307, Route.systemSettings())) satisfies PageLoad;
+export const load = (async () => {
+  const $t = await getFormatter();
+  return { meta: { title: $t('imemory_admin_overview') } };
+}) satisfies PageLoad;
