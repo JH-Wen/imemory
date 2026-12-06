@@ -20,4 +20,24 @@ test.describe('iMemory shell', () => {
     await expect(page.getByTestId('im-menu')).toHaveAttribute('inert');
     await expect(page.getByTestId('control-bar')).toHaveCount(0);
   });
+
+  test('Escape closes a modal opened from the drawer before the drawer itself', async ({ page, api, app }) => {
+    await page.goto(Route.photos());
+    await app.menu.open();
+    const version = page.locator('.im-server-version');
+    await expect(async () => {
+      api.emit('on_server_version', { major: 3, minor: 4, patch: 2 });
+      await expect(version).toBeEnabled({ timeout: 1000 });
+    }).toPass();
+    await version.click();
+    const about = page.locator('[role="dialog"]:not([data-testid="im-menu"])');
+    await expect(about).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(about).toHaveCount(0);
+    await expect(page.getByTestId('im-menu')).not.toHaveAttribute('inert');
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('im-menu')).toHaveAttribute('inert');
+  });
 });

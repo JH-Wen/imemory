@@ -9,7 +9,7 @@
   import HelpAndFeedbackModal from '#lib/modals/HelpAndFeedbackModal.svelte';
   import { getAboutInfoQuery } from '#lib/queries/server-info.query.ts';
   import { Route } from '#lib/route.ts';
-  import { ThemePreference, modalManager, themeManager } from '@immich/ui';
+  import { ThemePreference, isModalOpen, modalManager, themeManager } from '@immich/ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { tick, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -122,6 +122,10 @@
       return;
     }
     const onKeydown = (event: KeyboardEvent) => {
+      // 从抽屉里打开的弹窗（如版本详情）在上层，按键交给它处理
+      if (isModalOpen()) {
+        return;
+      }
       handleKeydown(event);
       event.stopPropagation();
     };
