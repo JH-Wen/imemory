@@ -115,19 +115,19 @@
     }
   }
 
-  // 抽屉是模态的：在它里面按下的键（如 Ctrl+A、Delete）不能冒泡到 document 上的时间线快捷键，
-  // 否则会在抽屉背后选中或删除照片。在抽屉根节点上处理完就截住。
-  function containKeys(node: HTMLElement) {
+  // 抽屉是模态的：打开期间在 window 的捕获阶段截住所有按键，先处理 Escape / Tab，再阻止继续传播。
+  // 这样无论焦点在抽屉按钮上还是落回 body，Ctrl+A、Delete 等都到不了 document 上的时间线快捷键。
+  $effect(() => {
+    if (!open) {
+      return;
+    }
     const onKeydown = (event: KeyboardEvent) => {
-      if (!open) {
-        return;
-      }
       handleKeydown(event);
       event.stopPropagation();
     };
-    node.addEventListener('keydown', onKeydown);
-    return { destroy: () => node.removeEventListener('keydown', onKeydown) };
-  }
+    window.addEventListener('keydown', onKeydown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeydown, { capture: true });
+  });
 
   function handlePointerDown(event: PointerEvent) {
     if (event.button !== 0) {
@@ -169,9 +169,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-<div class="im-menu-root" class:im-menu-open={open} aria-hidden={!open} use:containKeys>
+<div class="im-menu-root" class:im-menu-open={open} aria-hidden={!open}>
   <button
     type="button"
     class="im-menu-backdrop"

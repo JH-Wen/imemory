@@ -9,7 +9,11 @@ test.describe('iMemory shell', () => {
 
     await app.menu.open();
     await expect(page.getByTestId('im-menu')).not.toHaveAttribute('inert');
-    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Control+a');
+    await expect(page.getByTestId('control-bar')).toHaveCount(0);
+
+    await page.getByTestId('im-menu').getByRole('heading', { level: 2 }).click();
+    await page.keyboard.press('Control+a');
     await expect(page.getByTestId('control-bar')).toHaveCount(0);
 
     await page.keyboard.press('Escape');
