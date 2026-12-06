@@ -98,7 +98,7 @@ iMemory 新增的：
 cp nas/nas.env.example nas/nas.env   # NAS 地址、SSH 密钥、部署目录
 just nas-check                       # 检查 SSH、docker 与 CPU 架构
 just nas-init                        # 仅首次
-git push                             # 推送 main 会触发镜像构建
+git push                             # 把本地 main 推送到 origin
 just nas-release                     # 等 CI → NAS 拉取 → 启动 → 健康检查
 ```
 

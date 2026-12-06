@@ -99,7 +99,7 @@ Deploy to a NAS (one-time setup in [nas-deploy.md](docs/imemory/nas-deploy.md)).
 cp nas/nas.env.example nas/nas.env   # NAS host, SSH key, deploy directory
 just nas-check                       # SSH, docker and architecture checks
 just nas-init                        # first time only
-git push                             # pushing main triggers the image build
+git push                             # push local main to origin
 just nas-release                     # wait for CI → pull on the NAS → start → health check
 ```
 
