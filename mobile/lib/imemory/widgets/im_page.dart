@@ -132,9 +132,19 @@ class ImPageHeader extends StatelessWidget {
                 ),
               ),
               if (subtitle != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4, left: ImSpace.md),
-                  child: Text(subtitle!, style: ImType.caption.copyWith(color: colors.inkFaint)),
+                ConstrainedBox(
+                  // 副标题在窄屏 / 长文案下不能挤掉标题；超出一行就省略。
+                  constraints: const BoxConstraints(maxWidth: 132),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4, left: ImSpace.md),
+                    child: Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: ImType.caption.copyWith(color: colors.inkFaint),
+                    ),
+                  ),
                 ),
             ],
           ),

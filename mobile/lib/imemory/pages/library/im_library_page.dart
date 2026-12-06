@@ -16,6 +16,7 @@ import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo_mosaic.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 
 enum ImLibraryFilter { all, photos, videos, favorites }
 
@@ -112,65 +113,69 @@ class _ImLibraryPageState extends ConsumerState<ImLibraryPage> {
         ),
       ],
       padding: false,
-      child: CustomScrollView(
-        controller: _scroll,
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        slivers: [
-          SliverToBoxAdapter(
-            child: _FilterBar(filter: _filter, onChanged: (value) => setState(() => _filter = value)),
-          ),
-          if (loading && groups.isEmpty)
-            const _LibrarySkeleton()
-          else if (groups.isEmpty && data.loadFailed)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: ImRetryState(onRetry: () => ref.invalidate(imLibraryProvider(_scope))),
-            )
-          else if (groups.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              // 收藏为空只说明还没收藏，不代表图库没备份，不能再引导去设置备份。
-              child: _scope == ImLibraryScope.favorites
-                  ? _LibraryEmpty(
-                      title: strings('library.favoritesEmptyTitle'),
-                      body: strings('library.favoritesEmptyBody'),
-                    )
-                  : _LibraryEmpty(
-                      title: strings('library.emptyTitle'),
-                      body: strings('library.emptyBody'),
-                      actionLabel: strings('library.emptyAction'),
-                      onSetUpBackup: data.total == 0 ? widget.onSetUpBackup : null,
-                    ),
-            )
-          else ...[
-            SliverList(
-              delegate: SliverChildListDelegate([
-                for (final group in groups) ...[
-                  _DayHeader(day: group.day, count: group.photos.length),
-                  for (final (start, chunk) in imPhotoChunks(group.photos))
-                    ImPhotoMosaic(
-                      photos: chunk,
-                      columns: _dense ? 4 : 3,
-                      onOpen: (index) => widget.onOpenPhotos?.call(
-                        group.photos,
-                        start + index,
-                        // 收藏墙的查询包含归档照片，普通时间线不含。
-                        includeArchive: _scope == ImLibraryScope.favorites,
-                      ),
-                    ),
-                ],
-              ]),
+      child: ImScrollFade(
+        leading: 8,
+        trailing: 0,
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: _FilterBar(filter: _filter, onChanged: (value) => setState(() => _filter = value)),
             ),
-            if (data.loadingMore)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: ImSpace.xl),
-                  child: Center(child: ImSpinner(size: 16)),
-                ),
+            if (loading && groups.isEmpty)
+              const _LibrarySkeleton()
+            else if (groups.isEmpty && data.loadFailed)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: ImRetryState(onRetry: () => ref.invalidate(imLibraryProvider(_scope))),
+              )
+            else if (groups.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                // 收藏为空只说明还没收藏，不代表图库没备份，不能再引导去设置备份。
+                child: _scope == ImLibraryScope.favorites
+                    ? _LibraryEmpty(
+                        title: strings('library.favoritesEmptyTitle'),
+                        body: strings('library.favoritesEmptyBody'),
+                      )
+                    : _LibraryEmpty(
+                        title: strings('library.emptyTitle'),
+                        body: strings('library.emptyBody'),
+                        actionLabel: strings('library.emptyAction'),
+                        onSetUpBackup: data.total == 0 ? widget.onSetUpBackup : null,
+                      ),
+              )
+            else ...[
+              SliverList(
+                delegate: SliverChildListDelegate([
+                  for (final group in groups) ...[
+                    _DayHeader(day: group.day, count: group.photos.length),
+                    for (final (start, chunk) in imPhotoChunks(group.photos))
+                      ImPhotoMosaic(
+                        photos: chunk,
+                        columns: _dense ? 4 : 3,
+                        onOpen: (index) => widget.onOpenPhotos?.call(
+                          group.photos,
+                          start + index,
+                          // 收藏墙的查询包含归档照片，普通时间线不含。
+                          includeArchive: _scope == ImLibraryScope.favorites,
+                        ),
+                      ),
+                  ],
+                ]),
               ),
+              if (data.loadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: ImSpace.xl),
+                    child: Center(child: ImSpinner(size: 16)),
+                  ),
+                ),
+            ],
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
-        ],
+        ),
       ),
     );
   }

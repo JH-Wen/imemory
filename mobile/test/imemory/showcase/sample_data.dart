@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/pages/language/im_language_page.dart';
 import 'package:immich_mobile/imemory/pages/settings/im_settings_page.dart';
 
 ImageProvider sampleImage(String name) =>
@@ -62,8 +63,52 @@ ImHomeData sampleHomeData({String userName = '家豪'}) {
     totalPhotos: 1284,
     lastSevenDays: const [true, true, false, true, true, true, true],
     avatar: null,
+    backup: sampleBackup(),
   );
 }
+
+ImBackupSummary sampleBackup({
+  bool enabled = true,
+  bool syncing = false,
+  int processing = 0,
+  int uploading = 0,
+  int failed = 0,
+}) {
+  return ImBackupSummary(
+    enabled: enabled,
+    total: 1284,
+    backedUp: 1102,
+    remaining: 182,
+    processing: processing,
+    uploading: uploading,
+    syncing: syncing,
+    failed: failed,
+    currentName: 'IMG_20261124_183201.jpg',
+    currentProgress: 0.46,
+  );
+}
+
+List<ImBackupUpload> sampleUploads() => const [
+  ImBackupUpload(name: 'IMG_20261124_183201.jpg', progress: 0.46, speed: '2.4 MB/s'),
+  ImBackupUpload(name: 'IMG_20261124_183156.jpg', progress: 0.12, speed: '1.8 MB/s'),
+  ImBackupUpload(name: 'PXL_20261123_092455.mp4', progress: 0.04, speed: '3.1 MB/s'),
+];
+
+List<ImLanguageOption> sampleLanguages() => const [
+  ImLanguageOption(name: 'Chinese Simplified', code: 'zh-Hans', locale: Locale('zh', 'CN'), selected: true),
+  ImLanguageOption(name: 'English', code: 'en', locale: Locale('en'), selected: false),
+  ImLanguageOption(name: 'Japanese', code: 'ja', locale: Locale('ja'), selected: false),
+  ImLanguageOption(name: 'French', code: 'fr', locale: Locale('fr'), selected: false),
+  ImLanguageOption(name: 'German', code: 'de', locale: Locale('de'), selected: false),
+  ImLanguageOption(name: 'Korean', code: 'ko', locale: Locale('ko'), selected: false),
+  ImLanguageOption(name: 'Spanish', code: 'es', locale: Locale('es'), selected: false),
+  ImLanguageOption(
+    name: 'Traditional Chinese',
+    code: 'zh-Hant',
+    locale: Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+    selected: false,
+  ),
+];
 
 ImLibraryData sampleLibraryData() {
   final now = DateTime.now();

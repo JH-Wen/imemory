@@ -11,6 +11,7 @@ import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo_mosaic.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
+import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 
 /// 相册架：两列封面卡，封面上压着一张写名字的纸签。共享相册另有一枚小标记。
 class ImAlbumsPage extends StatelessWidget {
@@ -37,42 +38,46 @@ class ImAlbumsPage extends StatelessWidget {
           ),
       ],
       padding: false,
-      child: CustomScrollView(
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.lg),
-              child: Text(strings('albums.subtitle'), style: ImType.bodySmall.copyWith(color: context.im.inkFaint)),
+      child: ImScrollFade(
+        leading: 8,
+        trailing: 0,
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.lg),
+                child: Text(strings('albums.subtitle'), style: ImType.bodySmall.copyWith(color: context.im.inkFaint)),
+              ),
             ),
-          ),
-          if (loading && albums.isEmpty)
-            const SliverFillRemaining(hasScrollBody: false, child: Center(child: ImSpinner(size: 22)))
-          else if (albums.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: _AlbumsEmpty(onCreate: onCreateAlbum))
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: ImSpace.md,
-                  mainAxisSpacing: ImSpace.lg,
-                  childAspectRatio: 0.74,
-                ),
-                itemCount: albums.length,
-                itemBuilder: (context, index) => ImReveal(
-                  index: index,
-                  child: _AlbumCard(
-                    album: albums[index],
-                    tilt: index.isEven ? -0.012 : 0.010,
-                    onTap: onOpenAlbum == null ? null : () => onOpenAlbum!(albums[index]),
+            if (loading && albums.isEmpty)
+              const SliverFillRemaining(hasScrollBody: false, child: Center(child: ImSpinner(size: 22)))
+            else if (albums.isEmpty)
+              SliverFillRemaining(hasScrollBody: false, child: _AlbumsEmpty(onCreate: onCreateAlbum))
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: ImSpace.md,
+                    mainAxisSpacing: ImSpace.lg,
+                    childAspectRatio: 0.74,
+                  ),
+                  itemCount: albums.length,
+                  itemBuilder: (context, index) => ImReveal(
+                    index: index,
+                    child: _AlbumCard(
+                      album: albums[index],
+                      tilt: index.isEven ? -0.012 : 0.010,
+                      onTap: onOpenAlbum == null ? null : () => onOpenAlbum!(albums[index]),
+                    ),
                   ),
                 ),
               ),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+          ],
+        ),
       ),
     );
   }
@@ -258,6 +263,7 @@ class ImAlbumDetailPage extends StatelessWidget {
     this.onBack,
     this.onAddPhotos,
     this.onOpenPhotos,
+    this.onOpenOptions,
   });
 
   final ImAlbumRef album;
@@ -272,6 +278,7 @@ class ImAlbumDetailPage extends StatelessWidget {
   final VoidCallback? onBack;
   final VoidCallback? onAddPhotos;
   final void Function(List<ImPhotoRef> photos, int index)? onOpenPhotos;
+  final VoidCallback? onOpenOptions;
 
   @override
   Widget build(BuildContext context) {
@@ -342,6 +349,22 @@ class ImAlbumDetailPage extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (onOpenOptions != null)
+                          Positioned(
+                            top: 0,
+                            right: ImSpace.lg,
+                            child: SafeArea(
+                              bottom: false,
+                              child: ImCircleButton(
+                                icon: const ImIcon(ImGlyph.more, size: 19),
+                                onTap: onOpenOptions,
+                                background: const Color(0x6617140F),
+                                foreground: const Color(0xFFFFF9EE),
+                                border: false,
+                                semanticLabel: strings('albums.options'),
+                              ),
+                            ),
+                          ),
                         Positioned(
                           left: ImSpace.page,
                           right: ImSpace.page,

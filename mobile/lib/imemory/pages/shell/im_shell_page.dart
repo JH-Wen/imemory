@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:immich_mobile/imemory/design/im_format.dart';
-import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/home/im_home_page.dart';
@@ -18,7 +17,6 @@ class ImShellActions {
     required this.openLibrary,
     required this.openSearch,
     required this.openAlbums,
-    required this.openLibraryHub,
     required this.openPeople,
     required this.openFavorites,
     required this.openFeatures,
@@ -33,7 +31,6 @@ class ImShellActions {
   final VoidCallback openLibrary;
   final VoidCallback openSearch;
   final VoidCallback openAlbums;
-  final VoidCallback openLibraryHub;
   final VoidCallback openPeople;
   final VoidCallback openFavorites;
   final VoidCallback openFeatures;
@@ -69,7 +66,9 @@ class ImShellScreen extends StatefulWidget {
 class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProviderStateMixin {
   late final AnimationController _menu;
 
-  bool get _isOpen => _menu.value > 0.5;
+  /// 菜单面板的跟手拖动：记录按下时的进度与起点，松手按速度 / 位置决定开或关。
+  double _dragStartValue = 0;
+  double _dragDistance = 0;
 
   @override
   void initState() {
@@ -109,10 +108,31 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
     WidgetsBinding.instance.addPostFrameCallback((_) => action());
   }
 
+  void _onPanelDragStart(DragStartDetails details) {
+    _menu.stop();
+    _dragStartValue = _menu.value;
+    _dragDistance = 0;
+  }
+
+  void _onPanelDragUpdate(DragUpdateDetails details) {
+    final width = MediaQuery.sizeOf(context).width * 0.88;
+    _dragDistance += details.primaryDelta ?? 0;
+    _menu.value = (_dragStartValue - _dragDistance / width).clamp(0.0, 1.0);
+  }
+
+  void _onPanelDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    // 向右甩（关闭方向）或者已经被拖过半，就收起；否则弹回打开。
+    if (velocity > 240 || (velocity > -180 && _menu.value < 0.62)) {
+      _closeMenu();
+    } else {
+      _openMenu();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = ImStrings.of(context);
-    final reduce = ImMotion.reduced(context);
 
     final entries = <ImMenuEntry>[
       ImMenuEntry(
@@ -124,10 +144,10 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
       ),
       if (!widget.readOnly)
         ImMenuEntry(
-          icon: ImGlyph.folder,
+          icon: ImGlyph.photo,
           label: strings('menu.library'),
           caption: strings('menu.libraryCaption'),
-          onTap: () => _select(widget.actions.openLibraryHub),
+          onTap: () => _select(widget.actions.openLibrary),
         ),
       ImMenuEntry(
         icon: ImGlyph.faces,
@@ -150,8 +170,8 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
       ),
       ImMenuEntry(
         icon: ImGlyph.grid,
-        label: strings('features.title'),
-        caption: strings('features.subtitle'),
+        label: strings('menu.more'),
+        caption: strings('menu.moreCaption'),
         onTap: () => _select(widget.actions.openFeatures),
       ),
       ImMenuEntry(
@@ -185,25 +205,22 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
                   progress: _menu,
                   child: AnimatedBuilder(
                     animation: _menu,
-                    child: GestureDetector(
-                      onHorizontalDragUpdate: (details) {
-                        if (details.primaryDelta != null && details.primaryDelta! < -6 && !_isOpen) {
-                          _openMenu();
-                        }
-                      },
-                      child: ImHomePage(
-                        data: widget.data,
-                        loading: widget.loading,
-                        onOpenMenu: _openMenu,
-                        onOpenSettings: () => _select(widget.actions.openSettings),
-                        onOpenLibrary: () => _select(widget.actions.openLibrary),
-                        onOpenSearch: () => _select(widget.actions.openSearch),
-                        onOpenPhoto: widget.actions.openPhoto,
-                        onOpenMemory: widget.actions.openMemory,
-                        onSetUpBackup: widget.actions.setUpBackup == null
-                            ? null
-                            : () => _select(widget.actions.setUpBackup!),
-                      ),
+                    // 菜单只从光圈打开；边缘拖动会和照片倾斜、横向列表抢手势，不做这条暗路。
+                    child: ImHomePage(
+                      data: widget.data,
+                      loading: widget.loading,
+                      onOpenMenu: _openMenu,
+                      onOpenSettings: () => _select(widget.actions.openSettings),
+                      onOpenLibrary: () => _select(widget.actions.openLibrary),
+                      onOpenSearch: () => _select(widget.actions.openSearch),
+                      onOpenPhoto: widget.actions.openPhoto,
+                      onOpenMemory: widget.actions.openMemory,
+                      onSetUpBackup: widget.actions.setUpBackup == null
+                          ? null
+                          : () => _select(widget.actions.setUpBackup!),
+                      onOpenBackup: widget.actions.setUpBackup == null
+                          ? null
+                          : () => _select(widget.actions.setUpBackup!),
                     ),
                     builder: (context, child) => ExcludeFocus(excluding: _menu.value > 0, child: child!),
                   ),
@@ -215,35 +232,27 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
                     if (_menu.value <= 0.001) {
                       return const SizedBox.shrink();
                     }
-                    return ImMenuPanel(
-                      progress: _menu,
-                      entries: entries,
-                      onClose: _closeMenu,
-                      title: strings('menu.title'),
-                      subtitle: strings('menu.subtitle'),
-                      footer: widget.data.recent.isEmpty
-                          ? null
-                          : ImMenuFooterPhoto(
-                              photo: widget.data.recent.first,
-                              label: strings('home.recent'),
-                              caption: imDateLine(context, widget.data.recent.first.createdAt),
-                            ),
+                    return GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragStart: _onPanelDragStart,
+                      onHorizontalDragUpdate: _onPanelDragUpdate,
+                      onHorizontalDragEnd: _onPanelDragEnd,
+                      child: ImMenuPanel(
+                        progress: _menu,
+                        entries: entries,
+                        onClose: _closeMenu,
+                        title: strings('menu.title'),
+                        subtitle: strings('menu.subtitle'),
+                        footer: widget.data.recent.isEmpty
+                            ? null
+                            : ImMenuFooterPhoto(
+                                photo: widget.data.recent.first,
+                                label: strings('home.recent'),
+                                caption: imDateLine(context, widget.data.recent.first.createdAt),
+                              ),
+                      ),
                     );
                   },
-                ),
-                Positioned(
-                  right: 26,
-                  bottom: MediaQuery.paddingOf(context).bottom + 92,
-                  child: AnimatedBuilder(
-                    animation: _menu,
-                    builder: (context, child) {
-                      if (reduce) {
-                        return const SizedBox.shrink();
-                      }
-                      return Opacity(opacity: _menu.value == 0 ? 1 : 0, child: child);
-                    },
-                    child: IgnorePointer(child: _EdgeHint(onTap: _openMenu)),
-                  ),
                 ),
               ],
             ),
@@ -261,28 +270,6 @@ class _ImShellScreenState extends State<ImShellScreen> with SingleTickerProvider
           child: child!,
         );
       },
-    );
-  }
-}
-
-/// 右边缘的一道很淡的暗示：页面可以向左拖出菜单。它不拦截点击。
-class _EdgeHint extends StatelessWidget {
-  const _EdgeHint({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 4,
-        height: 58,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.25),
-          borderRadius: BorderRadius.circular(4),
-        ),
-      ),
     );
   }
 }

@@ -178,6 +178,71 @@ class ImPersonRef {
   final DateTime? updatedAt;
 }
 
+@immutable
+class ImBackupSummary {
+  const ImBackupSummary({
+    required this.enabled,
+    required this.total,
+    required this.backedUp,
+    required this.remaining,
+    required this.processing,
+    required this.uploading,
+    required this.syncing,
+    required this.failed,
+    this.currentName,
+    this.currentProgress = 0,
+    this.error = false,
+  });
+
+  const ImBackupSummary.unknown()
+    : enabled = false,
+      total = 0,
+      backedUp = 0,
+      remaining = 0,
+      processing = 0,
+      uploading = 0,
+      syncing = false,
+      failed = 0,
+      currentName = null,
+      currentProgress = 0,
+      error = false;
+
+  /// 用户是否开启了自动备份。关闭时首页只给一个安静的「备份已关闭」提示。
+  final bool enabled;
+  final int total;
+  final int backedUp;
+  final int remaining;
+
+  /// 缺少校验和、正在准备的照片数；不是「正在上传」。
+  final int processing;
+
+  /// 正在上传的非失败项。
+  final int uploading;
+  final bool syncing;
+  final int failed;
+  final String? currentName;
+  final double currentProgress;
+  final bool error;
+
+  bool get isRunning => uploading > 0 || (syncing && total > 0);
+
+  bool get isComplete => total > 0 && remaining == 0 && processing == 0 && uploading == 0 && !syncing && failed == 0;
+
+  double get ratio => total <= 0 ? 0 : (backedUp / total).clamp(0.0, 1.0);
+
+  bool get hasData => total > 0;
+}
+
+@immutable
+class ImBackupUpload {
+  const ImBackupUpload({required this.name, required this.progress, this.speed = '', this.failed = false});
+
+  final String name;
+  final double progress;
+  final String speed;
+  final bool failed;
+}
+
 /// 首页所需的一切。所有字段都能为空，页面必须因此也好看。
 @immutable
 class ImHomeData {
@@ -190,6 +255,10 @@ class ImHomeData {
     required this.totalPhotos,
     required this.lastSevenDays,
     required this.avatar,
+    this.backup,
+    this.albumCount,
+    this.peopleCount,
+    this.serverReachable = true,
   });
 
   const ImHomeData.empty()
@@ -200,7 +269,11 @@ class ImHomeData {
       recent = const [],
       totalPhotos = 0,
       lastSevenDays = const [false, false, false, false, false, false, false],
-      avatar = null;
+      avatar = null,
+      backup = null,
+      albumCount = null,
+      peopleCount = null,
+      serverReachable = true;
 
   final String userName;
 
@@ -215,7 +288,45 @@ class ImHomeData {
   final List<bool> lastSevenDays;
   final ImageProvider? avatar;
 
+  /// 首页的备份状态。拿不到时为 null，不显示这一枚状态。
+  final ImBackupSummary? backup;
+  final int? albumCount;
+  final int? peopleCount;
+
+  /// 服务器最近一次请求是否成功；断网时首页需要安静地告诉用户「照片在本地」。
+  final bool serverReachable;
+
   bool get isEmpty => hero == null && recent.isEmpty;
+
+  ImHomeData copyWith({
+    String? userName,
+    ImPhotoRef? hero,
+    bool? heroIsMemory,
+    List<ImMemoryRef>? memories,
+    List<ImPhotoRef>? recent,
+    int? totalPhotos,
+    List<bool>? lastSevenDays,
+    ImageProvider? avatar,
+    ImBackupSummary? backup,
+    int? albumCount,
+    int? peopleCount,
+    bool? serverReachable,
+  }) {
+    return ImHomeData(
+      userName: userName ?? this.userName,
+      hero: hero ?? this.hero,
+      heroIsMemory: heroIsMemory ?? this.heroIsMemory,
+      memories: memories ?? this.memories,
+      recent: recent ?? this.recent,
+      totalPhotos: totalPhotos ?? this.totalPhotos,
+      lastSevenDays: lastSevenDays ?? this.lastSevenDays,
+      avatar: avatar ?? this.avatar,
+      backup: backup ?? this.backup,
+      albumCount: albumCount ?? this.albumCount,
+      peopleCount: peopleCount ?? this.peopleCount,
+      serverReachable: serverReachable ?? this.serverReachable,
+    );
+  }
 }
 
 @immutable
