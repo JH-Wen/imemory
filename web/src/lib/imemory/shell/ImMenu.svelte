@@ -125,8 +125,8 @@
       handleKeydown(event);
       event.stopPropagation();
     };
-    window.addEventListener('keydown', onKeydown, { capture: true });
-    return () => window.removeEventListener('keydown', onKeydown, { capture: true });
+    globalThis.addEventListener('keydown', onKeydown, { capture: true });
+    return () => globalThis.removeEventListener('keydown', onKeydown, { capture: true });
   });
 
   function handlePointerDown(event: PointerEvent) {
