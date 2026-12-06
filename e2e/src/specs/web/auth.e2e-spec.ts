@@ -24,7 +24,7 @@ test.describe('Registration', () => {
     await page.getByRole('button', { name: 'Sign up' }).click();
 
     // login
-    await expect(page).toHaveTitle(/Login/);
+    await expect(page).toHaveTitle(/iMemory/);
     await page.goto('/auth/login?autoLaunch=0');
     await page.getByLabel('Email').fill('admin@immich.app');
     await page.getByLabel('Password', { exact: true }).fill('password');
@@ -42,7 +42,7 @@ test.describe('Registration', () => {
     await page.getByRole('button', { name: 'Done' }).click();
 
     // success
-    await expect(page).toHaveURL('/photos');
+    await expect(page).toHaveURL('/home');
   });
 
   test('user registration', async ({ context, page }) => {
@@ -91,6 +91,6 @@ test.describe('Registration', () => {
     await page.getByRole('button', { name: 'Done' }).click();
 
     // success
-    await expect(page).toHaveURL(/\/photos/);
+    await expect(page).toHaveURL(/\/home/);
   });
 });

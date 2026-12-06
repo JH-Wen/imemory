@@ -12,7 +12,7 @@
   import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
   import { ContextMenuButton, Icon, isMenuItemType, type MenuItemType } from '@immich/ui';
   import { mdiCircleSmall } from '@mdi/js';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -26,6 +26,7 @@
     bare?: boolean;
     flush?: boolean;
     back?: boolean;
+    selecting?: boolean;
     variant?: 'user' | 'admin';
     children?: Snippet;
     buttons?: Snippet;
@@ -40,6 +41,7 @@
     bare = false,
     flush = false,
     back = true,
+    selecting = false,
     variant = 'user',
     children,
     buttons,
@@ -48,6 +50,7 @@
 
   let menuOpen = $state(false);
   let menuPushed = $state(false);
+  let pendingHref: string | undefined = $state();
   let showNotifications = $state(false);
 
   const isAdmin = $derived(!!authManager.user?.isAdmin);
@@ -193,7 +196,7 @@
     }
   }
 
-  function closeMenu() {
+  async function closeMenu() {
     if (!menuOpen) {
       return;
     }
@@ -202,30 +205,38 @@
       menuPushed = false;
       history.back();
     }
+    await tick();
+    document.querySelector<HTMLElement>('.im-orb')?.focus({ preventScroll: true });
   }
 
   function navigateFromMenu(event: MouseEvent, href: string) {
-    menuOpen = false;
-    if (menuPushed && history.state?.imMemoryMenu) {
-      // 打开抽屉时压入的记录与当前页相同。直接让链接导航会留下 A → A → B，
-      // 用户从 B 返回一次仍停在 A。用目标页替换抽屉那条记录。
-      menuPushed = false;
-      history.replaceState({ ...history.state, imMemoryMenu: undefined }, '');
-      event.preventDefault();
-      void goto(href, { replaceState: true });
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
     }
-    menuPushed = false;
-    if (history.state?.imMemoryMenu) {
-      history.replaceState({ ...history.state, imMemoryMenu: undefined }, '');
+    if (menuPushed && history.state?.imMemoryMenu) {
+      // 先退掉打开抽屉时压入的同页记录，再在 popstate 后正常 goto；
+      // 直接 replaceState 会留下相同的 SvelteKit 历史索引，浏览器返回只改地址不换页面。
+      event.preventDefault();
+      pendingHref = href;
+      menuOpen = false;
+      menuPushed = false;
+      history.back();
+      return;
     }
+    menuOpen = false;
+    menuPushed = false;
   }
 
   function handlePopState() {
-    if (menuOpen) {
-      menuOpen = false;
-      menuPushed = false;
+    menuOpen = false;
+    menuPushed = false;
+    const href = pendingHref;
+    if (href) {
+      pendingHref = undefined;
+      void goto(href);
+      return;
     }
+    void tick().then(() => document.querySelector<HTMLElement>('.im-orb')?.focus({ preventScroll: true }));
   }
 
   function goBack() {
@@ -241,10 +252,12 @@
 
   const contentClass = $derived(
     bare || flush
-      ? 'h-full min-h-0'
+      ? selecting
+        ? 'h-full min-h-0 pt-(--navbar-height) max-md:pt-(--navbar-height-md)'
+        : 'h-full min-h-0'
       : scrollbar
-        ? 'im-scroll im-fade-bottom h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14'
-        : 'im-scroll-hidden h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14',
+        ? 'im-content im-scroll im-fade-bottom h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14'
+        : 'im-content im-scroll-hidden h-full overflow-y-auto px-5 pb-28 md:px-10 lg:px-14',
   );
 
   const showHeader = $derived(!bare && (!!title || !!buttons || enabledActions.length > 0 || actions.length > 0));
@@ -254,7 +267,7 @@
 
 <ImWash accent={isAdmin ? 'gold' : 'sage'} />
 
-<div class="relative flex h-dvh flex-col overflow-hidden text-(--im-ink)">
+<div class="relative z-0 flex h-dvh flex-col overflow-hidden text-(--im-ink)">
   <a
     href="#im-content"
     class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-80 focus:rounded-full focus:bg-(--im-surface) focus:px-4 focus:py-2 focus:text-sm focus:shadow-lg"
@@ -357,5 +370,22 @@
 
   .im-scroll-hidden::-webkit-scrollbar {
     display: none;
+  }
+
+  /* 时间线自己管理滚动并占满父容器；底部留白会让它在屏幕下方提前截断，所以让它一直延伸到窗口底边 */
+  .im-content:has(:global(#asset-grid)) {
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
+  @media (max-width: 640px) {
+    :global(#notification-panel) {
+      position: fixed;
+      top: 76px;
+      right: 12px;
+      left: 12px;
+      width: auto;
+      max-height: calc(100dvh - 104px);
+    }
   }
 </style>

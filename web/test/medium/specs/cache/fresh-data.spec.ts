@@ -7,7 +7,7 @@ test('album list shows albums added elsewhere', async ({ page, data, api, app })
   await page.goto(Route.albums());
   await expect(page.getByText('Holiday', { exact: true }).first()).toBeVisible();
 
-  await app.navbar.logoLink.click();
+  await app.menu.navigate(Route.photos());
   await expect(page).toHaveURL(Route.photos());
   data.addAlbums(factory.album({ albumName: 'Added elsewhere' }));
   const requests = api.getAllAlbums.calls.length;
@@ -38,7 +38,7 @@ test('sharing shows albums shared elsewhere', async ({ page, data, api, app }) =
   await page.goto(Route.sharing());
   await expect(page.getByText('Shared before', { exact: true }).first()).toBeVisible();
 
-  await app.navbar.logoLink.click();
+  await app.menu.navigate(Route.photos());
   await expect(page).toHaveURL(Route.photos());
   data.addAlbums(factory.album({ albumName: 'Shared elsewhere', shared: true }));
   const requests = api.getAllAlbums.calls.length;
@@ -57,7 +57,7 @@ test('shared links show links created elsewhere', async ({ page, data, api, app 
   await page.goto(Route.sharedLinks());
   await expect(app.sharedLink.card(existing)).toBeVisible();
 
-  await app.navbar.logoLink.click();
+  await app.menu.navigate(Route.photos());
   await expect(page).toHaveURL(Route.photos());
   data.addSharedLinks(added);
   const requests = api.getAllSharedLinks.calls.length;
@@ -72,7 +72,7 @@ test('duplicates show duplicates detected in the meantime', async ({ page, data,
   await page.goto(Route.duplicatesUtility());
   await expect(page.getByText('1 / 1', { exact: true })).toBeVisible();
 
-  await app.navbar.logoLink.click();
+  await app.menu.navigate(Route.photos());
   await expect(page).toHaveURL(Route.photos());
   data.addDuplicates([factory.asset(), factory.asset()]);
   const requests = api.getAssetDuplicates.calls.length;
@@ -86,7 +86,7 @@ test('user administration shows users created elsewhere', async ({ page, data, a
   await page.goto(Route.users());
   await expect(page.getByText(data.user.email)).toBeVisible();
 
-  await app.navbar.logoLink.click();
+  await app.menu.navigate(Route.photos());
   await expect(page).toHaveURL(Route.photos());
   data.addUsers({ email: 'added@immich.cloud' });
   const requests = api.searchUsersAdmin.calls.length;

@@ -33,7 +33,7 @@ const names = ['外婆', '小林', '阿哲', '妈妈', '健一', '美咲', '叔�
 
 test.describe('iMemory render', () => {
   test.skip(
-    !!process.env.CI || !process.env.IMEMORY_SHOTS,
+    !!process.env.CI || process.env.IMEMORY_SHOTS !== '1',
     'set IMEMORY_SHOTS=1 locally to regenerate the design baselines',
   );
 

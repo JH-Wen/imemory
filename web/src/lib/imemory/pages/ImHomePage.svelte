@@ -87,20 +87,23 @@
   );
 
   onMount(async () => {
-    try {
-      const [assets, homeStats, weekPulse] = await Promise.all([
-        loadRecentAssets(36),
-        loadHomeStats(),
-        loadWeekPulse(),
-      ]);
-      recent = assets;
-      stats = homeStats;
-      pulse = weekPulse;
-    } catch {
+    const [assets, homeStats, weekPulse] = await Promise.allSettled([
+      loadRecentAssets(36),
+      loadHomeStats(),
+      loadWeekPulse(),
+    ]);
+    if (assets.status === 'fulfilled') {
+      recent = assets.value;
+    } else {
       failed = true;
-    } finally {
-      loading = false;
     }
+    if (homeStats.status === 'fulfilled') {
+      stats = homeStats.value;
+    }
+    if (weekPulse.status === 'fulfilled') {
+      pulse = weekPulse.value;
+    }
+    loading = false;
   });
 
   function openHero() {
@@ -299,7 +302,7 @@
           </div>
         {/if}
 
-        <div class="mt-7 grid grid-cols-3 gap-2.5">
+        <div class="mt-7 grid gap-2.5" class:grid-cols-2={!memoriesEnabled} class:grid-cols-3={memoriesEnabled}>
           <a href={Route.albums()} class="im-door im-press" data-tone="terracotta">
             <span class="im-door-icon"><ImIcon glyph="albums" size={19} /></span>
             <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('albums')}</span>
@@ -312,13 +315,15 @@
             <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">{$t('imemory_nav_people_caption')}</span
             >
           </a>
-          <a href={Route.memories()} class="im-door im-press" data-tone="gold">
-            <span class="im-door-icon"><ImIcon glyph="sparkle" size={19} /></span>
-            <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('memories')}</span>
-            <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)"
-              >{$t('imemory_nav_memories_caption')}</span
-            >
-          </a>
+          {#if memoriesEnabled}
+            <a href={Route.memories()} class="im-door im-press" data-tone="gold">
+              <span class="im-door-icon"><ImIcon glyph="sparkle" size={19} /></span>
+              <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('memories')}</span>
+              <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)"
+                >{$t('imemory_nav_memories_caption')}</span
+              >
+            </a>
+          {/if}
         </div>
 
         {#if stats}

@@ -45,6 +45,21 @@ export const createHandlers = (data: MockData): Handlers => {
     getAllLibraries: () => ({ json: [] }),
     searchUsers: () => ({ json: data.userList() }),
     getAssetStatistics: ({ params = {} }) => ({ json: data.assetStatistics(params) }),
+    getMyCalendarHeatmap: ({ params = {} }) => {
+      const to = params.to ?? new Date().toISOString().slice(0, 10);
+      const from = params.$from ?? to;
+      const counts = new Map<string, number>();
+      for (const asset of data.timelineAssets()) {
+        const date = asset.fileCreatedAt.slice(0, 10);
+        if (date >= from && date <= to) {
+          counts.set(date, (counts.get(date) ?? 0) + 1);
+        }
+      }
+      const series = [...counts].map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date));
+      return {
+        json: { from, to, series, totalCount: series.reduce((total, entry) => total + entry.count, 0) },
+      };
+    },
     getVersionHistory: () => ({ json: data.versionHistory }),
     getSupportedMediaTypes: () => ({ json: data.mediaTypes }),
     getMyUser: () => ({ json: data.user }),

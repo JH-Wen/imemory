@@ -410,3 +410,9 @@
     transform: none;
   }
 }
+
+@layer utilities {
+  body.bg-light:not(.asset-viewer-open) {
+    background-color: transparent;
+  }
+}

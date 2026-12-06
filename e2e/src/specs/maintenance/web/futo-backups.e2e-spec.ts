@@ -163,6 +163,6 @@ test.describe('FUTO Backups', () => {
     await expect(dialog.filter({ hasText: 'Restoring' })).toBeVisible();
     await expect(dialog.filter({ hasText: 'Restoring' })).toBeHidden({ timeout: 60_000 });
 
-    await page.waitForURL('/photos', { timeout: 90_000 });
+    await page.waitForURL('/home', { timeout: 90_000 });
   });
 });

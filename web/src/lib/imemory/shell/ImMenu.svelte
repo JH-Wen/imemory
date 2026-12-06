@@ -11,7 +11,7 @@
   import { Route } from '#lib/route.ts';
   import { ThemePreference, modalManager, themeManager } from '@immich/ui';
   import { createQuery } from '@tanstack/svelte-query';
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   export interface ImMenuEntry {
@@ -39,6 +39,9 @@
   let dragging = $state(false);
   let dragStart = 0;
   let dragStartTime = 0;
+  // 关闭后等收起动画结束再卸载内容：抽屉不在屏幕上时不留一份重复的导航与账户信息在 DOM 里
+  let rendered = $state(false);
+  let unmountTimer: ReturnType<typeof setTimeout> | undefined;
 
   const userInitial = $derived((authManager.user?.name || authManager.user?.email || 'i').slice(0, 1).toUpperCase());
   const isAdmin = $derived(!!authManager.user?.isAdmin);
@@ -70,9 +73,16 @@
 
   $effect(() => {
     if (open) {
+      clearTimeout(unmountTimer);
+      rendered = true;
       dragX = 0;
       void handleOpen();
+      return;
     }
+    if (untrack(() => rendered)) {
+      unmountTimer = setTimeout(() => (rendered = false), 440);
+    }
+    return () => clearTimeout(unmountTimer);
   });
 
   function handleKeydown(event: KeyboardEvent) {
@@ -171,132 +181,134 @@
     <div class="im-menu-glow im-menu-glow-a" aria-hidden="true"></div>
     <div class="im-menu-glow im-menu-glow-b" aria-hidden="true"></div>
 
-    <div class="flex min-h-0 flex-1 flex-col px-7 pt-5 pb-7 md:px-8">
-      <header
-        class="flex items-center justify-between"
-        onpointerdown={handlePointerDown}
-        onpointermove={handlePointerMove}
-        onpointerup={handlePointerUp}
-        onpointercancel={handlePointerUp}
-        role="presentation"
-      >
-        <a
-          href={Route.home()}
-          onclick={(event) => onnavigate(event, Route.home())}
-          data-no-drag
-          class="im-press rounded-full"
-          aria-label={$t('imemory_home_title')}
+    {#if rendered}
+      <div class="flex min-h-0 flex-1 flex-col px-7 pt-5 pb-7 md:px-8">
+        <header
+          class="flex items-center justify-between"
+          onpointerdown={handlePointerDown}
+          onpointermove={handlePointerMove}
+          onpointerup={handlePointerUp}
+          onpointercancel={handlePointerUp}
+          role="presentation"
         >
-          <ImLogo size="md" />
-        </a>
-        <div bind:this={closeButton} class="contents" data-no-drag>
-          <ImCircleButton label={$t('close')} onclick={onclose} size={44} variant="ghost">
-            <ImIcon glyph="close" size={17} />
-          </ImCircleButton>
-        </div>
-      </header>
-
-      <div class="mt-7">
-        <h2 class="im-serif text-[30px] leading-[1.15] tracking-[-0.4px] text-(--im-ink)">
-          {$t('imemory_menu_title')}
-        </h2>
-        <p class="mt-1.5 text-[13px] text-(--im-ink-faint)">{$t('imemory_menu_subtitle')}</p>
-      </div>
-
-      <nav class="mt-5 min-h-0 flex-1 overflow-y-auto" aria-label={$t('imemory_menu_title')}>
-        <ul class="flex flex-col">
-          {#each entries as entry, index (entry.href)}
-            <li style:--i={index}>
-              <a
-                href={entry.href}
-                class="im-menu-row im-press"
-                data-accent={entry.accent ?? 'sage'}
-                onclick={(event) => onnavigate(event, entry.href)}
-              >
-                <span class="im-menu-chip">
-                  <ImIcon glyph={entry.icon} size={21} />
-                </span>
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span class="im-serif text-[19px] leading-tight text-(--im-ink)">{entry.label}</span>
-                  <span class="mt-0.5 truncate text-[11.5px] text-(--im-ink-faint)">{entry.caption}</span>
-                </span>
-                {#if entry.count !== undefined && entry.count > 0}
-                  <span class="im-menu-count">{entry.count.toLocaleString()}</span>
-                {/if}
-                <ImIcon glyph="chevronRight" size={16} class="text-(--im-ink-faint)" />
-              </a>
-            </li>
-          {/each}
-        </ul>
-      </nav>
-
-      {#if footer}
-        {@render footer()}
-      {/if}
-
-      <a
-        href={Route.userSettings()}
-        onclick={(event) => onnavigate(event, Route.userSettings())}
-        class="im-account im-press mt-3 flex items-center gap-3 rounded-[18px] px-3 py-2.5"
-      >
-        <span class="im-avatar">{userInitial}</span>
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span class="truncate text-[13.5px] font-medium text-(--im-ink)"
-            >{authManager.user?.name || authManager.user?.email}</span
+          <a
+            href={Route.home()}
+            onclick={(event) => onnavigate(event, Route.home())}
+            data-no-drag
+            class="im-press rounded-full"
+            aria-label={$t('imemory_home_title')}
           >
-          <span class="truncate text-[11px] text-(--im-ink-faint)">{authManager.user?.email}</span>
-        </span>
-        {#if isAdmin}
-          <span class="im-admin-badge">{$t('admin.admin_user')}</span>
+            <ImLogo size="md" />
+          </a>
+          <div bind:this={closeButton} class="contents" data-no-drag>
+            <ImCircleButton label={$t('close')} onclick={onclose} size={44} variant="ghost">
+              <ImIcon glyph="close" size={17} />
+            </ImCircleButton>
+          </div>
+        </header>
+
+        <div class="mt-7">
+          <h2 class="im-serif text-[30px] leading-[1.15] tracking-[-0.4px] text-(--im-ink)">
+            {$t('imemory_menu_title')}
+          </h2>
+          <p class="mt-1.5 text-[13px] text-(--im-ink-faint)">{$t('imemory_menu_subtitle')}</p>
+        </div>
+
+        <nav class="mt-5 min-h-0 flex-1 overflow-y-auto" aria-label={$t('imemory_menu_title')}>
+          <ul class="flex flex-col">
+            {#each entries as entry, index (entry.href)}
+              <li style:--i={index}>
+                <a
+                  href={entry.href}
+                  class="im-menu-row im-press"
+                  data-accent={entry.accent ?? 'sage'}
+                  onclick={(event) => onnavigate(event, entry.href)}
+                >
+                  <span class="im-menu-chip">
+                    <ImIcon glyph={entry.icon} size={21} />
+                  </span>
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="im-serif text-[19px] leading-tight text-(--im-ink)">{entry.label}</span>
+                    <span class="mt-0.5 truncate text-[11.5px] text-(--im-ink-faint)">{entry.caption}</span>
+                  </span>
+                  {#if entry.count !== undefined && entry.count > 0}
+                    <span class="im-menu-count">{entry.count.toLocaleString()}</span>
+                  {/if}
+                  <ImIcon glyph="chevronRight" size={16} class="text-(--im-ink-faint)" />
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </nav>
+
+        {#if footer}
+          {@render footer()}
         {/if}
-        <ImIcon glyph="leaf" size={16} class="text-(--im-ink-faint)" />
-      </a>
 
-      <div class="mt-1 flex items-center justify-end gap-1 px-3">
-        <button type="button" class="im-menu-action" aria-label={$t('edit_avatar')} onclick={editAvatar}>
-          <ImIcon glyph="edit" size={14} />
-        </button>
-        <button
-          type="button"
-          class="im-menu-action"
-          aria-label={$t('support_and_feedback')}
-          disabled={!about.data}
-          onclick={openHelp}
+        <a
+          href={Route.userSettings()}
+          onclick={(event) => onnavigate(event, Route.userSettings())}
+          class="im-account im-press mt-3 flex items-center gap-3 rounded-[18px] px-3 py-2.5"
         >
-          <ImIcon glyph="info" size={14} />
-        </button>
-        <a href={Route.logout()} onclick={(event) => onnavigate(event, Route.logout())} class="im-menu-logout">
-          <ImIcon glyph="arrowUpRight" size={12} />
-          {$t('log_out')}
-        </a>
-      </div>
-
-      <div class="mt-3 flex items-center gap-2">
-        <div class="im-segmented" role="group" aria-label={$t('theme')}>
-          {#each preferences as item (item.value)}
-            <button
-              type="button"
-              class="im-segment"
-              class:im-segment-active={themeManager.preference === item.value}
-              aria-pressed={themeManager.preference === item.value}
-              title={item.label}
-              onclick={() => selectTheme(item.value)}
+          <span class="im-avatar">{userInitial}</span>
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-[13.5px] font-medium text-(--im-ink)"
+              >{authManager.user?.name || authManager.user?.email}</span
             >
-              <ImIcon glyph={item.glyph} size={15} />
-              <span>{item.label}</span>
-            </button>
-          {/each}
+            <span class="truncate text-[11px] text-(--im-ink-faint)">{authManager.user?.email}</span>
+          </span>
+          {#if isAdmin}
+            <span class="im-admin-badge">{$t('admin.admin_user')}</span>
+          {/if}
+          <ImIcon glyph="leaf" size={16} class="text-(--im-ink-faint)" />
+        </a>
+
+        <div class="mt-1 flex items-center justify-end gap-1 px-3">
+          <button type="button" class="im-menu-action" aria-label={$t('edit_avatar')} onclick={editAvatar}>
+            <ImIcon glyph="edit" size={14} />
+          </button>
+          <button
+            type="button"
+            class="im-menu-action"
+            aria-label={$t('support_and_feedback')}
+            disabled={!about.data}
+            onclick={openHelp}
+          >
+            <ImIcon glyph="info" size={14} />
+          </button>
+          <a href={Route.logout()} onclick={(event) => onnavigate(event, Route.logout())} class="im-menu-logout">
+            <ImIcon glyph="arrowUpRight" size={12} />
+            {$t('log_out')}
+          </a>
+        </div>
+
+        <div class="mt-3 flex items-center gap-2">
+          <div class="im-segmented" role="group" aria-label={$t('theme')}>
+            {#each preferences as item (item.value)}
+              <button
+                type="button"
+                class="im-segment"
+                class:im-segment-active={themeManager.preference === item.value}
+                aria-pressed={themeManager.preference === item.value}
+                title={item.label}
+                onclick={() => selectTheme(item.value)}
+              >
+                <ImIcon glyph={item.glyph} size={15} />
+                <span>{item.label}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="mt-4 flex items-center justify-between gap-2 px-1">
+          <ImServerStatus />
+          <span class="flex items-center gap-2">
+            <span class="size-[5px] rounded-full bg-(--im-gold)"></span>
+            <span class="im-eyebrow text-[9px]">iMEMORY · MOMENTS</span>
+          </span>
         </div>
       </div>
-
-      <div class="mt-4 flex items-center justify-between gap-2 px-1">
-        <ImServerStatus />
-        <span class="flex items-center gap-2">
-          <span class="size-[5px] rounded-full bg-(--im-gold)"></span>
-          <span class="im-eyebrow text-[9px]">iMEMORY · MOMENTS</span>
-        </span>
-      </div>
-    </div>
+    {/if}
   </div>
 </div>
 

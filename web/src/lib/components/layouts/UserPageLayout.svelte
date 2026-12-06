@@ -39,6 +39,16 @@
   页面自己只关心标题、动作与内容。`actions` / `buttons` 的契约与上游一致，
   所以所有既有页面不用改。
 -->
-<ImShell {title} {description} {eyebrow} {actions} {scrollbar} {buttons} bare={hideNavbar} {...rest}>
+<ImShell
+  {title}
+  {description}
+  {eyebrow}
+  {actions}
+  {scrollbar}
+  {buttons}
+  bare={hideNavbar}
+  selecting={hideNavbar}
+  {...rest}
+>
   {@render children?.()}
 </ImShell>

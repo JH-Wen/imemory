@@ -55,7 +55,6 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `mobile/pubspec.lock`                              | `flutter_localizations` 从传递依赖变为直接依赖                                                                       | 跟随 `pubspec.yaml`                                                                                                     | 保留；上游升级依赖后重新 `flutter pub get`                     |
 | `mobile/android/app/src/main/res/mipmap-*`、`drawable*/splash.png`、`drawable*/android12splash.png`、`drawable*/background.png`、`drawable/ic_launcher_*`、`values/colors.xml`、`values*-v31/styles.xml` | 启动图标与启动页换成 iMemory 光圈标记与米色背景                                                                      | 自建 APK 不应再显示 immich 图标                                                                                        | 保留生成的资源；上游换图标时重新跑 `mobile/test/imemory/showcase/icon.dart` |
 | `mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png`、`LaunchImage.imageset/*.png`、`LaunchMark.imageset/*.png`、`LaunchBackground.imageset/*.png`、`Base.lproj/LaunchScreen.storyboard` | 图标换成 iMemory 光圈；启动图换成透明底光圈与米色 / 深色背景；`LaunchImage` 保持 80pt 供小组件使用，启动页另用 `LaunchMark`，storyboard 兜底背景改为米色 | iOS 图标和启动页不应再显示 immich 的花瓣                                                                                | 同上；重新跑 `icon.dart` 时它会一并生成启动图                  |
-
 | `web/src/app.css` | 顶部只加两行 `@import`（`im-theme.css`、`im-app.css`），其余全部样式放在自有文件里 | 让上游页面不逐页改类名也能跟随 iMemory 的纸、墨、光 | 保留两行 import；上游若重构 `app.css`，在新入口接回同样的 import |
 | `web/src/lib/route.ts` | 新增 `Route.home()`、`Route.more()`、`Route.admin()` | 新首页 / 功能总览 / 管理总览的路由常量 | 保留三个方法；上游若改 `Route` 结构，按同样方式补 |
 | `web/src/lib/components/layouts/UserPageLayout.svelte` | 内部改为 `ImShell`（首页 + 光圈抽屉），不再渲染侧栏；`title` / `actions` / `buttons` / `scrollMemory` 保持原契约，`sidebar` 仍接收但不再常驻渲染（标签 / 文件夹页改在正文提供树形入口） | 所有用户页面共用一套新导航与页头 | 保留外壳实现；上游若新增 props，转交给 `ImShell` |
@@ -74,12 +73,15 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/components/asset-viewer/AssetViewer.svelte`、`AssetViewerNavBar.svelte` | 查看器底色改 `--im-viewer`；详情面板纸面化；关闭详情时左下显示日期 / 类型 / 分辨率胶囊；顶栏加渐隐遮罩 | 查看器是最高频页面 | 保留胶囊与类名；上游重排查看器时在新结构里补 |
 | `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 86 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
 | `web/test/common/data.ts`、`handlers.ts` | 补 `getQueues`、`getAllLibraries`、`searchUsers`、`getAssetStatistics`、`getClusterGroupUsers` 的 mock 与示例数据 | 管理总览与首页统计需要，截图测试也依赖 | 保留新增 handler；上游重写 mock 工具时迁移 |
-
 | `web/src/routes/auth/onboarding/+page.svelte`、`auth/change-password/+page.ts`、`auth/pin-prompt/+page.svelte` | 完成 / 取消后的落点从 `/photos` 改为 `/home` | 新首页 | 保留落点 |
 | `web/src/routes/(user)/tags/.../+page.svelte` | 父标签有照片时，子标签树改为正文里的可展开「浏览」块 | 不再有常驻侧栏后，父标签的子标签仍需可达 | 保留 details 块；上游若重排该页，在时间线上方补同样的入口 |
 | `web/src/routes/(user)/albums/page.spec.ts` | 侧栏断言改为抽屉菜单断言 | 侧栏已移除 | 保留菜单断言；上游改页面结构时同步 |
-| `web/test/medium/app.ts` | `sidebar` 页面对象改为直接 `page.goto` 目标页 | 侧栏已移除，业务用例只关心目标页 | 保留直达实现；上游若恢复侧栏可还原 |
+| `web/test/medium/app.ts` | `sidebar` 页面对象改为直接 `page.goto` 目标页；`navbar.logoLink` 换成经光圈抽屉导航的 `menu.navigate` | 侧栏与顶栏已移除；缓存类用例仍要走真实的客户端导航 | 保留直达实现与抽屉导航；上游若恢复侧栏可还原 |
 | `e2e/src/specs/web/websocket.e2e-spec.ts` | `#sidebar` 改为 `.im-server-status` | Server Online 移进抽屉菜单 | 保留新定位器 |
+| `web/src/routes/+layout.svelte` | 浏览器标签页标题后缀 `- Immich` → `- iMemory` | 品牌一致 | 保留后缀 |
+| `web/src/routes/(user)/folders/.../+page.svelte`、`tags/.../+page.svelte` | 多选时传 `hideNavbar`（与 `/photos` 一致） | 新页头会挡住批量操作工具条 | 保留；上游改多选结构时同步 |
+| `web/test/medium/specs/albums/album.spec.ts`、`shared-link/shared-link.spec.ts`、`cache/fresh-data.spec.ts`、`imemory-shots.spec.ts` | 相册用例在选中后再记录位置（相册 hero 更高，选中会把照片滚入视口）；共享页回首页落点改为 `/home`；缓存用例经抽屉导航 | 跟随新布局与落点 | 保留；上游改这些用例时按新落点合并 |
+| `e2e/src/specs/web/auth.e2e-spec.ts`、`maintenance/web/database-backups.e2e-spec.ts`、`maintenance/web/futo-backups.e2e-spec.ts` | 登录 / 引导 / 恢复备份后的落点 `/photos` → `/home`，登录页标题断言改为 `iMemory` | 跟随新首页 | 保留新落点 |
 
 ### 新增的文件
 
@@ -98,7 +100,6 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `mobile/test/imemory/`                 | 截图验收（27 个场景，`showcase/shots.dart`）、启动图标生成（`showcase/icon.dart`）与仅在测试里使用的演示照片                                                    |
 | `mobile/tool/gen_imemory_fonts.py`     | 按 UI 源码字符集重新生成中文字体子集                                                                                                                            |
 | `docs/imemory/design/`                 | 移动端设计体系文档与 [`screenshots/mobile/`](design/screenshots/mobile/) 基准截图；[`mobile-page-audit.md`](design/mobile-page-audit.md) 是逐页检查清单             |
-
 | `web/src/lib/imemory/`                 | 新网页端 UI：`design/`（token / 主题 CSS / 字形 / 字体）、`components/`（图标、纸卡、光圈、圆形按钮）、`shell/`（`ImShell` 与菜单）、`pages/`（首页、更多、管理总览）、`data/`（首页取数）。数据仍走上游的 `lib/queries` / managers / SDK |
 | `web/src/routes/(user)/home/`、`(user)/more/` | 新首页与功能总览路由（各含一个只做鉴权的 `+page.ts`）                                                                                                  |
 | `web/static/imemory/illustrations/`    | 从移动端复制的 7 张 WebP 插画，用于登录页与空状态                                                                                                              |

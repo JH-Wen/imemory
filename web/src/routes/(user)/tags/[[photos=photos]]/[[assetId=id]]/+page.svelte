@@ -81,7 +81,11 @@
 
 <OnEvents onTagCreate={onRefresh} {onTagUpdate} {onTagDelete} />
 
-<UserPageLayout title={data.meta.title} actions={[Create, Update, Delete]}>
+<UserPageLayout
+  title={data.meta.title}
+  hideNavbar={assetMultiSelectManager.selectionActive}
+  actions={[Create, Update, Delete]}
+>
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_tags')} breakpoint="md" />

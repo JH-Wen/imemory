@@ -19,9 +19,9 @@
   let userCount = $state<number | undefined>(undefined);
   let libraryCount = $state<number | undefined>(undefined);
   let queues = $state<QueueResponseDto[]>([]);
+  let queuesSettled = $state(false);
   let queuesError = $state(false);
   let version = $state('');
-  let loaded = $state(false);
 
   const activeJobs = $derived(queues.reduce((total, queue) => total + queue.statistics.active, 0));
   const waitingJobs = $derived(queues.reduce((total, queue) => total + queue.statistics.waiting, 0));
@@ -50,7 +50,7 @@
       label: $t('admin.queues'),
       caption: $t('imemory_admin_queues_caption'),
       tone: 'gold',
-      metric: loaded ? (activeJobs + waitingJobs).toLocaleString() : undefined,
+      metric: queuesSettled && !queuesError ? (activeJobs + waitingJobs).toLocaleString() : undefined,
     },
     {
       href: Route.systemSettings(),
@@ -94,7 +94,13 @@
   ]);
 
   const statusTone = $derived(
-    queuesError ? 'unknown' : failedJobs > 0 ? 'danger' : activeJobs + waitingJobs > 0 ? 'busy' : 'calm',
+    !queuesSettled || queuesError
+      ? 'unknown'
+      : failedJobs > 0
+        ? 'danger'
+        : activeJobs + waitingJobs > 0
+          ? 'busy'
+          : 'calm',
   );
 
   onMount(async () => {
@@ -117,11 +123,10 @@
     } else {
       queuesError = true;
     }
+    queuesSettled = true;
     if (serverVersion.status === 'fulfilled') {
       version = `${serverVersion.value.major}.${serverVersion.value.minor}.${serverVersion.value.patch}`;
     }
-
-    loaded = true;
   });
 </script>
 
@@ -131,7 +136,9 @@
       <span class="im-status-dot" aria-hidden="true"></span>
       <div>
         <div class="im-serif text-[19px] text-(--im-ink)">
-          {#if statusTone === 'unknown'}
+          {#if !queuesSettled}
+            {$t('loading')}
+          {:else if statusTone === 'unknown'}
             {$t('imemory_admin_status_unknown')}
           {:else if statusTone === 'danger'}
             {$t('imemory_admin_status_failed', { values: { count: failedJobs } })}
@@ -142,7 +149,9 @@
           {/if}
         </div>
         <div class="mt-0.5 text-[11.5px] text-(--im-ink-faint)">
-          {#if statusTone === 'unknown'}
+          {#if !queuesSettled}
+            <span></span>
+          {:else if statusTone === 'unknown'}
             {$t('imemory_admin_status_subline_unknown')}
           {:else if statusTone === 'danger'}
             {$t('imemory_admin_status_subline_failed')}
@@ -264,6 +273,14 @@
   .im-admin-card[data-tone='gold'] .im-admin-icon {
     background: var(--im-gold-wash);
     color: var(--im-gold);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .im-admin-card,
+    .im-admin-card:hover {
+      transition: background-color 160ms ease;
+      transform: none;
+    }
   }
 
   @keyframes im-pulse {
