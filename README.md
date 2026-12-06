@@ -13,7 +13,7 @@
 ---
 
 iMemory is a personal fork of [Immich](https://github.com/immich-app/immich) (based on upstream release `v3.4.2`).
-It keeps Immich's features — backup, timeline, albums, sharing, people, places, smart search, administration —
+It keeps Immich's main features — backup, timeline, albums, sharing, people, places, smart search, administration —
 and wraps them in a new interface built around one idea: **a photo library should feel like a box of memories, not a file manager.**
 
 The look is warm paper, ink and soft light; the photo is always the hero. There is no tab bar and no permanent sidebar:
@@ -51,22 +51,22 @@ All screenshots are rendered from the real UI with demo data (Flutter screenshot
 
 ## Immich vs iMemory
 
-|                     | Immich                                 | iMemory                                                                                                                                                                                                                                                                          |
-| ------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mobile app          | Material UI with a bottom tab bar      | New UI: one-screen home canvas, an aperture button that opens the menu, swipe / tap / back to close it, hand-drawn icons, custom illustrations, a type pairing and paper textures                                                                                                |
-| Web app             | Top bar + permanent left sidebar       | New UI: one-screen home at `/home`, a "Go to" drawer behind a round button, a feature overview at `/more`, an admin overview at `/admin`                                                                                                                                         |
-| Look and feel       | Neutral blue / grey                    | Warm paper, ink, sage, terracotta and gold; serif headings; light shadows; scroll edges fade instead of cutting off                                                                                                                                                              |
-| Dark mode           | Yes                                    | Yes — a separately designed warm dark palette on both mobile and web                                                                                                                                                                                                             |
-| Backup at a glance  | Cloud icon in the app bar              | Backup status bar on the mobile home (progress ring, remaining count, and off / preparing / error / done states); redesigned backup page                                                                                                                                         |
-| Features            | —                                      | Upstream features kept with a real entry each — mapped one by one in the feature → entry tables ([mobile](docs/imemory/design/feature-parity.md), [web](docs/imemory/design/web.md)); the mobile accent-color / dynamic-color settings are replaced by the fixed iMemory palette |
-| Smart search model  | `ViT-B-32__openai` (English-centric)   | `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k` — search in Chinese, Japanese and English                                                                                                                                                                                 |
-| UI languages        | Weblate translations                   | New UI copy written for Chinese, English and Japanese; upstream translations untouched                                                                                                                                                                                           |
-| Android app         | Official app from the stores           | Self-built APK (`com.jhwen.imemory`, shown as "iMemory") built on GitHub Actions; installs next to the official app (passkey and OAuth login have [limits](docs/imemory/android.md))                                                                                             |
-| App icon and splash | Immich                                 | iMemory aperture mark, adaptive icon and Android 12 / iOS splash                                                                                                                                                                                                                 |
-| Server images       | Official images on GHCR                | Built by this repo's CI and pushed to `ghcr.io/jh-wen/imemory-*`, tagged `<version>-<commit>`                                                                                                                                                                                    |
-| Deployment          | Docker Compose by hand                 | `just nas-release` waits for CI, pulls on the NAS and checks health; one-command rollback and checked database restore                                                                                                                                                           |
-| CI                  | ~30 workflows for the upstream project | 6 workflows that make sense for a fork: images, Android APK, tests, static analysis, migration order (and a disabled mobile build)                                                                                                                                               |
-| Server API          | —                                      | Unchanged, so official Immich apps still work                                                                                                                                                                                                                                    |
+|                     | Immich                                 | iMemory                                                                                                                                                                                                                                                                     |
+| ------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mobile app          | Material UI with a bottom tab bar      | New UI: one-screen home canvas, an aperture button that opens the menu, swipe / tap / back to close it, hand-drawn icons, custom illustrations, a type pairing and paper textures                                                                                           |
+| Web app             | Top bar + permanent left sidebar       | New UI: one-screen home at `/home`, a "Go to" drawer behind a round button, a feature overview at `/more`, an admin overview at `/admin`                                                                                                                                    |
+| Look and feel       | Neutral blue / grey                    | Warm paper, ink, sage, terracotta and gold; serif headings; light shadows; scroll edges fade instead of cutting off                                                                                                                                                         |
+| Dark mode           | Yes                                    | Yes — a separately designed warm dark palette on both mobile and web                                                                                                                                                                                                        |
+| Backup at a glance  | Cloud icon in the app bar              | Backup status bar on the mobile home (progress ring, remaining count, and off / preparing / error / done states); redesigned backup page                                                                                                                                    |
+| Features            | —                                      | Main upstream features kept — where each one lives is listed in the feature → entry tables ([mobile](docs/imemory/design/feature-parity.md), [web](docs/imemory/design/web.md)); the mobile accent-color / dynamic-color settings are replaced by the fixed iMemory palette |
+| Smart search model  | `ViT-B-32__openai` (English-centric)   | `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k` — search in Chinese, Japanese and English                                                                                                                                                                            |
+| UI languages        | Weblate translations                   | New UI copy written for Chinese, English and Japanese; upstream translations untouched                                                                                                                                                                                      |
+| Android app         | Official app from the stores           | Self-built APK (`com.jhwen.imemory`, shown as "iMemory") built on GitHub Actions; installs next to the official app (passkey and OAuth login have [limits](docs/imemory/android.md))                                                                                        |
+| App icon and splash | Immich                                 | iMemory aperture mark, adaptive icon and Android 12 / iOS splash                                                                                                                                                                                                            |
+| Server images       | Official images on GHCR                | Built by this repo's CI and pushed to `ghcr.io/jh-wen/imemory-*`, tagged `<version>-<commit>`                                                                                                                                                                               |
+| Deployment          | Docker Compose by hand                 | `just nas-release` waits for CI, pulls on the NAS and checks health; one-command rollback and checked database restore                                                                                                                                                      |
+| CI                  | ~30 workflows for the upstream project | 6 workflows that make sense for a fork: images, Android APK, tests, static analysis, migration order (and a disabled mobile build)                                                                                                                                          |
+| Server API          | —                                      | Unchanged, so official Immich apps still work                                                                                                                                                                                                                               |
 
 Every change to an upstream file is listed in the [customization log](docs/imemory/README.md#定制清单) (Chinese) so upstream releases can be merged safely.
 
@@ -92,18 +92,21 @@ Plus what iMemory adds:
 
 ## Getting started
 
-Deploy to a NAS (one-time setup in [nas-deploy.md](docs/imemory/nas-deploy.md)):
+Deploy to a NAS (one-time setup in [nas-deploy.md](docs/imemory/nas-deploy.md)). Run these from a clean checkout of
+`main` that contains the changes you want to release:
 
 ```bash
 cp nas/nas.env.example nas/nas.env   # NAS host, SSH key, deploy directory
 just nas-check                       # SSH, docker and architecture checks
 just nas-init                        # first time only
-git push origin main                 # CI builds the images when app code changed
+git push                             # pushing main triggers the image build
 just nas-release                     # wait for CI → pull on the NAS → start → health check
 ```
 
-`just nas-release` deploys the commit at the tip of `main`. Images are only built for changes to the app; a docs-only
-commit reuses the latest successful build.
+`just nas-release` deploys the commit at the tip of `main` and refuses to run if your checkout is not that commit.
+CI builds images for every push to `main` except when all changed files are in its skip list (docs, Markdown,
+`mobile/`, `nas/`, …). In that case `just nas-release` reuses the latest successful build, but only if everything
+changed since that build is also in the skip list.
 
 If a release goes wrong, roll back with `just nas-rollback`. If the new version already ran a database migration,
 restore the pre-migration backup instead with `just nas-restore-db <backup>` — see
