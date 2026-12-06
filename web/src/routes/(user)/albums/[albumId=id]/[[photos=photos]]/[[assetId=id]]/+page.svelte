@@ -308,7 +308,7 @@
         {#if viewMode !== AlbumPageViewMode.SELECT_ASSETS}
           {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
             <!-- ALBUM TITLE -->
-            <section class="px-4 pt-20 md:px-8 md:pt-24">
+            <section class="px-4 pt-22 md:px-8">
               <div class="im-album-hero-paper">
                 {#if album.albumThumbnailAssetId}
                   <img

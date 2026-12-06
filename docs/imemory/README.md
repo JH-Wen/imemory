@@ -105,6 +105,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/static/imemory/illustrations/`    | 从移动端复制的 7 张 WebP 插画，用于登录页与空状态                                                                                                              |
 | `web/src/lib/imemory/design/im-app.css` | iMemory 的全局基底与工具类（纸卡、衬线、时间线日期、查看器日期胶囊、搜索顶栏、设置卡、相册 hero），由 `app.css` import |
 | `web/test/medium/specs/imemory-shots.spec.ts` | Playwright 视觉验收：宽 / 窄 / 深色 / 登录，截图输出到 `docs/imemory/design/screenshots/web/`；只在 `IMEMORY_SHOTS=1` 时本地生成 |
+| `web/test/medium/specs/imemory-shell.spec.ts` | 新外壳的行为测试：抽屉打开时按键不会穿透到时间线快捷键 |
 | `docs/imemory/design/web.md`、`design/screenshots/web/` | 网页端设计说明、导航图、功能 → 入口对照与 16 张基准截图                                                                                     |
 
 ### 仓库设置（不在文件里）

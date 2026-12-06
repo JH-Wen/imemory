@@ -307,10 +307,19 @@
             {/each}
           </div>
         {:else}
-          <div class="im-paper mt-3 flex flex-col items-center px-6 py-8 text-center">
+          <div
+            class="im-paper mt-3 flex flex-col items-center px-6 py-8 text-center"
+            role={failed ? 'alert' : undefined}
+          >
             <p class="text-[13px] text-(--im-ink-faint)">
               {failed ? $t('errors.something_went_wrong') : $t('imemory_home_empty_body')}
             </p>
+            {#if failed}
+              <button type="button" class="im-pill-button mt-4" onclick={() => loadRecent()}>
+                <ImIcon glyph="refresh" size={16} />
+                {$t('refresh')}
+              </button>
+            {/if}
           </div>
         {/if}
 
