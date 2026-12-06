@@ -184,7 +184,7 @@
   const entries = $derived<ImMenuEntry[]>(variant === 'admin' ? adminEntries : userEntries);
 
   function openMenu() {
-    if (menuOpen) {
+    if (menuOpen || selecting) {
       return;
     }
     menuOpen = true;
@@ -228,6 +228,7 @@
   }
 
   function handlePopState() {
+    const wasOpen = menuOpen;
     menuOpen = false;
     menuPushed = false;
     const href = pendingHref;
@@ -236,7 +237,9 @@
       void goto(href);
       return;
     }
-    void tick().then(() => document.querySelector<HTMLElement>('.im-orb')?.focus({ preventScroll: true }));
+    if (wasOpen) {
+      void tick().then(() => document.querySelector<HTMLElement>('.im-orb')?.focus({ preventScroll: true }));
+    }
   }
 
   function goBack() {
@@ -354,7 +357,7 @@
   </main>
 
   <ImMenu open={menuOpen} onclose={closeMenu} onnavigate={navigateFromMenu} {entries} />
-  <ImOrb onclick={openMenu} hint={$t('imemory_menu_title')} hidden={menuOpen ? true : false} />
+  <ImOrb onclick={openMenu} hint={$t('imemory_menu_title')} hidden={menuOpen || selecting} />
 </div>
 
 <style>
@@ -372,8 +375,9 @@
     display: none;
   }
 
-  /* 时间线自己管理滚动并占满父容器；底部留白会让它在屏幕下方提前截断，所以让它一直延伸到窗口底边 */
-  .im-content:has(:global(#asset-grid)) {
+  /* 时间线直接占满内容区时自己管理滚动；底部留白会让它在窗口底部上方提前截断，所以让它一直延伸到底边。
+     时间线嵌在其它内容之下（如标签页的子标签树）时保留外层滚动 */
+  .im-content:has(> :global(#asset-grid)) {
     padding-bottom: 0;
     overflow: hidden;
   }

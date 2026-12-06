@@ -86,24 +86,27 @@
     }),
   );
 
-  onMount(async () => {
-    const [assets, homeStats, weekPulse] = await Promise.allSettled([
-      loadRecentAssets(36),
-      loadHomeStats(),
-      loadWeekPulse(),
-    ]);
-    if (assets.status === 'fulfilled') {
-      recent = assets.value;
-    } else {
+  // 三组请求各自结束：统计 / 七日脉冲慢或失败都不挡住最近照片，最近照片失败也不会被当成空库
+  async function loadRecent() {
+    loading = true;
+    failed = false;
+    try {
+      recent = await loadRecentAssets(36);
+    } catch {
       failed = true;
+    } finally {
+      loading = false;
     }
-    if (homeStats.status === 'fulfilled') {
-      stats = homeStats.value;
-    }
-    if (weekPulse.status === 'fulfilled') {
-      pulse = weekPulse.value;
-    }
-    loading = false;
+  }
+
+  onMount(() => {
+    void loadRecent();
+    loadHomeStats()
+      .then((value) => (stats = value))
+      .catch(() => {});
+    loadWeekPulse()
+      .then((value) => (pulse = value))
+      .catch(() => {});
   });
 
   function openHero() {
@@ -199,6 +202,15 @@
                 </span>
               </span>
             </button>
+          {:else if failed}
+            <div class="im-hero-frame im-empty-hero" role="alert">
+              <img src="/imemory/illustrations/empty_memories.webp" alt="" class="im-empty-illustration" />
+              <p class="im-serif mt-2 text-[24px] text-(--im-ink)">{$t('errors.something_went_wrong')}</p>
+              <button type="button" class="im-pill-button mt-5" onclick={() => loadRecent()}>
+                <ImIcon glyph="refresh" size={16} />
+                {$t('refresh')}
+              </button>
+            </div>
           {:else}
             <div class="im-hero-frame im-empty-hero">
               <img src="/imemory/illustrations/empty_memories.webp" alt="" class="im-empty-illustration" />

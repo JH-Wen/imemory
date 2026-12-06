@@ -24,7 +24,7 @@ test.describe('Registration', () => {
     await page.getByRole('button', { name: 'Sign up' }).click();
 
     // login
-    await expect(page).toHaveTitle(/iMemory/);
+    await expect(page).toHaveURL(/\/auth\/login/);
     await page.goto('/auth/login?autoLaunch=0');
     await page.getByLabel('Email').fill('admin@immich.app');
     await page.getByLabel('Password', { exact: true }).fill('password');

@@ -29,6 +29,8 @@ test('menu links to the album and library surfaces', async ({ render }) => {
   await render(Page, load);
 
   const menu = page.getByTestId('im-menu').element() as HTMLElement;
+  (menu.ownerDocument.querySelector('.im-orb') as HTMLElement).click();
+  await tick();
   const links = [...menu.querySelectorAll('a')].map((link) => link.getAttribute('href'));
 
   expect(links).toEqual(

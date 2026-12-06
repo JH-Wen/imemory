@@ -103,30 +103,21 @@
           : 'calm',
   );
 
-  onMount(async () => {
-    const [users, libraries, queueList, serverVersion] = await Promise.allSettled([
-      searchUsers(),
-      getAllLibraries(),
-      getQueues(),
-      getServerVersion(),
-    ]);
-
-    // 队列是健康信号，失败时不能伪装成「空闲」；其余计数失败只留空。
-    if (users.status === 'fulfilled') {
-      userCount = users.value.length;
-    }
-    if (libraries.status === 'fulfilled') {
-      libraryCount = libraries.value.length;
-    }
-    if (queueList.status === 'fulfilled') {
-      queues = queueList.value;
-    } else {
-      queuesError = true;
-    }
-    queuesSettled = true;
-    if (serverVersion.status === 'fulfilled') {
-      version = `${serverVersion.value.major}.${serverVersion.value.minor}.${serverVersion.value.patch}`;
-    }
+  onMount(() => {
+    // 每个请求各自结束、各自更新。队列是健康信号，失败时不能伪装成「空闲」；其余计数失败只留空。
+    getQueues()
+      .then((value) => (queues = value))
+      .catch(() => (queuesError = true))
+      .finally(() => (queuesSettled = true));
+    searchUsers()
+      .then((value) => (userCount = value.length))
+      .catch(() => {});
+    getAllLibraries()
+      .then((value) => (libraryCount = value.length))
+      .catch(() => {});
+    getServerVersion()
+      .then((value) => (version = `${value.major}.${value.minor}.${value.patch}`))
+      .catch(() => {});
   });
 </script>
 

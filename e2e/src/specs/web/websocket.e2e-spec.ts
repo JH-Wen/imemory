@@ -14,12 +14,14 @@ test.describe('Websocket', () => {
   test('connects using ipv4', async ({ page, context }) => {
     await utils.setAuthCookies(context, admin.accessToken);
     await page.goto('http://127.0.0.1:2285/');
+    await page.locator('.im-orb').click();
     await expect(page.locator('.im-server-status')).toContainText('Server Online');
   });
 
   test('connects using ipv6', async ({ page, context }) => {
     await utils.setAuthCookies(context, admin.accessToken, '[::1]');
     await page.goto('http://[::1]:2285/');
+    await page.locator('.im-orb').click();
     await expect(page.locator('.im-server-status')).toContainText('Server Online');
   });
 });
