@@ -1,144 +1,146 @@
-# imemory
+<p align="center">
+  <img src="docs/imemory/design/screenshots/mobile/01-home.png" width="220" alt="iMemory on Android">
+  &nbsp;&nbsp;
+  <img src="docs/imemory/design/screenshots/web/01-home-wide.png" width="560" alt="iMemory on the web">
+</p>
 
-**English** | [简体中文](README.zh-CN.md)
+<h1 align="center">iMemory</h1>
 
-imemory is a personal fork of [Immich](https://github.com/immich-app/immich), based on upstream release `v3.4.2`.
-Images are built by this repo's GitHub Actions, pushed to its own GHCR and pulled by a UGREEN NAS on the LAN — no official Immich images are used.
+<p align="center"><b>A self-hosted photo library that feels like a keepsake album.</b><br>Built on <a href="https://github.com/immich-app/immich">Immich</a>, redesigned for remembering.</p>
 
-What differs from upstream:
-
-- Default smart search (CLIP) model is the multilingual `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k`, so searches work in Chinese, Japanese and English.
-- `.github/workflows/imemory-images.yml` + `nas/` + `justfile`: CI builds `ghcr.io/jh-wen/imemory-*` on pushes to main that change the app (docs, `nas/` and `mobile/` changes are skipped); `just nas-release` / `just nas-rollback` deploy or roll back on the NAS.
-
-Docs (Chinese): [workflow](docs/imemory/workflow.md) · [NAS deployment](docs/imemory/nas-deploy.md) · [customizations](docs/imemory/README.md) · [AGENTS.md](AGENTS.md)
-
-The rest of this file is the upstream Immich README.
+<p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 ---
 
-<p align="center"> 
-  <br/>
-  <a href="https://opensource.org/license/agpl-v3"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg?color=3F51B5&style=for-the-badge&label=License&logoColor=000000&labelColor=ececec" alt="License: AGPLv3"></a>
-  <a href="https://discord.immich.app">
-    <img src="https://img.shields.io/discord/979116623879368755.svg?label=Discord&logo=Discord&style=for-the-badge&logoColor=000000&labelColor=ececec" alt="Discord"/>
-  </a>
-  <br/>
-  <br/>
-</p>
+iMemory is a personal fork of [Immich](https://github.com/immich-app/immich) (based on upstream release `v3.4.2`).
+It keeps everything Immich can do — backup, timeline, albums, sharing, people, places, smart search, administration —
+and wraps it in a new interface built around one idea: **a photo library should feel like a box of memories, not a file manager.**
 
-<p align="center">
-<img src="design/immich-logo-stacked-light.svg" width="300" title="Login With Custom URL">
-</p>
-<h3 align="center">High performance self-hosted photo and video management solution</h3>
-<br/>
-<a href="https://immich.app">
-<img src="design/immich-screenshots.png" title="Main Screenshot">
-</a>
-<br/>
+The look is warm paper, ink and soft light; the photo is always the hero. There is no tab bar and no permanent sidebar:
+the home screen is a single canvas, and everything else opens from one round "aperture" button in the corner.
 
-<p align="center">
-  <a href="readme_i18n/README_ca_ES.md">Català</a>
-  <a href="readme_i18n/README_es_ES.md">Español</a>
-  <a href="readme_i18n/README_fr_FR.md">Français</a>
-  <a href="readme_i18n/README_it_IT.md">Italiano</a>
-  <a href="readme_i18n/README_ja_JP.md">日本語</a>
-  <a href="readme_i18n/README_ko_KR.md">한국어</a>
-  <a href="readme_i18n/README_de_DE.md">Deutsch</a>
-  <a href="readme_i18n/README_nl_NL.md">Nederlands</a>
-  <a href="readme_i18n/README_tr_TR.md">Türkçe</a>
-  <a href="readme_i18n/README_zh_CN.md">简体中文</a>
-  <a href="readme_i18n/README_zh_TW.md">正體中文</a>
-  <a href="readme_i18n/README_uk_UA.md">Українська</a>
-  <a href="readme_i18n/README_ru_RU.md">Русский</a>
-  <a href="readme_i18n/README_bg_BG.md">Български</a>
-  <a href="readme_i18n/README_pl_PL.md">Polski</a>
-  <a href="readme_i18n/README_pt_BR.md">Português Brasileiro</a>
-  <a href="readme_i18n/README_sv_SE.md">Svenska</a>
-  <a href="readme_i18n/README_ar_JO.md">العربية</a>
-  <a href="readme_i18n/README_vi_VN.md">Tiếng Việt</a>
-  <a href="readme_i18n/README_th_TH.md">ภาษาไทย</a>
-  <a href="readme_i18n/README_ml_IN.md">മലയാളം</a>
-</p>
+It runs on a UGREEN NAS at home, deployed from images built by this repository's own CI. The server API is unchanged,
+so the official Immich mobile apps keep working against it.
 
+## A look around
 
-> [!WARNING]
-> ⚠️ Always follow [3-2-1](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) backup plan for your precious photos and videos!
-> 
- 
+### Mobile (Android)
 
-> [!NOTE]
-> You can find the main documentation, including installation guides, at https://immich.app/.
+| Home                                                                       | Menu                                                                       | All photos                                                                    | Viewer                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| <img src="docs/imemory/design/screenshots/mobile/01-home.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/02-menu.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/06-library.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/08-viewer.png" width="190"> |
 
-## Links
+| Albums                                                                       | Search                                                                       | Backup                                                                       | Settings (dark)                                                                     |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| <img src="docs/imemory/design/screenshots/mobile/09-albums.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/13-search.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/21-backup.png" width="190"> | <img src="docs/imemory/design/screenshots/mobile/19-settings-dark.png" width="190"> |
 
-- [Documentation](https://docs.immich.app/)
-- [About](https://docs.immich.app/overview/introduction)
-- [Installation](https://docs.immich.app/install/requirements)
-- [Roadmap](https://immich.app/roadmap)
-- [Demo](#demo)
-- [Features](#features)
-- [Translations](https://docs.immich.app/developer/translations)
-- [Contributing](https://docs.immich.app/overview/support-the-project)
+### Web
 
-## Demo
+| Home                                                                             | The "Go to" drawer                                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| <img src="docs/imemory/design/screenshots/web/01-home-wide.png" width="420">     | <img src="docs/imemory/design/screenshots/web/02-menu-wide.png" width="420">   |
+| **Timeline**                                                                     | **Viewer**                                                                     |
+| <img src="docs/imemory/design/screenshots/web/03-timeline-wide.png" width="420"> | <img src="docs/imemory/design/screenshots/web/04-viewer-wide.png" width="420"> |
+| **Album**                                                                        | **Administration**                                                             |
+| <img src="docs/imemory/design/screenshots/web/06-album-wide.png" width="420">    | <img src="docs/imemory/design/screenshots/web/10-admin-wide.png" width="420">  |
+| **Dark mode**                                                                    | **Login**                                                                      |
+| <img src="docs/imemory/design/screenshots/web/15-home-dark.png" width="420">     | <img src="docs/imemory/design/screenshots/web/11-login-wide.png" width="420">  |
 
-Access the demo [here](https://demo.immich.app). For the mobile app, you can use `https://demo.immich.app` for the `Server Endpoint URL`.
+All screenshots are rendered from the real UI with demo data (Flutter golden tests and Playwright), and live in
+[`docs/imemory/design/screenshots/`](docs/imemory/design/screenshots/).
 
-### Login credentials
+## Immich vs iMemory
 
-| Email           | Password |
-| --------------- | -------- |
-| demo@immich.app | demo     |
+|                     | Immich                                 | iMemory                                                                                                                                                                             |
+| ------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mobile app          | Material UI with a bottom tab bar      | New UI: one-screen home canvas, an aperture button that opens the menu, swipe / tap / back to close it, its own icons, illustrations, type and paper textures                       |
+| Web app             | Top bar + permanent left sidebar       | New UI: one-screen home at `/home`, a "Go to" drawer behind a round button, a feature overview at `/more`, an admin overview at `/admin`                                            |
+| Look and feel       | Neutral blue / grey                    | Warm paper, ink, sage, terracotta and gold; serif headings; light shadows; scroll edges fade instead of cutting off                                                                 |
+| Dark mode           | Yes                                    | Yes — a separately designed warm dark palette on both mobile and web                                                                                                                |
+| Backup at a glance  | Cloud icon in the app bar              | Backup status bar on the mobile home (progress ring, remaining count, and off / preparing / error / done states); redesigned backup page                                            |
+| Features            | —                                      | **All upstream features kept and reachable** — mapped one by one in the feature → entry tables ([mobile](docs/imemory/design/feature-parity.md), [web](docs/imemory/design/web.md)) |
+| Smart search model  | `ViT-B-32__openai` (English-centric)   | `XLM-Roberta-Large-ViT-H-14__frozen_laion5b_s13b_b90k` — search in Chinese, Japanese and English                                                                                    |
+| UI languages        | Weblate translations                   | New UI copy written for Chinese, English and Japanese; upstream translations untouched                                                                                              |
+| Android app         | Official app from the stores           | Self-built APK (`com.jhwen.imemory`, shown as "iMemory") built on GitHub Actions; installs next to the official app                                                                 |
+| App icon and splash | Immich                                 | iMemory aperture mark, adaptive icon and Android 12 / iOS splash                                                                                                                    |
+| Server images       | Official images on GHCR                | Built by this repo's CI and pushed to `ghcr.io/jh-wen/imemory-*`, tagged `<version>-<commit>`                                                                                       |
+| Deployment          | Docker Compose by hand                 | `just nas-release` waits for CI, pulls on the NAS and checks health; one-command rollback and checked database restore                                                              |
+| CI                  | ~30 workflows for the upstream project | 6 workflows that make sense for a fork: images, Android APK, tests, static analysis, migration order (and a disabled mobile build)                                                  |
+| Server API          | —                                      | Unchanged, so official Immich apps still work                                                                                                                                       |
+
+Every change to an upstream file is listed in the [customization log](docs/imemory/README.md#定制清单) (Chinese) so upstream releases can be merged safely.
 
 ## Features
 
-| Features                                     | Mobile | Web |
-| :------------------------------------------- | ------ | --- |
-| Upload and view videos and photos            | Yes    | Yes |
-| Auto backup when the app is opened           | Yes    | N/A |
-| Prevent duplication of assets                | Yes    | Yes |
-| Selective album(s) for backup                | Yes    | N/A |
-| Download photos and videos to local device   | Yes    | Yes |
-| Multi-user support                           | Yes    | Yes |
-| Album and Shared albums                      | Yes    | Yes |
-| Scrubbable/draggable scrollbar               | Yes    | Yes |
-| Support raw formats                          | Yes    | Yes |
-| Metadata view (EXIF, map)                    | Yes    | Yes |
-| Search by metadata, objects, faces, and CLIP | Yes    | Yes |
-| Administrative functions (user management)   | No     | Yes |
-| Background backup                            | Yes    | N/A |
-| Virtual scroll                               | Yes    | Yes |
-| OAuth support                                | Yes    | Yes |
-| API Keys                                     | N/A    | Yes |
-| LivePhoto/MotionPhoto backup and playback    | Yes    | Yes |
-| Support 360 degree image display             | No     | Yes |
-| User-defined storage structure               | Yes    | Yes |
-| Public Sharing                               | Yes    | Yes |
-| Archive and Favorites                        | Yes    | Yes |
-| Global Map                                   | Yes    | Yes |
-| Partner Sharing                              | Yes    | Yes |
-| Facial recognition and clustering            | Yes    | Yes |
-| Memories (x years ago)                       | Yes    | Yes |
-| Offline support                              | Yes    | No  |
-| Read-only gallery                            | Yes    | Yes |
-| Stacked Photos                               | Yes    | Yes |
-| Tags                                         | No     | Yes |
-| Folder View                                  | Yes    | Yes |
+Everything Immich offers is still here:
 
-## Translations
+- Automatic backup from the phone (foreground and background), album selection, duplicate skipping
+- Timeline with a draggable scrubber, memories ("on this day"), favorites, archive, locked folder, trash
+- Albums and shared albums, shared links, partner sharing, activity and comments
+- People and face recognition, places and the map, tags, folders, external libraries
+- Smart search by content, people, text (OCR), metadata and filters
+- Photo and video viewer with EXIF details, editing, slideshow, downloads, live photos, RAW, 360° panoramas
+- Multi-user, OAuth, API keys, the full administration area (users, jobs, every settings group, server stats, maintenance)
 
-Read more about translations [here](https://docs.immich.app/developer/translations).
+Plus what iMemory adds:
 
-<a href="https://hosted.weblate.org/engage/immich/">
-<img src="https://hosted.weblate.org/widget/immich/immich/multi-auto.svg" alt="Translation status" />
-</a>
+- A redesigned mobile and web UI with a shared design system ([docs](docs/imemory/design/README.md))
+- Multilingual smart search out of the box
+- Backup status on the mobile home screen
+- A self-built Android app that can live next to the official one
+- A reproducible build → deploy → rollback pipeline for a home NAS
 
-## Repository activity
+## Getting started
 
-![Activities](https://repobeats.axiom.co/api/embed/9e86d9dc3ddd137161f2f6d2e758d7863b1789cb.svg "Repobeats analytics image")
+Deploy to a NAS (one-time setup in [nas-deploy.md](docs/imemory/nas-deploy.md)):
 
-## Contributors
+```bash
+cp nas/nas.env.example nas/nas.env   # NAS host, SSH key, deploy directory
+just nas-check                       # SSH, docker and architecture checks
+just nas-init                        # first time only
+git push                             # CI builds the images
+just nas-release                     # wait for CI → pull on the NAS → start → health check
+just nas-rollback                    # if something goes wrong
+```
 
-<a href="https://github.com/immich-app/immich/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=immich-app/immich" width="100%"/>
-</a>
+Develop locally:
+
+```bash
+just setup                           # toolchains and dependencies (via mise)
+just dev                             # hot-reload stack at http://localhost:3000
+just web-remote http://<nas>:2283    # or run only the web app against an existing server
+just apk                             # build the Android APK on GitHub Actions
+```
+
+Run `just` to list every command.
+
+## Documentation
+
+| Document                                                 | What it covers                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------------- |
+| [docs/imemory/README.md](docs/imemory/README.md)         | Index and the log of every change to upstream files                  |
+| [docs/imemory/design/](docs/imemory/design/README.md)    | Design system, navigation, screens, feature → entry tables           |
+| [docs/imemory/workflow.md](docs/imemory/workflow.md)     | Develop → test → release, CI, syncing with upstream                  |
+| [docs/imemory/nas-deploy.md](docs/imemory/nas-deploy.md) | NAS deployment, rollback, backups, database restore, troubleshooting |
+| [docs/imemory/android.md](docs/imemory/android.md)       | Building, signing and installing the Android app                     |
+| [AGENTS.md](AGENTS.md)                                   | Development guidelines                                               |
+| [Immich documentation](https://docs.immich.app/)         | Immich itself                                                        |
+
+The iMemory docs are written in Chinese.
+
+## Status
+
+iMemory is a personal project that runs a real family photo library. It tracks Immich release tags (currently `v3.4.2`);
+iOS builds and a few deep upstream screens that only received the new theme (rather than a full redesign) are listed as
+known limitations in the design docs.
+
+## License and credits
+
+iMemory is licensed under the [GNU Affero General Public License v3.0](LICENSE), the same as Immich.
+
+All the hard work behind the photo library — the server, machine learning, sync and apps — comes from the
+[Immich team and contributors](https://github.com/immich-app/immich/graphs/contributors). iMemory is not affiliated with or
+endorsed by Immich or FUTO. If you are looking for a photo solution for yourself, use [Immich](https://immich.app).
+
+> [!WARNING]
+> Always follow the [3-2-1](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) backup plan for your photos and videos.
