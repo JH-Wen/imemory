@@ -345,9 +345,13 @@ class _Header extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        DateFormat.y(locale).format(month),
-                        style: ImType.label.copyWith(color: colors.terracottaDeep, fontWeight: FontWeight.w600),
+                      Flexible(
+                        child: Text(
+                          DateFormat.y(locale).format(month),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ImType.label.copyWith(color: colors.terracottaDeep, fontWeight: FontWeight.w600),
+                        ),
                       ),
                       const SizedBox(width: 2),
                       AnimatedRotation(
@@ -794,7 +798,13 @@ class _Footer extends StatelessWidget {
               overflowAlignment: OverflowBarAlignment.end,
               children: [
                 Row(mainAxisSize: MainAxisSize.min, children: secondary),
-                Row(mainAxisSize: MainAxisSize.min, children: primary),
+                // 主操作组内部也能换行：极窄分屏 + 大字号时「取消」一个词就可能占掉大半行。
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: ImSpace.xs,
+                  children: primary,
+                ),
               ],
             );
           },

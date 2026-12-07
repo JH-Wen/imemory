@@ -269,11 +269,13 @@ void main() {
     expect(fields.every((field) => (field.controller?.text ?? '').isEmpty), isTrue);
   });
 
-  testWidgets('日语 + 2 倍字号时日期操作栏换行而不溢出', (tester) async {
+  Future<void> pumpJapanesePicker(WidgetTester tester, Size size) async {
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       ProviderScope(
         child: MediaQuery(
-          data: const MediaQueryData(size: Size(390, 844), textScaler: TextScaler.linear(2)),
+          data: MediaQueryData(size: size, textScaler: const TextScaler.linear(2)),
           child: MaterialApp(
             theme: ImTheme.light(),
             locale: const Locale('ja'),
@@ -294,6 +296,20 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  testWidgets('日语 + 2 倍字号时日期操作栏换到第二行', (tester) async {
+    // 回归：曾按 300 宽断点换行，390 宽的日语大字号仍走单行并溢出。
+    await pumpJapanesePicker(tester, const Size(390, 844));
+    expect(tester.takeException(), isNull);
+    final keyboard = tester.getCenter(find.byTooltip('日付を入力'));
+    final done = tester.getCenter(find.text('完了'));
+    expect(done.dy, greaterThan(keyboard.dy), reason: '「完了」应换到键盘按钮下方');
+  });
+
+  testWidgets('300 宽分屏 + 日语 2 倍字号时主操作也能换行', (tester) async {
+    // 回归：「キャンセル」与「完了」绑在同一行，极窄时这一行自身就溢出。
+    await pumpJapanesePicker(tester, const Size(300, 900));
     expect(tester.takeException(), isNull);
   });
 }
