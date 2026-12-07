@@ -17,7 +17,14 @@ import 'package:immich_mobile/imemory/widgets/im_press.dart';
 const int imFootprintMaxCities = 10;
 
 /// 一座城市在星图上占的那一块（邮戳 + 底下的城市名），互相推开时按它算。
-const Size _node = Size(70, 40);
+/// 高度按标签最大 1.2 倍字号量出：圆点区 24 + 间距 2 + 垫底的城市名约 20。
+const Size _node = Size(70, 46);
+
+/// 邮戳圆心到这一块顶边的距离（圆点区的一半）。这一块不以圆心为中心：名字在圆点下面。
+const double _nodeTop = 12;
+
+/// 星图里城市名的最大字号倍数。画布高度固定，字再大就装不下；正文其他地方仍跟随系统字号。
+const double _labelMaxScale = 1.2;
 
 /// 星图画布的高。
 const double _canvasHeight = 196;
@@ -115,38 +122,41 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
               builder: (context, constraints) {
                 final size = Size(constraints.maxWidth, _canvasHeight);
                 final positions = imFootprintLayout(stops, size);
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onOpenMap,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _ChartPainter(
-                            positions: positions,
-                            reveal: _reveal,
-                            grid: colors.line.withValues(alpha: 0.55),
-                            arc: colors.terracotta.withValues(alpha: 0.75),
-                            ink: colors.inkFaint,
+                return MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: _labelMaxScale,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onOpenMap,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _ChartPainter(
+                              positions: positions,
+                              reveal: _reveal,
+                              grid: colors.line.withValues(alpha: 0.55),
+                              arc: colors.terracotta.withValues(alpha: 0.75),
+                              ink: colors.inkFaint,
+                            ),
                           ),
                         ),
-                      ),
-                      for (var i = 0; i < stops.length; i++)
-                        Positioned(
-                          left: positions[i].dx - _node.width / 2,
-                          top: positions[i].dy - 12,
-                          width: _node.width,
-                          child: _Stamp(
-                            city: stops[i],
-                            weight: math.log(stops[i].count + 1) / math.log(busiest + 1),
-                            first: i == 0,
-                            reveal: _reveal,
-                            order: i / stops.length,
-                            onTap: widget.onOpenCity == null ? null : () => widget.onOpenCity!(stops[i].name),
+                        for (var i = 0; i < stops.length; i++)
+                          Positioned(
+                            left: positions[i].dx - _node.width / 2,
+                            top: positions[i].dy - _nodeTop,
+                            width: _node.width,
+                            child: _Stamp(
+                              city: stops[i],
+                              weight: math.log(stops[i].count + 1) / math.log(busiest + 1),
+                              first: i == 0,
+                              reveal: _reveal,
+                              order: i / stops.length,
+                              onTap: widget.onOpenCity == null ? null : () => widget.onOpenCity!(stops[i].name),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               },
@@ -188,8 +198,8 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
 
   final left = _node.width / 2 + 6;
   final right = math.max(left, size.width - _node.width / 2 - 6);
-  const top = 22.0;
-  final bottom = math.max(top, size.height - _node.height + 4);
+  const top = _nodeTop + 4;
+  final bottom = math.max(top, size.height - (_node.height - _nodeTop) - 2);
   final spanX = maxX - minX;
   final spanY = maxY - minY;
   final scale = math.min(
@@ -241,12 +251,12 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
       for (var x = left; x <= right; x += 6) Offset(x, y),
   ];
   final taken = <Rect>[];
-  Rect nodeAt(Offset at) => Rect.fromCenter(center: at, width: _node.width, height: _node.height);
   bool free(Offset at) {
-    final node = nodeAt(at).deflate(0.5);
+    final node = _nodeAt(at).deflate(0.5);
     return !taken.any((other) => other.overlaps(node));
   }
 
+  var crowded = false;
   for (var i = 0; i < positions.length; i++) {
     if (!free(positions[i])) {
       Offset? nearest;
@@ -260,12 +270,60 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
       }
       if (nearest != null) {
         positions[i] = nearest;
+      } else {
+        crowded = true;
       }
     }
-    taken.add(nodeAt(positions[i]));
+    taken.add(_nodeAt(positions[i]));
   }
-  return positions;
+  if (!crowded) {
+    return positions;
+  }
+
+  // 4. 先放好的城市把空处切碎了（第三步按顺序贪心，前面的不会再挪）：整组改用不重叠的格位。
+  //    格子间距不小于一块邮戳，所以只要格位够就一定不压；城市按投影位置从上到下、从左到右
+  //    依次落进离它最近的空格，方位关系大致保留。格位不够（画布窄到放不下）才维持现状。
+  final columns = math.max(1, ((right - left) / _node.width).floor() + 1);
+  final rows = math.max(1, ((bottom - top) / _node.height).floor() + 1);
+  if (columns * rows < positions.length) {
+    return positions;
+  }
+  final slots = [
+    for (var r = 0; r < rows; r++)
+      for (var c = 0; c < columns; c++)
+        Offset(
+          columns == 1 ? (left + right) / 2 : left + (right - left) * c / (columns - 1),
+          rows == 1 ? (top + bottom) / 2 : top + (bottom - top) * r / (rows - 1),
+        ),
+  ];
+  final order = List<int>.generate(positions.length, (i) => i)
+    ..sort((a, b) {
+      final byY = projected[a].dy.compareTo(projected[b].dy);
+      return byY != 0 ? byY : projected[a].dx.compareTo(projected[b].dx);
+    });
+  final used = <int>{};
+  final snapped = List<Offset>.of(positions);
+  for (final i in order) {
+    var bestSlot = -1;
+    var best = double.infinity;
+    for (var k = 0; k < slots.length; k++) {
+      if (used.contains(k)) {
+        continue;
+      }
+      final distance = (slots[k] - positions[i]).distanceSquared;
+      if (distance < best) {
+        best = distance;
+        bestSlot = k;
+      }
+    }
+    used.add(bestSlot);
+    snapped[i] = slots[bestSlot];
+  }
+  return snapped;
 }
+
+/// 一座城市占的那一块：圆心在顶边往下 [_nodeTop] 处，名字在圆点下方。
+Rect _nodeAt(Offset at) => Rect.fromLTWH(at.dx - _node.width / 2, at.dy - _nodeTop, _node.width, _node.height);
 
 /// 底纸：经纬网点线、虚线航迹（按到访先后，随入场动画画出来）和右下角的指北针。
 class _ChartPainter extends CustomPainter {

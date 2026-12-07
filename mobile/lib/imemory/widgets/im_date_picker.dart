@@ -71,8 +71,9 @@ Future<DateTimeRange?> showImDateRangePicker({
     context: context,
     firstDate: first,
     lastDate: last,
-    // 带上台历里刚选的范围，切过去接着改，而不是退回打开前的值。
-    initialDateRange: result.range ?? initialRange,
+    // 带上台历里当前的选择（打开时已经载入了 initialRange）；在台历里清除过就是空的，
+    // 不能再退回 initialRange，否则直接确定会把刚清掉的范围又提交回去。
+    initialDateRange: result.range,
     initialEntryMode: DatePickerEntryMode.inputOnly,
   );
 }
@@ -762,8 +763,8 @@ class _Footer extends StatelessWidget {
           ),
         ),
         const SizedBox(height: ImSpace.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
+        Builder(
+          builder: (context) {
             final secondary = [
               TextButton(
                 onPressed: onClear,
@@ -786,17 +787,16 @@ class _Footer extends StatelessWidget {
                 child: Text(strings('date.done')),
               ),
             ];
-            // 分屏等很窄的宽度下一行放不下四个按钮：拆成两行，主要动作在下面靠右。
-            if (constraints.maxWidth < 300) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(children: secondary),
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: primary),
-                ],
-              );
-            }
-            return Row(children: [...secondary, const Spacer(), ...primary]);
+            // 按按钮的实际宽度决定是否换行：分屏、日语、大字号都可能一行放不下，
+            // 放不下时两组上下排开、都靠右，主要动作在下面。
+            return OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              children: [
+                Row(mainAxisSize: MainAxisSize.min, children: secondary),
+                Row(mainAxisSize: MainAxisSize.min, children: primary),
+              ],
+            );
           },
         ),
       ],

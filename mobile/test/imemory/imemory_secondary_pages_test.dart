@@ -238,4 +238,62 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('在台历里清除后切到键盘输入，不会把旧范围带回去', (tester) async {
+    // 回归：清除后传回 null，又被 `?? initialRange` 填回旧筛选，直接确定就重新提交了它。
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showImDateRangePicker(
+                context: context,
+                initialRange: DateTimeRange(start: DateTime(2026, 12, 1), end: DateTime(2026, 12, 3)),
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2026, 12, 7),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('键盘输入日期'));
+    await tester.pumpAndSettle();
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields, isNotEmpty);
+    expect(fields.every((field) => (field.controller?.text ?? '').isEmpty), isTrue);
+  });
+
+  testWidgets('日语 + 2 倍字号时日期操作栏换行而不溢出', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(390, 844), textScaler: TextScaler.linear(2)),
+          child: MaterialApp(
+            theme: ImTheme.light(),
+            locale: const Locale('ja'),
+            supportedLocales: const [Locale('ja')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: ImDateRangePicker(today: DateTime(2026, 12, 7), onTypeIn: (_) {}, onCancel: () {}),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

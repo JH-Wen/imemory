@@ -132,7 +132,7 @@ void main() {
         expect(positions[i].dy, inInclusiveRange(0, size.height));
         for (var j = i + 1; j < positions.length; j++) {
           final delta = positions[j] - positions[i];
-          final apart = delta.dx.abs() >= 70 - 0.5 || delta.dy.abs() >= 40 - 0.5;
+          final apart = delta.dx.abs() >= 70 - 0.5 || delta.dy.abs() >= 46 - 0.5;
           expect(apart, isTrue, reason: '${cities[i].name} 与 ${cities[j].name} 的邮戳压在一起');
         }
       }
@@ -180,10 +180,41 @@ void main() {
       for (var i = 0; i < positions.length; i++) {
         for (var j = i + 1; j < positions.length; j++) {
           final delta = positions[j] - positions[i];
-          final apart = delta.dx.abs() >= 70 - 1 || delta.dy.abs() >= 40 - 1;
+          final apart = delta.dx.abs() >= 70 - 1 || delta.dy.abs() >= 46 - 1;
           expect(apart, isTrue, reason: '${cities[i].name} 与 ${cities[j].name} 的邮戳压在一起');
         }
       }
+    });
+
+    test('分布在全球、贪心放置会切碎空处的 10 座城市也互不重叠', () {
+      // 回归：按顺序贪心放置时，前面的城市把空处切碎，横滨与上海几乎完全叠在一起。
+      final cities = [
+        city('柏林', 52.52, 13.40),
+        city('奈良', 34.69, 135.80),
+        city('纽约', 40.71, -74.01),
+        city('米兰', 45.46, 9.19),
+        city('横滨', 35.44, 139.64),
+        city('东京', 35.68, 139.69),
+        city('伦敦', 51.51, -0.13),
+        city('洛杉矶', 34.05, -118.24),
+        city('西雅图', 47.61, -122.33),
+        city('上海', 31.23, 121.47),
+      ];
+      final positions = imFootprintLayout(cities, const Size(350, 196));
+      for (var i = 0; i < positions.length; i++) {
+        for (var j = i + 1; j < positions.length; j++) {
+          final delta = positions[j] - positions[i];
+          final apart = delta.dx.abs() >= 70 - 1 || delta.dy.abs() >= 46 - 1;
+          expect(apart, isTrue, reason: '${cities[i].name} 与 ${cities[j].name} 的邮戳压在一起');
+        }
+      }
+    });
+
+    test('最南端城市的名字留在画布里', () {
+      // 回归：底边只按圆心留白，名字（在圆点下方）会被卡片裁掉。
+      final positions = imFootprintLayout([city('东京', 35.68, 139.69), city('札幌', 43.06, 141.35)], const Size(350, 196));
+      final lowest = positions.map((p) => p.dy).reduce((a, b) => a > b ? a : b);
+      expect(lowest - 12 + 46, lessThanOrEqualTo(196));
     });
   });
 }
