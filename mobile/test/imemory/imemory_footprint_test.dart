@@ -217,4 +217,22 @@ void main() {
       expect(lowest - 12 + 46, lessThanOrEqualTo(196));
     });
   });
+
+  test('邮戳上的张数保持两三个字符宽', () {
+    expect(imCompactCount(7), '7');
+    expect(imCompactCount(412), '412');
+    expect(imCompactCount(1000), '1k');
+    expect(imCompactCount(1840), '1.8k');
+    expect(imCompactCount(12345), '12k');
+  });
+
+  test('规模权重按在场城市的最少到最多归一', () {
+    ImFootprintCity c(int n) =>
+        ImFootprintCity(name: '$n', latitude: 0, longitude: 0, count: n, firstSeen: DateTime(2024));
+    final stops = [c(95), c(412), c(1840)];
+    expect(imFootprintWeight(95, stops), 0);
+    expect(imFootprintWeight(1840, stops), 1);
+    expect(imFootprintWeight(412, stops), inExclusiveRange(0.3, 0.7));
+    expect(imFootprintWeight(5, [c(5), c(5)]), 0.5);
+  });
 }

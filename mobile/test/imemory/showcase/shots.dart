@@ -367,18 +367,14 @@ void main() {
   ];
 
   testWidgets('places', (tester) async {
-    await captureImShot(
-      tester,
-      '32-places',
-      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
-    );
+    await captureImShot(tester, '32-places', ImPlacesScreen(places: places(), footprint: footprint(), onBack: () {}));
   });
 
   testWidgets('places dark', (tester) async {
     await captureImShot(
       tester,
       '33-places-dark',
-      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+      ImPlacesScreen(places: places(), footprint: footprint(), onBack: () {}),
       dark: true,
     );
   });
@@ -625,19 +621,11 @@ void main() {
     );
   });
 
-  testWidgets('places locating', (tester) async {
-    await captureImShot(
-      tester,
-      '51-places-locating',
-      ImPlacesScreen(places: places(), mapLocating: true, onBack: () {}),
-    );
-  });
-
   testWidgets('places footprint', (tester) async {
     await captureImShot(
       tester,
       '52-places-footprint',
-      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+      ImPlacesScreen(places: places(), footprint: footprint(), onBack: () {}),
       size: const Size(390, 1240),
     );
   });
@@ -646,7 +634,7 @@ void main() {
     await captureImShot(
       tester,
       '53-places-footprint-dark',
-      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+      ImPlacesScreen(places: places(), footprint: footprint(), onBack: () {}),
       size: const Size(390, 1240),
       dark: true,
     );
@@ -704,58 +692,6 @@ class _PickerStage extends StatelessWidget {
       ],
     );
   }
-}
-
-/// 地图在测试里起不来，用一张手绘纸地图代替。
-class _MapStub extends StatelessWidget {
-  const _MapStub();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.im;
-    return CustomPaint(
-      painter: _MapPainter(land: colors.canvasDeep, water: colors.sageWash, line: colors.line),
-    );
-  }
-}
-
-class _MapPainter extends CustomPainter {
-  const _MapPainter({required this.land, required this.water, required this.line});
-
-  final Color land;
-  final Color water;
-  final Color line;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = water);
-    final coast = Path()
-      ..moveTo(size.width * 0.35, 0)
-      ..cubicTo(
-        size.width * 0.5,
-        size.height * 0.3,
-        size.width * 0.3,
-        size.height * 0.6,
-        size.width * 0.55,
-        size.height,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(coast, Paint()..color = land);
-    final grid = Paint()
-      ..color = line
-      ..strokeWidth = 0.6;
-    for (var x = 0.0; x < size.width; x += 36) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (var y = 0.0; y < size.height; y += 36) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MapPainter oldDelegate) => false;
 }
 
 /// 上游时间线页的页头：iMemory 扉页 + 一片照片网格。

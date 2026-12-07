@@ -73,7 +73,6 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
       return const SizedBox.shrink();
     }
     final total = widget.cities.fold<int>(0, (sum, city) => sum + city.count);
-    final busiest = stops.map((city) => city.count).reduce(math.max);
 
     return ImPaper(
       padding: EdgeInsets.zero,
@@ -148,7 +147,7 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
                             width: _node.width,
                             child: _Stamp(
                               city: stops[i],
-                              weight: math.log(stops[i].count + 1) / math.log(busiest + 1),
+                              weight: imFootprintWeight(stops[i].count, stops),
                               first: i == 0,
                               reveal: _reveal,
                               order: i / stops.length,
@@ -414,7 +413,8 @@ class _ChartPainter extends CustomPainter {
       oldDelegate.positions != positions || oldDelegate.grid != grid || oldDelegate.arc != arc;
 }
 
-/// 一枚邮戳：圆点大小随这座城市的照片数（对数）变化；第一站是暖金色，其余是鼠尾草绿。
+/// 一枚邮戳：圆点大小与填色深浅随这座城市的照片数（对数）变化，名字后面跟一个紧凑的张数；
+/// 第一站是暖金色，其余是鼠尾草绿。
 class _Stamp extends StatelessWidget {
   const _Stamp({
     required this.city,
@@ -441,7 +441,10 @@ class _Stamp extends StatelessWidget {
     final colors = context.im;
     final tint = first ? colors.gold : colors.sage;
     final wash = first ? colors.goldWash : colors.sageWash;
-    final diameter = 12 + 10 * weight;
+    // 照片规模用三种轻量的方式一起表达：圆点大小、填色深浅、名字后面一个淡淡的数字。
+    final diameter = 11 + 13 * weight;
+    final fill = Color.lerp(wash, tint, 0.08 + 0.6 * weight)!;
+    final core = first ? colors.terracottaDeep : colors.sageDeep;
     return AnimatedBuilder(
       animation: reveal,
       builder: (context, child) {
@@ -454,7 +457,7 @@ class _Stamp extends StatelessWidget {
       },
       child: Semantics(
         button: onTap != null,
-        label: city.name,
+        label: '${city.name} ${city.count}',
         child: ImPress(
           onTap: onTap,
           pressedScale: 0.92,
@@ -468,7 +471,7 @@ class _Stamp extends StatelessWidget {
                     width: diameter,
                     height: diameter,
                     decoration: BoxDecoration(
-                      color: wash,
+                      color: fill,
                       shape: BoxShape.circle,
                       border: Border.all(color: tint, width: 1.4),
                     ),
@@ -476,7 +479,7 @@ class _Stamp extends StatelessWidget {
                     child: Container(
                       width: diameter * 0.34,
                       height: diameter * 0.34,
-                      decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: core, shape: BoxShape.circle),
                     ),
                   ),
                 ),
@@ -489,16 +492,32 @@ class _Stamp extends StatelessWidget {
                   color: colors.surface.withValues(alpha: 0.88),
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: Text(
-                  city.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: ImType.caption.copyWith(
-                    color: colors.ink,
-                    fontSize: 10.5,
-                    fontWeight: first ? FontWeight.w700 : FontWeight.w600,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        city.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ImType.caption.copyWith(
+                          color: colors.ink,
+                          fontSize: 10.5,
+                          fontWeight: first ? FontWeight.w700 : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    // 数字跟在名字后面同一行，字小、颜色淡，不再多占一行；名字太长时省略的是名字。
+                    Text(
+                      imCompactCount(city.count),
+                      style: ImType.caption.copyWith(
+                        color: colors.inkFaint,
+                        fontSize: 9,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -507,4 +526,28 @@ class _Stamp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 这座城市的照片规模在星图里的相对权重（0–1）：按在场城市里最少到最多的对数区间归一，
+/// 而不是除以最大值——否则 95 张和 1840 张的圆点几乎一样大。只有一种规模时都取中间值。
+double imFootprintWeight(int count, List<ImFootprintCity> stops) {
+  final logs = stops.map((city) => math.log(city.count + 1));
+  final low = logs.reduce(math.min);
+  final high = logs.reduce(math.max);
+  if (high - low < 1e-9) {
+    return 0.5;
+  }
+  return ((math.log(count + 1) - low) / (high - low)).clamp(0.0, 1.0);
+}
+
+/// 邮戳上的张数：1000 以上写成 1.2k、1 万以上写成 12k，保持两三个字符宽。
+String imCompactCount(int count) {
+  if (count < 1000) {
+    return '$count';
+  }
+  if (count < 10000) {
+    final value = (count / 100).round() / 10;
+    return '${value == value.roundToDouble() ? value.toInt() : value}k';
+  }
+  return '${(count / 1000).round()}k';
 }

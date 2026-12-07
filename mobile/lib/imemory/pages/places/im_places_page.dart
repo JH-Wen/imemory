@@ -6,7 +6,6 @@ import 'package:geolocator/geolocator.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/imemory/data/im_footprint.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
-import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
@@ -22,7 +21,6 @@ import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/imemory/widgets/im_sheet.dart';
 import 'package:immich_mobile/providers/infrastructure/asset.provider.dart';
 import 'package:immich_mobile/routing/router.dart';
-import 'package:immich_mobile/widgets/map/map_thumbnail.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 /// 一个地点：城市名 + 一张代表照片。
@@ -36,9 +34,9 @@ class ImPlace {
 
 /// 生产环境的地点页：数据来自上游 `placesProvider`，点开进入上游地点详情（已换 iMemory 页头）。
 ///
-/// 地图卡以「我现在在哪儿」为中心：进页面就取当前定位（第一次会弹系统授权），拿到之前
-/// 地图卡显示一张等待的纸面，而不是先跳到一个默认地点再挪过来。没有权限、定位关闭或
-/// 超时，就退回调用方给的位置。
+/// 地图入口在足迹星图上（「看地图」）：完整地图以「我现在在哪儿」为初始位置。进页面就在后台
+/// 取当前定位（第一次会弹系统授权），等用户点进地图时通常已经拿到；没有权限、定位关闭或超时，
+/// 就退回调用方给的位置，由上游地图页自己决定初始视野。
 class ImPlacesPage extends ConsumerStatefulWidget {
   const ImPlacesPage({super.key, this.currentLocation});
 
@@ -49,11 +47,7 @@ class ImPlacesPage extends ConsumerStatefulWidget {
 }
 
 class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
-  /// 上游没有定位时用的默认中心（与上游地点页一致）。
-  static const _fallback = LatLng(21.44950, -157.91959);
-
   LatLng? _here;
-  bool _locating = true;
 
   @override
   void initState() {
@@ -66,10 +60,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
     if (!mounted) {
       return;
     }
-    setState(() {
-      _here = position == null ? null : LatLng(position.latitude, position.longitude);
-      _locating = false;
-    });
+    setState(() => _here = position == null ? null : LatLng(position.latitude, position.longitude));
   }
 
   @override
@@ -84,9 +75,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
           ),
         )
         .toList(growable: false);
-    final here = _here;
-    final centre = here ?? widget.currentLocation ?? _fallback;
-    final mapLocation = here ?? widget.currentLocation;
+    final mapLocation = _here ?? widget.currentLocation;
     return ImPlacesScreen(
       places: places ?? const [],
       loading: async.isLoading && !async.hasValue,
@@ -95,25 +84,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
       onOpenPlace: (place) => unawaited(context.pushRoute(PlaceDetailRoute(place: place.name))),
       onOpenCity: (name) => unawaited(context.pushRoute(PlaceDetailRoute(place: name))),
       onOpenMap: () => unawaited(context.pushRoute(MapRoute(initialLocation: mapLocation))),
-      mapLocating: _locating,
       footprint: ref.watch(imFootprintProvider).valueOrNull ?? const [],
-      map: _locating
-          ? null
-          : LayoutBuilder(
-              // MapThumbnail 默认只有 100×100，必须把卡片的实际尺寸传进去。
-              builder: (context, constraints) => MapThumbnail(
-                // 中心变了要重建地图：MapLibre 只在创建时读取初始相机位置。
-                key: ValueKey(centre),
-                centre: centre,
-                zoom: here == null ? 6 : 11,
-                width: constraints.maxWidth,
-                height: constraints.maxHeight,
-                showMarkerPin: here != null,
-                showAttribution: false,
-                themeMode: context.im.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
-                onTap: (_, _) => context.pushRoute(MapRoute(initialLocation: mapLocation)),
-              ),
-            ),
     );
   }
 }
@@ -166,8 +137,6 @@ class ImPlacesScreen extends StatefulWidget {
     required this.places,
     this.loading = false,
     this.failed = false,
-    this.map,
-    this.mapLocating = false,
     this.footprint = const [],
     this.onOpenPlace,
     this.onOpenCity,
@@ -179,10 +148,6 @@ class ImPlacesScreen extends StatefulWidget {
   final List<ImPlace> places;
   final bool loading;
   final bool failed;
-  final Widget? map;
-
-  /// 正在取当前定位：地图卡先显示等待的纸面。
-  final bool mapLocating;
 
   /// 足迹星图的数据（按第一次到访先后）；不到两座城市时星图不显示。
   final List<ImFootprintCity> footprint;
@@ -269,12 +234,11 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
                 ),
               ),
             ),
-            if (query.isEmpty)
+            // 地图入口在足迹星图的「看地图」上；城市还不到两座、星图不显示时，留一行入口。
+            if (query.isEmpty && widget.footprint.length < 2 && widget.onOpenMap != null)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xxl),
-                sliver: SliverToBoxAdapter(
-                  child: _MapCard(map: widget.map, locating: widget.mapLocating, onOpen: widget.onOpenMap),
-                ),
+                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xl),
+                sliver: SliverToBoxAdapter(child: _MapLink(onOpen: widget.onOpenMap!)),
               ),
             if (query.isEmpty && widget.footprint.length >= 2)
               SliverPadding(
@@ -343,61 +307,36 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
   }
 }
 
-class _MapCard extends StatelessWidget {
-  const _MapCard({this.map, this.locating = false, this.onOpen});
+/// 没有足迹星图时的地图入口：一行纸签。
+class _MapLink extends StatelessWidget {
+  const _MapLink({required this.onOpen});
 
-  final Widget? map;
-  final bool locating;
-  final VoidCallback? onOpen;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
-    return ImPaper(
-      padding: const EdgeInsets.all(5),
-      radius: ImRadius.lg,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(ImRadius.lg - 5),
-        child: SizedBox(
-          height: 168,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              map ?? _Locating(active: locating),
-              // 地图本身会吃掉点击；整卡再盖一层，保证点哪里都能打开完整地图。
-              Positioned.fill(
-                child: ImPress(onTap: onOpen, pressedScale: 0.99, child: const SizedBox.expand()),
-              ),
-              Positioned(
-                left: ImSpace.md,
-                bottom: ImSpace.md,
-                child: IgnorePointer(
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(ImSpace.md, 7, ImSpace.md, 7),
-                    decoration: BoxDecoration(
-                      color: colors.surface.withValues(alpha: 0.92),
-                      borderRadius: ImRadius.brPill,
-                      border: Border.all(color: colors.line.withValues(alpha: 0.7), width: 0.8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ImIcon(ImGlyph.globe, size: 14, color: colors.sageDeep),
-                        const SizedBox(width: 6),
-                        Text(
-                          strings(locating ? 'places.locating' : 'places.map'),
-                          style: ImType.label.copyWith(color: colors.ink, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(width: 4),
-                        ImIcon(ImGlyph.arrowUpRight, size: 13, color: colors.inkSoft),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+    return ImPress(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(ImRadius.lg),
+      child: ImPaper(
+        padding: const EdgeInsets.fromLTRB(ImSpace.lg, ImSpace.md, ImSpace.md, ImSpace.md),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: colors.sageWash, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: ImIcon(ImGlyph.globe, size: 18, color: colors.sageDeep),
+            ),
+            const SizedBox(width: ImSpace.md),
+            Expanded(
+              child: Text(strings('places.map'), style: ImType.headline.copyWith(color: colors.ink, fontSize: 15)),
+            ),
+            ImIcon(ImGlyph.arrowUpRight, size: 16, color: colors.inkSoft),
+          ],
         ),
       ),
     );
@@ -450,38 +389,6 @@ class _PlaceCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 等待定位时的地图卡：淡色纸面上一圈慢慢扩散的定位环。
-class _Locating extends StatelessWidget {
-  const _Locating({required this.active});
-
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.im;
-    return ColoredBox(
-      color: colors.surfaceMuted,
-      child: Center(
-        child: active && !ImMotion.reduced(context)
-            ? ImBreath(
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: colors.sageWash,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: colors.sage.withValues(alpha: 0.35), width: 1),
-                  ),
-                  alignment: Alignment.center,
-                  child: ImIcon(ImGlyph.pin, size: 22, color: colors.sageDeep),
-                ),
-              )
-            : ImIcon(ImGlyph.globe, size: 30, color: colors.inkFaint),
       ),
     );
   }
