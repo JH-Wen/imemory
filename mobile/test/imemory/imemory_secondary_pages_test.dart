@@ -1,0 +1,170 @@
+import 'package:background_downloader/background_downloader.dart' show TaskStatus;
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/imemory/design/im_theme.dart';
+import 'package:immich_mobile/imemory/pages/collections/im_trash_page.dart';
+import 'package:immich_mobile/imemory/pages/memories/im_memory_list_page.dart';
+import 'package:immich_mobile/imemory/pages/sharing/im_partners_page.dart';
+import 'package:immich_mobile/imemory/pages/system/im_system_pages.dart';
+import 'package:immich_mobile/imemory/widgets/im_date_picker.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
+import 'package:immich_mobile/models/download/download_state.model.dart';
+import 'package:immich_mobile/providers/asset_viewer/download.provider.dart';
+import 'package:immich_mobile/providers/infrastructure/timeline.provider.dart';
+import 'package:immich_mobile/providers/server_info.provider.dart';
+import 'package:immich_mobile/services/download.service.dart';
+import 'package:immich_mobile/services/server_info.service.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockServerInfo extends Mock implements ServerInfoService {}
+
+class _MockDownloads extends Mock implements DownloadService {}
+
+class _Downloads extends DownloadStateNotifier {
+  _Downloads(super.service) {
+    state = const DownloadState(
+      downloadStatus: TaskStatus.complete,
+      showProgress: true,
+      taskProgress: {'done': DownloadInfo(fileName: 'IMG_1.JPG', progress: 1, status: TaskStatus.complete)},
+    );
+  }
+
+  final cancelled = <String>[];
+
+  @override
+  Future<void> cancelDownload(String id) async => cancelled.add(id);
+}
+
+void main() {
+  Widget host(Widget child, {List<Override> overrides = const [], Size size = const Size(390, 844)}) {
+    return ProviderScope(
+      overrides: overrides,
+      child: MediaQuery(
+        data: MediaQueryData(size: size),
+        child: MaterialApp(
+          theme: ImTheme.light(),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: child,
+        ),
+      ),
+    );
+  }
+
+  testWidgets('页头在系统大字体下不溢出', (tester) async {
+    // 回归：页头曾是固定 52 高，眉题 + 23px 标题在 2 倍字号下纵向溢出。
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(390, 844), textScaler: TextScaler.linear(2)),
+        child: MaterialApp(
+          theme: ImTheme.light(),
+          home: const ImPage(title: '设置', eyebrow: 'iMemory · Settings', subtitle: '12', child: SizedBox()),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('横屏时日期选择器可以滚到「完成」并点到', (tester) async {
+    // 回归：台历固定高度、外层不可滚动，横屏时底部按钮落在屏幕外。
+    await tester.binding.setSurfaceSize(const Size(800, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    DateTimeRange? picked;
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () async => picked = await showImDateRangePicker(
+                context: context,
+                initialRange: DateTimeRange(start: DateTime(2026, 12, 1), end: DateTime(2026, 12, 3)),
+                lastDate: DateTime(2026, 12, 7),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        size: const Size(800, 360),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('完成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(picked?.start, DateTime(2026, 12, 1));
+    expect(picked?.end, DateTime(2026, 12, 3));
+  });
+
+  testWidgets('回忆读取失败显示重试而不是「没有回忆」', (tester) async {
+    var retried = false;
+    await tester.pumpWidget(host(ImMemoryListScreen(memories: const [], failed: true, onRetry: () => retried = true)));
+    await tester.pump();
+    expect(find.text('还没有回忆'), findsNothing);
+    await tester.tap(find.text('重试'));
+    expect(retried, isTrue);
+  });
+
+  testWidgets('伙伴列表失败后点重试是重新加载，不会打开添加伙伴', (tester) async {
+    var retried = false;
+    var added = false;
+    await tester.pumpWidget(
+      host(
+        ImPartnersScreen(partners: const [], failed: true, onRetry: () => retried = true, onAdd: () => added = true),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('重试'));
+    expect(retried, isTrue);
+    expect(added, isFalse);
+  });
+
+  testWidgets('下载完成的那一行可以单独移除', (tester) async {
+    // 回归：完成行的对勾曾被设成不可点，只能「全部取消」连带进行中的任务。
+    final downloads = _Downloads(_MockDownloads());
+    await tester.pumpWidget(
+      host(const ImDownloadsPage(), overrides: [downloadStateProvider.overrideWith((ref) => downloads)]),
+    );
+    await tester.pump();
+    await tester.tap(find.byWidgetPredicate((widget) => widget is ImIcon && widget.glyph == ImGlyph.check));
+    expect(downloads.cancelled, ['done']);
+  });
+
+  testWidgets('回收站纸签的两个动作不会因首帧张数为 0 而一直禁用', (tester) async {
+    // 回归：按 totalAssets 判断禁用，但时间线服务不会通知变化，按钮永远是灰的。
+    await tester.pumpWidget(
+      host(
+        const Scaffold(body: ImTrashNotice()),
+        overrides: [
+          serverInfoProvider.overrideWith((ref) => ServerInfoNotifier(_MockServerInfo())),
+          timelineServiceProvider.overrideWith(
+            (ref) => TimelineService((
+              assetSource: (_, _) async => const [],
+              bucketSource: () => Stream.value(const []),
+              origin: TimelineOrigin.main,
+            )),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    final restore = tester.widget<Opacity>(find.ancestor(of: find.text('全部恢复'), matching: find.byType(Opacity)).first);
+    expect(restore.opacity, 1);
+    await tester.tap(find.text('全部恢复'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('离线的文件无法'), findsOneWidget, reason: '恢复确认要保留离线文件无法恢复的提示');
+  });
+}

@@ -79,6 +79,9 @@ class _ImMemoryListPageState extends ConsumerState<ImMemoryListPage> {
     return ImMemoryListScreen(
       memories: cards,
       loading: async.isLoading && !async.hasValue,
+      // 读取失败要和「真的没有回忆」区分开，并能按当前筛选重试。
+      failed: async.hasError && !async.hasValue,
+      onRetry: () => ref.invalidate(allMemoriesProvider(_onlyFavorites)),
       onlyFavorites: _onlyFavorites,
       onToggleFavorites: () => setState(() => _onlyFavorites = !_onlyFavorites),
       onOpen: (index) {
@@ -95,6 +98,8 @@ class ImMemoryListScreen extends StatelessWidget {
     super.key,
     required this.memories,
     this.loading = false,
+    this.failed = false,
+    this.onRetry,
     this.onlyFavorites = false,
     this.onToggleFavorites,
     this.onOpen,
@@ -103,6 +108,8 @@ class ImMemoryListScreen extends StatelessWidget {
 
   final List<ImMemoryCardRef> memories;
   final bool loading;
+  final bool failed;
+  final VoidCallback? onRetry;
   final bool onlyFavorites;
   final VoidCallback? onToggleFavorites;
   final ValueChanged<int>? onOpen;
@@ -115,6 +122,8 @@ class ImMemoryListScreen extends StatelessWidget {
     final Widget body;
     if (loading) {
       body = const Center(child: ImSpinner());
+    } else if (failed) {
+      body = ImRetryState(onRetry: onRetry ?? () {});
     } else if (memories.isEmpty) {
       body = ImEmptyState(
         icon: onlyFavorites ? ImGlyph.heart : ImGlyph.sparkle,

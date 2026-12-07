@@ -15,14 +15,15 @@ import 'package:intl/intl.dart';
 /// 外形是一页「台历」：顶上一排装订环，月份下面一道撕页虚线。点一下选开始日，再点一下
 /// 选结束日（只点一天就是那一天）；常用范围放成四枚纸签，一下就能选好。
 /// 取消返回 null，完成返回闭区间（`end` 是那一天的 0 点，由调用方决定是否取到当天结束）。
+/// 想直接敲日期时点左下角的键盘，换成系统日期选择器的输入模式（保留 Material 选择器原有的手输能力）。
 Future<DateTimeRange?> showImDateRangePicker({
   required BuildContext context,
   DateTimeRange? initialRange,
   DateTime? firstDate,
   DateTime? lastDate,
-}) {
+}) async {
   final colors = context.im;
-  return showGeneralDialog<DateTimeRange>(
+  final result = await showGeneralDialog<Object>(
     context: context,
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
@@ -30,8 +31,9 @@ Future<DateTimeRange?> showImDateRangePicker({
     transitionDuration: ImMotion.resolve(context, ImMotion.base),
     pageBuilder: (dialogContext, _, _) => SafeArea(
       child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: ImSpace.xl),
+        // 横屏、分屏时高度不够，整页可以滚动，确保「完成」始终点得到。
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: ImSpace.xl, vertical: ImSpace.lg),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: ImDateRangePicker(
@@ -40,6 +42,7 @@ Future<DateTimeRange?> showImDateRangePicker({
               lastDate: lastDate,
               onCancel: () => Navigator.of(dialogContext).pop(),
               onDone: (range) => Navigator.of(dialogContext).pop(range),
+              onTypeIn: () => Navigator.of(dialogContext).pop(_typeIn),
             ),
           ),
         ),
@@ -56,7 +59,25 @@ Future<DateTimeRange?> showImDateRangePicker({
       );
     },
   );
+  if (result is DateTimeRange) {
+    return result;
+  }
+  if (!identical(result, _typeIn) || !context.mounted) {
+    return null;
+  }
+  final first = firstDate ?? DateTime(1900);
+  final last = lastDate ?? DateTime.now();
+  return showDateRangePicker(
+    context: context,
+    firstDate: first,
+    lastDate: last,
+    initialDateRange: initialRange,
+    initialEntryMode: DatePickerEntryMode.inputOnly,
+  );
 }
+
+/// 弹窗里点了「键盘输入」时的返回标记。
+const Object _typeIn = Object();
 
 /// 台历本体。公开出来供截图与测试直接实例化。
 class ImDateRangePicker extends StatefulWidget {
@@ -68,6 +89,7 @@ class ImDateRangePicker extends StatefulWidget {
     this.today,
     this.onDone,
     this.onCancel,
+    this.onTypeIn,
   });
 
   final DateTimeRange? initialRange;
@@ -78,6 +100,9 @@ class ImDateRangePicker extends StatefulWidget {
   final DateTime? today;
   final ValueChanged<DateTimeRange>? onDone;
   final VoidCallback? onCancel;
+
+  /// 改用键盘输入日期。
+  final VoidCallback? onTypeIn;
 
   @override
   State<ImDateRangePicker> createState() => _ImDateRangePickerState();
@@ -256,6 +281,7 @@ class _ImDateRangePickerState extends State<ImDateRangePicker> {
                   hint: strings('date.hint'),
                   onClear: _start == null ? null : _clear,
                   onCancel: widget.onCancel,
+                  onTypeIn: widget.onTypeIn,
                   onDone: _start == null ? null : _done,
                 ),
               ],
@@ -656,6 +682,7 @@ class _Footer extends StatelessWidget {
     required this.hint,
     this.onClear,
     this.onCancel,
+    this.onTypeIn,
     this.onDone,
   });
 
@@ -665,6 +692,7 @@ class _Footer extends StatelessWidget {
   final String hint;
   final VoidCallback? onClear;
   final VoidCallback? onCancel;
+  final VoidCallback? onTypeIn;
   final VoidCallback? onDone;
 
   String _summary() {
@@ -731,6 +759,12 @@ class _Footer extends StatelessWidget {
               style: TextButton.styleFrom(foregroundColor: colors.terracottaDeep),
               child: Text(strings('date.clear')),
             ),
+            if (onTypeIn != null)
+              IconButton(
+                onPressed: onTypeIn,
+                tooltip: strings('date.typeIn'),
+                icon: ImIcon(ImGlyph.edit, size: 17, color: colors.inkSoft),
+              ),
             const Spacer(),
             TextButton(onPressed: onCancel, child: Text(strings('common.cancel'))),
             const SizedBox(width: ImSpace.xs),

@@ -415,8 +415,9 @@ class _BiometricSheetState extends ConsumerState<_BiometricSheet> {
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
+    // 键盘避让由 ImSheetBody 统一处理，这里不再加一次，否则小屏弹出键盘时会溢出。
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.zero,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

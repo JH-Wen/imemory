@@ -4,12 +4,14 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:immich_mobile/imemory/data/im_footprint.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
+import 'package:immich_mobile/imemory/widgets/im_footprint_map.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
@@ -93,6 +95,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
       onOpenPlace: (place) => unawaited(context.pushRoute(PlaceDetailRoute(place: place.name))),
       onOpenMap: () => unawaited(context.pushRoute(MapRoute(initialLocation: mapLocation))),
       mapLocating: _locating,
+      footprint: ref.watch(imFootprintProvider).valueOrNull ?? const [],
       map: _locating
           ? null
           : LayoutBuilder(
@@ -117,8 +120,8 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
 /// 取当前位置，用于给地图一个「从这里看起」的中心。
 ///
 /// 与上游 `MapUtils.checkPermAndGetLocation` 不同：不弹自定义说明框、被永久拒绝时也不跳系统
-/// 设置——地点页只是想借个初始位置，拿不到就安静地退回默认中心。先用上一次的已知位置
-/// （几乎瞬间返回），没有再实时定位，最多等 5 秒。
+/// 设置——地点页只是想借个初始位置，拿不到就安静地退回默认中心。上一次的已知位置只在
+/// 10 分钟内才直接用（人可能已经换了城市）；否则实时定位，最多等 5 秒，失败再退回旧位置。
 Future<Position?> imCurrentPosition() async {
   try {
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -131,17 +134,29 @@ Future<Position?> imCurrentPosition() async {
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
       return null;
     }
-    final last = await Geolocator.getLastKnownPosition();
-    if (last != null) {
+    Position? last;
+    try {
+      last = await Geolocator.getLastKnownPosition();
+    } catch (_) {
+      last = null;
+    }
+    if (last != null && DateTime.now().difference(last.timestamp) < imFreshLocation) {
       return last;
     }
-    return await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 5)),
-    );
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 5)),
+      );
+    } catch (_) {
+      return last;
+    }
   } catch (_) {
     return null;
   }
 }
+
+/// 上一次已知位置在这个时长内才视为「现在的位置」。
+const imFreshLocation = Duration(minutes: 10);
 
 /// 纯 UI：搜索框、地图卡、地点墙。截图与测试直接实例化，地图可以换成占位。
 class ImPlacesScreen extends StatefulWidget {
@@ -152,6 +167,7 @@ class ImPlacesScreen extends StatefulWidget {
     this.failed = false,
     this.map,
     this.mapLocating = false,
+    this.footprint = const [],
     this.onOpenPlace,
     this.onOpenMap,
     this.onRetry,
@@ -165,6 +181,9 @@ class ImPlacesScreen extends StatefulWidget {
 
   /// 正在取当前定位：地图卡先显示等待的纸面。
   final bool mapLocating;
+
+  /// 足迹星图的数据（按第一次到访先后）；不到两座城市时星图不显示。
+  final List<ImFootprintCity> footprint;
   final ValueChanged<ImPlace>? onOpenPlace;
   final VoidCallback? onOpenMap;
   final VoidCallback? onRetry;
@@ -250,6 +269,22 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
                 padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xxl),
                 sliver: SliverToBoxAdapter(
                   child: _MapCard(map: widget.map, locating: widget.mapLocating, onOpen: widget.onOpenMap),
+                ),
+              ),
+            if (query.isEmpty && widget.footprint.length >= 2)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xxl),
+                sliver: SliverToBoxAdapter(
+                  child: ImFootprintMap(
+                    cities: widget.footprint,
+                    onOpenMap: widget.onOpenMap,
+                    onOpenCity: (name) {
+                      final place = widget.places.where((place) => place.name == name).firstOrNull;
+                      if (place != null) {
+                        widget.onOpenPlace?.call(place);
+                      }
+                    },
+                  ),
                 ),
               ),
             if (widget.loading)

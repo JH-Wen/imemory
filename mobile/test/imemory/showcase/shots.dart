@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/constants/enums.dart';
 import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/domain/services/timeline.service.dart';
+import 'package:immich_mobile/imemory/data/im_footprint.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
@@ -355,15 +356,29 @@ void main() {
       ImPlace(name: name, cover: samplePhoto(photo)),
   ];
 
+  List<ImFootprintCity> footprint() => [
+    ImFootprintCity(name: '上海', latitude: 31.23, longitude: 121.47, count: 1840, firstSeen: DateTime(2016, 3, 2)),
+    ImFootprintCity(name: '杭州', latitude: 30.27, longitude: 120.15, count: 320, firstSeen: DateTime(2017, 4, 9)),
+    ImFootprintCity(name: '京都', latitude: 35.01, longitude: 135.77, count: 412, firstSeen: DateTime(2019, 11, 20)),
+    ImFootprintCity(name: '大阪', latitude: 34.69, longitude: 135.50, count: 158, firstSeen: DateTime(2019, 11, 23)),
+    ImFootprintCity(name: '北海道', latitude: 43.06, longitude: 141.35, count: 260, firstSeen: DateTime(2022, 2, 5)),
+    ImFootprintCity(name: '冲绳', latitude: 26.21, longitude: 127.68, count: 190, firstSeen: DateTime(2024, 7, 14)),
+    ImFootprintCity(name: '成都', latitude: 30.57, longitude: 104.07, count: 95, firstSeen: DateTime(2025, 5, 1)),
+  ];
+
   testWidgets('places', (tester) async {
-    await captureImShot(tester, '32-places', ImPlacesScreen(places: places(), map: const _MapStub(), onBack: () {}));
+    await captureImShot(
+      tester,
+      '32-places',
+      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+    );
   });
 
   testWidgets('places dark', (tester) async {
     await captureImShot(
       tester,
       '33-places-dark',
-      ImPlacesScreen(places: places(), map: const _MapStub(), onBack: () {}),
+      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
       dark: true,
     );
   });

@@ -26,7 +26,8 @@ class PartnerPage extends ConsumerWidget {
   const PartnerPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ImPartnersPage(partners: ref.watch(partnersStateProvider));
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ImPartnersPage(partners: ref.watch(partnersStateProvider), onRetry: () => ref.invalidate(partnersStateProvider));
 }
 
 class _EmptyPartners extends StatelessWidget {

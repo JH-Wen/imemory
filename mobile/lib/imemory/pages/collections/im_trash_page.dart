@@ -63,7 +63,8 @@ class ImTrashNotice extends ConsumerWidget {
     final colors = context.im;
     final strings = ImStrings.of(context);
     final days = ref.watch(serverInfoProvider.select((v) => v.serverConfig.trashDays));
-    final empty = ref.watch(timelineServiceProvider.select((service) => service.totalAssets)) == 0;
+    // 不按张数禁用：时间线服务不是可监听对象，首帧时总数还是 0，按钮会一直灰着。
+    // 与上游菜单一致，空回收站时操作结果是 0 张。
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.md, ImSpace.page, ImSpace.lg),
@@ -96,7 +97,7 @@ class ImTrashNotice extends ConsumerWidget {
                   child: _NoticeAction(
                     glyph: ImGlyph.refresh,
                     label: strings('trash.restoreAll'),
-                    onTap: empty ? null : () => unawaited(_restoreAll(context, ref)),
+                    onTap: () => unawaited(_restoreAll(context, ref)),
                   ),
                 ),
                 const SizedBox(width: ImSpace.sm),
@@ -105,7 +106,7 @@ class ImTrashNotice extends ConsumerWidget {
                     glyph: ImGlyph.trash,
                     label: strings('trash.empty'),
                     destructive: true,
-                    onTap: empty ? null : () => unawaited(_emptyTrash(context, ref)),
+                    onTap: () => unawaited(_emptyTrash(context, ref)),
                   ),
                 ),
               ],

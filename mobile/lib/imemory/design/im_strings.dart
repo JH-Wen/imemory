@@ -322,7 +322,7 @@ class ImStrings {
     'trash.notice': '回收站里的照片会在 {n} 天后永久删除。',
     'trash.restoreAll': '全部恢复',
     'trash.empty': '清空回收站',
-    'trash.restoreConfirm': '回收站里的所有照片都会回到时光流。',
+    'trash.restoreConfirm': '回收站里的照片会回到时光流。离线的文件无法用这种方式恢复。',
     'trash.emptyConfirm': '清空后，这些照片就再也找不回来了。',
     'trash.restored': '已恢复 {n} 张',
     'trash.emptied': '已永久删除 {n} 张',
@@ -424,6 +424,10 @@ class ImStrings {
     'download.paused': '已暂停',
     'download.waiting': '排队中',
     'places.locating': '正在定位',
+    'footprint.title': '足迹',
+    'footprint.summary': '{cities} 座城市 · {photos} 张',
+    'footprint.openMap': '看地图',
+    'date.typeIn': '键盘输入日期',
   };
 
   static const Map<String, String> _en = {
@@ -719,7 +723,7 @@ class ImStrings {
     'trash.notice': 'Photos in the trash are deleted for good after {n} days.',
     'trash.restoreAll': 'Restore all',
     'trash.empty': 'Empty trash',
-    'trash.restoreConfirm': 'Everything in the trash goes back to your moments.',
+    'trash.restoreConfirm': 'Trashed photos go back to your moments. Offline files cannot be restored this way.',
     'trash.emptyConfirm': 'Once emptied, these photos can\'t be recovered.',
     'trash.restored': 'Restored {n}',
     'trash.emptied': 'Deleted {n} for good',
@@ -822,6 +826,10 @@ class ImStrings {
     'download.paused': 'Paused',
     'download.waiting': 'Queued',
     'places.locating': 'Locating',
+    'footprint.title': 'Footprints',
+    'footprint.summary': '{cities} cities · {photos} photos',
+    'footprint.openMap': 'Map',
+    'date.typeIn': 'Type dates',
   };
 
   static const Map<String, String> _ja = {
@@ -1116,7 +1124,7 @@ class ImStrings {
     'trash.notice': 'ゴミ箱の写真は {n} 日後に完全に削除されます。',
     'trash.restoreAll': 'すべて復元',
     'trash.empty': 'ゴミ箱を空にする',
-    'trash.restoreConfirm': 'ゴミ箱の写真がすべてタイムラインに戻ります。',
+    'trash.restoreConfirm': 'ゴミ箱の写真がタイムラインに戻ります。オフラインのファイルはこの方法では復元できません。',
     'trash.emptyConfirm': '空にすると、これらの写真は元に戻せません。',
     'trash.restored': '{n} 枚を復元しました',
     'trash.emptied': '{n} 枚を完全に削除しました',
@@ -1218,5 +1226,9 @@ class ImStrings {
     'download.paused': '一時停止',
     'download.waiting': '待機中',
     'places.locating': '現在地を取得中',
+    'footprint.title': '足あと',
+    'footprint.summary': '{cities} 都市 · {photos} 枚',
+    'footprint.openMap': '地図',
+    'date.typeIn': '日付を入力',
   };
 }

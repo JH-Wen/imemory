@@ -15,7 +15,6 @@ import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
-import 'package:immich_mobile/imemory/widgets/im_paper.dart';
 import 'package:immich_mobile/imemory/widgets/im_photo.dart';
 import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
@@ -143,69 +142,79 @@ class _FolderContent extends HookConsumerWidget {
           return ImEmptyState(icon: ImGlyph.folder, title: strings('folders.empty'));
         }
         final locale = resolvedDateTimeLocale();
+        // 用 sliver 按需构建：目录里可能有几千个文件，屏幕外的缩略图不能一次全挂上。
         return ImScrollFade(
           leading: 12,
           trailing: 0,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
+          child: CustomScrollView(
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            children: [
-              if (folder.path.isNotEmpty && folder.path != '/') ...[
-                _PathTag(path: folder.path),
-                const SizedBox(height: ImSpace.lg),
-              ],
+            slivers: [
+              if (folder.path.isNotEmpty && folder.path != '/')
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.lg),
+                  sliver: SliverToBoxAdapter(child: _PathTag(path: folder.path)),
+                ),
               if (folder.subfolders.isNotEmpty) ...[
-                ImSectionLabel(title: strings('folders.subfolders'), count: '${folder.subfolders.length}'),
-                const SizedBox(height: ImSpace.md),
-                ImPaper(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < folder.subfolders.length; i++) ...[
-                        if (i > 0) const Padding(padding: EdgeInsets.only(left: 68), child: Divider(height: 1)),
-                        _FolderRow(
-                          name: folder.subfolders[i].name,
-                          count: folder.subfolders[i].subfolders.length,
-                          onTap: () => context.pushRoute(FolderRoute(folder: folder.subfolders[i])),
-                        ),
-                      ],
-                    ],
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                  sliver: SliverToBoxAdapter(
+                    child: ImSectionLabel(title: strings('folders.subfolders'), count: '${folder.subfolders.length}'),
                   ),
                 ),
-                const SizedBox(height: ImSpace.xl),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.xl),
+                  sliver: SliverList.builder(
+                    itemCount: folder.subfolders.length,
+                    itemBuilder: (context, i) => _GroupTile(
+                      index: i,
+                      count: folder.subfolders.length,
+                      dividerIndent: 68,
+                      child: _FolderRow(
+                        name: folder.subfolders[i].name,
+                        count: folder.subfolders[i].subfolders.length,
+                        onTap: () => context.pushRoute(FolderRoute(folder: folder.subfolders[i])),
+                      ),
+                    ),
+                  ),
+                ),
               ],
               if (files.isNotEmpty) ...[
-                ImSectionLabel(title: strings('folders.files'), count: '${files.length}'),
-                const SizedBox(height: ImSpace.md),
-                ImPaper(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < files.length; i++) ...[
-                        if (i > 0) const Padding(padding: EdgeInsets.only(left: 80), child: Divider(height: 1)),
-                        _FileRow(
-                          photo: ImPhotoRef.fromAsset(files[i]),
-                          name: files[i].name,
-                          meta: [
-                            if (files[i].exifInfo.fileSize != null) formatBytes(files[i].exifInfo.fileSize!),
-                            DateFormat.yMMMd(locale).format(files[i].createdAt.toLocal()),
-                          ].join(' · '),
-                          onTap: () {
-                            AssetViewer.setAsset(ref, files[i]);
-                            unawaited(
-                              context.pushRoute(
-                                AssetViewerRoute(
-                                  initialIndex: i,
-                                  timelineService: ref
-                                      .read(timelineFactoryProvider)
-                                      .fromAssets(files, TimelineOrigin.folder),
-                                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, ImSpace.md),
+                  sliver: SliverToBoxAdapter(
+                    child: ImSectionLabel(title: strings('folders.files'), count: '${files.length}'),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
+                  sliver: SliverList.builder(
+                    itemCount: files.length,
+                    itemBuilder: (context, i) => _GroupTile(
+                      index: i,
+                      count: files.length,
+                      dividerIndent: 80,
+                      child: _FileRow(
+                        photo: ImPhotoRef.fromAsset(files[i]),
+                        name: files[i].name,
+                        meta: [
+                          if (files[i].exifInfo.fileSize != null) formatBytes(files[i].exifInfo.fileSize!),
+                          DateFormat.yMMMd(locale).format(files[i].createdAt.toLocal()),
+                        ].join(' · '),
+                        onTap: () {
+                          AssetViewer.setAsset(ref, files[i]);
+                          unawaited(
+                            context.pushRoute(
+                              AssetViewerRoute(
+                                initialIndex: i,
+                                timelineService: ref
+                                    .read(timelineFactoryProvider)
+                                    .fromAssets(files, TimelineOrigin.folder),
                               ),
-                            );
-                          },
-                        ),
-                      ],
-                    ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -213,6 +222,43 @@ class _FolderContent extends HookConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 分组列表里的一行：同一组的行拼成一张纸——首行上圆角、末行下圆角、中间用细线隔开。
+/// 每行各自绘制，所以可以放进按需构建的 sliver 列表。
+class _GroupTile extends StatelessWidget {
+  const _GroupTile({required this.index, required this.count, required this.dividerIndent, required this.child});
+
+  final int index;
+  final int count;
+  final double dividerIndent;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final first = index == 0;
+    final last = index == count - 1;
+    const radius = Radius.circular(ImRadius.lg);
+    // 不画逐边描边：Flutter 不允许圆角配不一致的边框；同组靠纸色与圆角拼成一张。
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.vertical(top: first ? radius : Radius.zero, bottom: last ? radius : Radius.zero),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!first)
+            Padding(
+              padding: EdgeInsets.only(left: dividerIndent),
+              child: const Divider(height: 1),
+            ),
+          child,
+        ],
+      ),
     );
   }
 }

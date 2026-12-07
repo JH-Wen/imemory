@@ -162,7 +162,8 @@ class _DownloadRow extends StatelessWidget {
             button: true,
             label: strings('common.cancel'),
             child: ImPress(
-              onTap: done ? null : onCancel,
+              // 与上游一致：完成的那一行点对勾就从列表里移除，不必用「全部取消」连带进行中的任务。
+              onTap: onCancel,
               borderRadius: ImRadius.brPill,
               child: SizedBox.square(
                 dimension: 44,

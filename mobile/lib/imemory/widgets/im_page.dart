@@ -105,8 +105,9 @@ class ImPageHeader extends StatelessWidget {
     // 左上角堆了三层，右上角整片空着；现在标题紧挨返回键，右侧由计数纸签或动作收口。
     return Padding(
       padding: EdgeInsets.fromLTRB(showBack ? ImSpace.lg : ImSpace.page, ImSpace.sm, ImSpace.lg, ImSpace.md),
-      child: SizedBox(
-        height: 52,
+      // 最小高度而不是固定高度：系统放大字体时眉题 + 标题可以把页头撑高，而不是溢出。
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
         child: Row(
           children: [
             if (showBack) ...[

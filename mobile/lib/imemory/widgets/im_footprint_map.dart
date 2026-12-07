@@ -1,0 +1,407 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import 'package:immich_mobile/imemory/data/im_footprint.dart';
+import 'package:immich_mobile/imemory/design/im_colors.dart';
+import 'package:immich_mobile/imemory/design/im_motion.dart';
+import 'package:immich_mobile/imemory/design/im_spacing.dart';
+import 'package:immich_mobile/imemory/design/im_strings.dart';
+import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_paper.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
+
+/// 星图最多摆几座城市：再多就挤成一团。超出的按照片少的先让出去，标题里的城市数仍然数全部。
+const int imFootprintMaxCities = 10;
+
+/// 一座城市在星图上占的那一块（邮戳 + 底下的城市名），互相推开时按它算。
+const Size _node = Size(70, 40);
+
+/// 星图画布的高。
+const double _canvasHeight = 196;
+
+/// 足迹星图：去过的城市按真实方位摆在一张旧地图纸上，虚线按第一次到访的先后把它们连起来。
+///
+/// 只是预览——方位是大致的（挨得近的两座会被推开并排），想看准确位置点进完整地图。
+/// 点某座城市进入那座城市的照片。不到两座城市时不显示（一枚邮戳说明不了什么）。
+class ImFootprintMap extends StatefulWidget {
+  const ImFootprintMap({super.key, required this.cities, this.onOpenCity, this.onOpenMap});
+
+  /// 按第一次到访的先后排好的城市。
+  final List<ImFootprintCity> cities;
+  final ValueChanged<String>? onOpenCity;
+  final VoidCallback? onOpenMap;
+
+  @override
+  State<ImFootprintMap> createState() => _ImFootprintMapState();
+}
+
+class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProviderStateMixin {
+  late final AnimationController _reveal = AnimationController(vsync: this, duration: ImMotion.slow * 2);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ImMotion.reduced(context)) {
+      _reveal.value = 1;
+    } else if (_reveal.status == AnimationStatus.dismissed) {
+      _reveal.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    final stops = imFootprintStops(widget.cities);
+    if (stops.length < 2) {
+      return const SizedBox.shrink();
+    }
+    final total = widget.cities.fold<int>(0, (sum, city) => sum + city.count);
+    final busiest = stops.map((city) => city.count).reduce(math.max);
+
+    return ImPaper(
+      padding: EdgeInsets.zero,
+      clip: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(ImSpace.lg, ImSpace.md, ImSpace.sm, 0),
+            child: Row(
+              children: [
+                Text(strings('footprint.title'), style: ImType.title.copyWith(color: colors.ink, fontSize: 17)),
+                const SizedBox(width: ImSpace.sm),
+                Expanded(
+                  child: Text(
+                    strings('footprint.summary', args: {'cities': widget.cities.length, 'photos': total}),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ImType.caption.copyWith(color: colors.inkFaint),
+                  ),
+                ),
+                ImPress(
+                  onTap: widget.onOpenMap,
+                  borderRadius: ImRadius.brPill,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: ImSpace.sm, vertical: ImSpace.sm),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          strings('footprint.openMap'),
+                          style: ImType.caption.copyWith(color: colors.sageDeep, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(width: 2),
+                        ImIcon(ImGlyph.arrowUpRight, size: 13, color: colors.sageDeep),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: _canvasHeight,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final size = Size(constraints.maxWidth, _canvasHeight);
+                final positions = imFootprintLayout(stops, size);
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onOpenMap,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _ChartPainter(
+                            positions: positions,
+                            reveal: _reveal,
+                            grid: colors.line.withValues(alpha: 0.55),
+                            arc: colors.terracotta.withValues(alpha: 0.75),
+                            ink: colors.inkFaint,
+                          ),
+                        ),
+                      ),
+                      for (var i = 0; i < stops.length; i++)
+                        Positioned(
+                          left: positions[i].dx - _node.width / 2,
+                          top: positions[i].dy - 12,
+                          width: _node.width,
+                          child: _Stamp(
+                            city: stops[i],
+                            weight: math.log(stops[i].count + 1) / math.log(busiest + 1),
+                            first: i == 0,
+                            reveal: _reveal,
+                            order: i / stops.length,
+                            onTap: widget.onOpenCity == null ? null : () => widget.onOpenCity!(stops[i].name),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 星图上摆哪几座：不超过 [imFootprintMaxCities] 时全摆；超了留照片多的，再按到访先后排回去。
+List<ImFootprintCity> imFootprintStops(List<ImFootprintCity> cities) {
+  if (cities.length <= imFootprintMaxCities) {
+    return cities;
+  }
+  final kept = ([...cities]..sort((a, b) => b.count.compareTo(a.count))).take(imFootprintMaxCities).toSet();
+  return cities.where(kept.contains).toList(growable: false);
+}
+
+/// 把城市摆进 [size] 这块画布，返回每座城市邮戳的圆心（与 [cities] 一一对应）。
+///
+/// 1. 等距圆柱投影：经度乘以这些城市平均纬度的余弦，北在上，缩放到画布并在两个方向上居中；
+/// 2. 互相压着的两两推开（往重叠少的方向各让一半），推出界的收回来，最多 160 轮。
+/// 推开后方位只是大致的，所以界面上称为「预览」。
+@visibleForTesting
+List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
+  if (cities.isEmpty) {
+    return const [];
+  }
+  final meanLat = cities.map((city) => city.latitude).reduce((a, b) => a + b) / cities.length;
+  final squeeze = math.cos(meanLat * math.pi / 180).abs().clamp(0.2, 1.0);
+  final projected = [for (final city in cities) Offset(city.longitude * squeeze, -city.latitude)];
+  final minX = projected.map((p) => p.dx).reduce(math.min);
+  final maxX = projected.map((p) => p.dx).reduce(math.max);
+  final minY = projected.map((p) => p.dy).reduce(math.min);
+  final maxY = projected.map((p) => p.dy).reduce(math.max);
+
+  final left = _node.width / 2 + 6;
+  final right = math.max(left, size.width - _node.width / 2 - 6);
+  const top = 22.0;
+  final bottom = math.max(top, size.height - _node.height + 4);
+  final spanX = maxX - minX;
+  final spanY = maxY - minY;
+  final scale = math.min(
+    spanX < 1e-9 ? double.infinity : (right - left) / spanX,
+    spanY < 1e-9 ? double.infinity : (bottom - top) / spanY,
+  );
+  final effective = scale.isFinite ? scale : 1.0;
+  final offsetX = left + ((right - left) - spanX * effective) / 2;
+  final offsetY = top + ((bottom - top) - spanY * effective) / 2;
+  final positions = [
+    for (final p in projected) Offset(offsetX + (p.dx - minX) * effective, offsetY + (p.dy - minY) * effective),
+  ];
+
+  for (var round = 0; round < 160; round++) {
+    var moved = false;
+    for (var i = 0; i < positions.length; i++) {
+      for (var j = i + 1; j < positions.length; j++) {
+        final delta = positions[j] - positions[i];
+        final overlapX = _node.width - delta.dx.abs();
+        final overlapY = _node.height - delta.dy.abs();
+        if (overlapX <= 0 || overlapY <= 0) {
+          continue;
+        }
+        moved = true;
+        // 完全叠在一点上时按下标定方向，结果稳定、不随机抖动。
+        if (overlapX / _node.width < overlapY / _node.height) {
+          final sign = delta.dx > 0 || (delta.dx == 0 && j.isEven) ? 1.0 : -1.0;
+          positions[i] = positions[i].translate(-sign * overlapX / 2, 0);
+          positions[j] = positions[j].translate(sign * overlapX / 2, 0);
+        } else {
+          final sign = delta.dy > 0 || (delta.dy == 0 && j.isEven) ? 1.0 : -1.0;
+          positions[i] = positions[i].translate(0, -sign * overlapY / 2);
+          positions[j] = positions[j].translate(0, sign * overlapY / 2);
+        }
+      }
+    }
+    for (var i = 0; i < positions.length; i++) {
+      positions[i] = Offset(positions[i].dx.clamp(left, right), positions[i].dy.clamp(top, bottom));
+    }
+    if (!moved) {
+      break;
+    }
+  }
+  return positions;
+}
+
+/// 底纸：经纬网点线、虚线航迹（按到访先后，随入场动画画出来）和右下角的指北针。
+class _ChartPainter extends CustomPainter {
+  _ChartPainter({
+    required this.positions,
+    required this.reveal,
+    required this.grid,
+    required this.arc,
+    required this.ink,
+  }) : super(repaint: reveal);
+
+  final List<Offset> positions;
+  final Animation<double> reveal;
+  final Color grid;
+  final Color arc;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dot = Paint()..color = grid;
+    for (var y = 20.0; y < size.height; y += 28) {
+      for (var x = 8.0; x < size.width; x += 7) {
+        canvas.drawCircle(Offset(x, y), 0.6, dot);
+      }
+    }
+    for (var x = 28.0; x < size.width; x += 56) {
+      for (var y = 6.0; y < size.height; y += 7) {
+        canvas.drawCircle(Offset(x, y), 0.6, dot);
+      }
+    }
+
+    final stroke = Paint()
+      ..color = arc
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round;
+    final segments = positions.length - 1;
+    final progress = Curves.easeInOut.transform(reveal.value) * segments;
+    for (var i = 0; i < segments; i++) {
+      final local = (progress - i).clamp(0.0, 1.0);
+      if (local <= 0) {
+        break;
+      }
+      final from = positions[i];
+      final to = positions[i + 1];
+      final mid = Offset.lerp(from, to, 0.5)!;
+      final normal = Offset(-(to.dy - from.dy), to.dx - from.dx);
+      final length = normal.distance;
+      // 航迹向上拱一点，像飞过去的弧线；两站挨得很近时几乎是直线。
+      final bend = length == 0 ? Offset.zero : normal / length * math.min(28, length * 0.22) * (normal.dy < 0 ? 1 : -1);
+      final path = Path()
+        ..moveTo(from.dx, from.dy)
+        ..quadraticBezierTo(mid.dx + bend.dx, mid.dy + bend.dy, to.dx, to.dy);
+      for (final metric in path.computeMetrics()) {
+        final end = metric.length * local;
+        for (var d = 0.0; d < end; d += 7) {
+          canvas.drawPath(metric.extractPath(d, math.min(d + 3.5, end)), stroke);
+        }
+      }
+    }
+
+    // 指北针：一根细针 + N。
+    final compass = Offset(size.width - 18, size.height - 22);
+    final needle = Path()
+      ..moveTo(compass.dx, compass.dy - 9)
+      ..lineTo(compass.dx + 3, compass.dy + 3)
+      ..lineTo(compass.dx, compass.dy + 1)
+      ..lineTo(compass.dx - 3, compass.dy + 3)
+      ..close();
+    canvas.drawPath(needle, Paint()..color = ink.withValues(alpha: 0.7));
+    final letter = TextPainter(
+      text: TextSpan(
+        text: 'N',
+        style: TextStyle(fontSize: 8, color: ink, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    letter.paint(canvas, Offset(compass.dx - letter.width / 2, compass.dy - 21));
+  }
+
+  @override
+  bool shouldRepaint(covariant _ChartPainter oldDelegate) =>
+      oldDelegate.positions != positions || oldDelegate.grid != grid || oldDelegate.arc != arc;
+}
+
+/// 一枚邮戳：圆点大小随这座城市的照片数（对数）变化；第一站是暖金色，其余是鼠尾草绿。
+class _Stamp extends StatelessWidget {
+  const _Stamp({
+    required this.city,
+    required this.weight,
+    required this.first,
+    required this.reveal,
+    required this.order,
+    this.onTap,
+  });
+
+  final ImFootprintCity city;
+
+  /// 0–1，照片越多越大。
+  final double weight;
+  final bool first;
+  final Animation<double> reveal;
+
+  /// 0–1，入场时按到访先后依次落下。
+  final double order;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final tint = first ? colors.gold : colors.sage;
+    final wash = first ? colors.goldWash : colors.sageWash;
+    final diameter = 12 + 10 * weight;
+    return AnimatedBuilder(
+      animation: reveal,
+      builder: (context, child) {
+        final t = ((reveal.value - order * 0.6) / 0.4).clamp(0.0, 1.0);
+        final eased = Curves.easeOutBack.transform(t);
+        return Opacity(
+          opacity: t,
+          child: Transform.scale(scale: 0.6 + 0.4 * eased, alignment: Alignment.topCenter, child: child),
+        );
+      },
+      child: Semantics(
+        button: onTap != null,
+        label: city.name,
+        child: ImPress(
+          onTap: onTap,
+          pressedScale: 0.92,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: 24,
+                child: Center(
+                  child: Container(
+                    width: diameter,
+                    height: diameter,
+                    decoration: BoxDecoration(
+                      color: wash,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tint, width: 1.4),
+                    ),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: diameter * 0.34,
+                      height: diameter * 0.34,
+                      decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                city.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: ImType.caption.copyWith(
+                  color: colors.ink,
+                  fontSize: 10.5,
+                  fontWeight: first ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

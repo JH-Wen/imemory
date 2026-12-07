@@ -1,0 +1,144 @@
+import 'dart:ui';
+
+import 'package:drift/drift.dart' as drift;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:immich_mobile/data/db/main/database.dart';
+import 'package:immich_mobile/data/db/main/table/remote/asset.drift.dart';
+import 'package:immich_mobile/data/db/main/table/remote/exif.drift.dart';
+import 'package:immich_mobile/data/db/main/table/user/user.drift.dart';
+import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/imemory/data/im_footprint.dart';
+import 'package:immich_mobile/imemory/widgets/im_footprint_map.dart';
+
+void main() {
+  group('loadImFootprint', () {
+    late Drift db;
+
+    setUp(() async {
+      db = Drift(drift.DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true));
+      await db.userEntity.insertOne(UserEntityCompanion.insert(id: 'me', name: 'Me', email: 'me@x'));
+      await db.userEntity.insertOne(UserEntityCompanion.insert(id: 'other', name: 'O', email: 'o@x'));
+    });
+
+    tearDown(() => db.close());
+
+    Future<void> photo(
+      String id, {
+      String owner = 'me',
+      String? city,
+      double? lat,
+      double? lng,
+      DateTime? at,
+      AssetVisibility visibility = AssetVisibility.timeline,
+      DateTime? deletedAt,
+    }) async {
+      await db.remoteAssetEntity.insertOne(
+        RemoteAssetEntityCompanion.insert(
+          id: id,
+          name: '$id.jpg',
+          type: AssetType.image,
+          checksum: id,
+          ownerId: owner,
+          visibility: visibility,
+          createdAt: drift.Value(at ?? DateTime(2024)),
+          deletedAt: drift.Value(deletedAt),
+        ),
+      );
+      await db.remoteExifEntity.insertOne(
+        RemoteExifEntityCompanion.insert(
+          assetId: id,
+          city: drift.Value(city),
+          latitude: drift.Value(lat),
+          longitude: drift.Value(lng),
+        ),
+      );
+    }
+
+    test('按城市汇总平均坐标与张数，并按第一次到访排序', () async {
+      await photo('a', city: '京都', lat: 35.0, lng: 135.7, at: DateTime(2020, 5, 1));
+      await photo('b', city: '京都', lat: 35.2, lng: 135.9, at: DateTime(2021, 1, 1));
+      await photo('c', city: '上海', lat: 31.2, lng: 121.4, at: DateTime(2018, 3, 1));
+
+      final cities = await loadImFootprint(db, 'me');
+
+      expect(cities.map((city) => city.name), ['上海', '京都']);
+      final kyoto = cities[1];
+      expect(kyoto.count, 2);
+      expect(kyoto.latitude, closeTo(35.1, 1e-9));
+      expect(kyoto.longitude, closeTo(135.8, 1e-9));
+      expect(kyoto.firstSeen.year, 2020);
+    });
+
+    test('排除别人的、已删除、归档 / 锁定、没坐标和 (0,0) 的照片', () async {
+      await photo('mine', city: '杭州', lat: 30.2, lng: 120.1);
+      await photo('theirs', owner: 'other', city: '大阪', lat: 34.6, lng: 135.5);
+      await photo('trashed', city: '成都', lat: 30.5, lng: 104.0, deletedAt: DateTime(2025));
+      await photo('archived', city: '冲绳', lat: 26.2, lng: 127.6, visibility: AssetVisibility.archive);
+      await photo('locked', city: '札幌', lat: 43.0, lng: 141.3, visibility: AssetVisibility.locked);
+      await photo('nowhere', city: '北京');
+      // 相机没定位时写进去的 0,0 不能算成一次「去过」。
+      await photo('null-island', city: '西宁', lat: 0, lng: 0);
+
+      final cities = await loadImFootprint(db, 'me');
+
+      expect(cities.map((city) => city.name), ['杭州']);
+    });
+  });
+
+  group('imFootprintLayout', () {
+    ImFootprintCity city(String name, double lat, double lng, {int count = 1}) =>
+        ImFootprintCity(name: name, latitude: lat, longitude: lng, count: count, firstSeen: DateTime(2024));
+
+    test('北在上、东在右', () {
+      final positions = imFootprintLayout([city('上海', 31.2, 121.4), city('札幌', 43.0, 141.3)], const Size(350, 196));
+      expect(positions[1].dy, lessThan(positions[0].dy), reason: '札幌更靠北，应该画在上面');
+      expect(positions[1].dx, greaterThan(positions[0].dx), reason: '札幌更靠东，应该画在右边');
+    });
+
+    test('挨得很近的城市被推开，邮戳互不重叠且都留在画布内', () {
+      // 上海 / 苏州 / 杭州 / 嘉兴几乎挤在一点，再加一座远处的拉开比例尺。
+      final cities = [
+        city('上海', 31.23, 121.47),
+        city('苏州', 31.30, 120.58),
+        city('杭州', 30.27, 120.15),
+        city('嘉兴', 30.75, 120.75),
+        city('成都', 30.57, 104.07),
+      ];
+      const size = Size(350, 196);
+      final positions = imFootprintLayout(cities, size);
+      for (var i = 0; i < positions.length; i++) {
+        expect(positions[i].dx, inInclusiveRange(0, size.width));
+        expect(positions[i].dy, inInclusiveRange(0, size.height));
+        for (var j = i + 1; j < positions.length; j++) {
+          final delta = positions[j] - positions[i];
+          final apart = delta.dx.abs() >= 70 - 0.5 || delta.dy.abs() >= 40 - 0.5;
+          expect(apart, isTrue, reason: '${cities[i].name} 与 ${cities[j].name} 的邮戳压在一起');
+        }
+      }
+    });
+
+    test('同一个点的多座城市（跨度为 0）也能摆开而不是除零', () {
+      final positions = imFootprintLayout([city('A', 10, 10), city('B', 10, 10)], const Size(300, 196));
+      expect(positions.every((p) => p.dx.isFinite && p.dy.isFinite), isTrue);
+      expect((positions[0] - positions[1]).distance, greaterThan(0));
+    });
+
+    test('超过上限时保留照片多的城市，顺序仍按到访先后', () {
+      final cities = [
+        for (var i = 0; i < imFootprintMaxCities + 3; i++)
+          ImFootprintCity(
+            name: 'c$i',
+            latitude: i.toDouble(),
+            longitude: i.toDouble(),
+            count: i,
+            firstSeen: DateTime(2000 + i),
+          ),
+      ];
+      final stops = imFootprintStops(cities);
+      expect(stops, hasLength(imFootprintMaxCities));
+      expect(stops.first.name, 'c3', reason: '照片最少的 c0–c2 让出位置');
+      expect(stops.map((city) => city.firstSeen.year), orderedEquals([for (var i = 3; i < 13; i++) 2000 + i]));
+    });
+  });
+}

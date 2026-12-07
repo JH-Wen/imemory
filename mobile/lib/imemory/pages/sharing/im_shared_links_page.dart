@@ -61,12 +61,11 @@ class ImSharedLinksPage extends ConsumerStatefulWidget {
 }
 
 class _ImSharedLinksPageState extends ConsumerState<ImSharedLinksPage> {
-  late final SharedLinksNotifier _notifier = ref.read(sharedLinksStateProvider.notifier);
-
   @override
   void initState() {
     super.initState();
-    unawaited(_notifier.fetchLinks());
+    // 不缓存 notifier：编辑页保存时会 invalidate 这个 provider，旧实例随之释放。
+    unawaited(ref.read(sharedLinksStateProvider.notifier).fetchLinks());
   }
 
   @override
@@ -152,8 +151,9 @@ class _ImSharedLinksPageState extends ConsumerState<ImSharedLinksPage> {
       icon: ImGlyph.trash,
       destructive: true,
     );
-    if (ok) {
-      await _notifier.deleteLink(item.id);
+    // 确认框打开期间页面可能已离开；删除时现取当前 notifier，避免写回已释放的旧实例。
+    if (ok && mounted) {
+      await ref.read(sharedLinksStateProvider.notifier).deleteLink(item.id);
     }
   }
 }

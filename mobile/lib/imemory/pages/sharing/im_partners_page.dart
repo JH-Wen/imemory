@@ -27,10 +27,13 @@ class ImPartnerRef {
 
 /// 生产环境的伙伴页。添加 / 移除复用上游的动作（选择用户弹窗、确认弹窗、调用接口）。
 class ImPartnersPage extends ConsumerWidget {
-  const ImPartnersPage({super.key, required this.partners});
+  const ImPartnersPage({super.key, required this.partners, this.onRetry});
 
   /// 由上游页面传入，保证数据流与上游一致。
   final AsyncValue<Iterable<Partner>> partners;
+
+  /// 列表加载失败后重新查询（刷新上游的 provider）。
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,6 +44,7 @@ class ImPartnersPage extends ConsumerWidget {
       partners: list ?? const [],
       loading: partners.isLoading && !partners.hasValue,
       failed: partners.hasError && !partners.hasValue,
+      onRetry: onRetry,
       avatarBuilder: (partner) => PartnerUserAvatar(userId: partner.id, name: partner.name),
       onAdd: () => const PartnerAddAction().create(context, ref).onAction(),
       onRemove: (partner) =>
@@ -59,6 +63,7 @@ class ImPartnersScreen extends StatelessWidget {
     this.avatarBuilder,
     this.onAdd,
     this.onRemove,
+    this.onRetry,
     this.onBack,
   });
 
@@ -68,6 +73,7 @@ class ImPartnersScreen extends StatelessWidget {
   final Widget Function(ImPartnerRef partner)? avatarBuilder;
   final VoidCallback? onAdd;
   final ValueChanged<ImPartnerRef>? onRemove;
+  final VoidCallback? onRetry;
   final VoidCallback? onBack;
 
   @override
@@ -77,7 +83,7 @@ class ImPartnersScreen extends StatelessWidget {
     if (loading) {
       body = const Center(child: ImSpinner());
     } else if (failed) {
-      body = ImRetryState(onRetry: onAdd ?? () {});
+      body = ImRetryState(onRetry: onRetry ?? () {});
     } else {
       body = ListView(
         padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.xs, ImSpace.page, 120),
