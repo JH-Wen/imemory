@@ -42,7 +42,7 @@ Future<DateTimeRange?> showImDateRangePicker({
               lastDate: lastDate,
               onCancel: () => Navigator.of(dialogContext).pop(),
               onDone: (range) => Navigator.of(dialogContext).pop(range),
-              onTypeIn: () => Navigator.of(dialogContext).pop(_typeIn),
+              onTypeIn: (current) => Navigator.of(dialogContext).pop(_TypeIn(current)),
             ),
           ),
         ),
@@ -62,7 +62,7 @@ Future<DateTimeRange?> showImDateRangePicker({
   if (result is DateTimeRange) {
     return result;
   }
-  if (!identical(result, _typeIn) || !context.mounted) {
+  if (result is! _TypeIn || !context.mounted) {
     return null;
   }
   final first = firstDate ?? DateTime(1900);
@@ -71,13 +71,18 @@ Future<DateTimeRange?> showImDateRangePicker({
     context: context,
     firstDate: first,
     lastDate: last,
-    initialDateRange: initialRange,
+    // 带上台历里刚选的范围，切过去接着改，而不是退回打开前的值。
+    initialDateRange: result.range ?? initialRange,
     initialEntryMode: DatePickerEntryMode.inputOnly,
   );
 }
 
-/// 弹窗里点了「键盘输入」时的返回标记。
-const Object _typeIn = Object();
+/// 弹窗里点了「键盘输入」时的返回值，带着台历上当前的选择。
+class _TypeIn {
+  const _TypeIn(this.range);
+
+  final DateTimeRange? range;
+}
 
 /// 台历本体。公开出来供截图与测试直接实例化。
 class ImDateRangePicker extends StatefulWidget {
@@ -101,8 +106,8 @@ class ImDateRangePicker extends StatefulWidget {
   final ValueChanged<DateTimeRange>? onDone;
   final VoidCallback? onCancel;
 
-  /// 改用键盘输入日期。
-  final VoidCallback? onTypeIn;
+  /// 改用键盘输入日期；参数是台历上当前的选择（还没选时为 null）。
+  final ValueChanged<DateTimeRange?>? onTypeIn;
 
   @override
   State<ImDateRangePicker> createState() => _ImDateRangePickerState();
@@ -281,7 +286,11 @@ class _ImDateRangePickerState extends State<ImDateRangePicker> {
                   hint: strings('date.hint'),
                   onClear: _start == null ? null : _clear,
                   onCancel: widget.onCancel,
-                  onTypeIn: widget.onTypeIn,
+                  onTypeIn: widget.onTypeIn == null
+                      ? null
+                      : () => widget.onTypeIn!(
+                          _start == null ? null : DateTimeRange(start: _start!, end: _end ?? _start!),
+                        ),
                   onDone: _start == null ? null : _done,
                 ),
               ],
@@ -410,7 +419,8 @@ class _Presets extends StatelessWidget {
     final strings = ImStrings.of(context);
     final presets = <(String, DateTimeRange)>[
       (strings('date.today'), DateTimeRange(start: today, end: today)),
-      (strings('date.week'), DateTimeRange(start: today.subtract(const Duration(days: 6)), end: today)),
+      // 按年月日往回数，不减 6×24 小时：跨夏令时那一周会差出一天。
+      (strings('date.week'), DateTimeRange(start: DateTime(today.year, today.month, today.day - 6), end: today)),
       (strings('date.month'), DateTimeRange(start: DateTime(today.year, today.month), end: today)),
       (strings('date.year'), DateTimeRange(start: DateTime(today.year), end: today)),
     ];
@@ -713,7 +723,7 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.im;
     final strings = ImStrings.of(context);
-    final days = start == null ? 0 : (end ?? start!).difference(start!).inDays + 1;
+    final days = start == null ? 0 : imCalendarDays(start!, end ?? start!);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -752,28 +762,42 @@ class _Footer extends StatelessWidget {
           ),
         ),
         const SizedBox(height: ImSpace.md),
-        Row(
-          children: [
-            TextButton(
-              onPressed: onClear,
-              style: TextButton.styleFrom(foregroundColor: colors.terracottaDeep),
-              child: Text(strings('date.clear')),
-            ),
-            if (onTypeIn != null)
-              IconButton(
-                onPressed: onTypeIn,
-                tooltip: strings('date.typeIn'),
-                icon: ImIcon(ImGlyph.edit, size: 17, color: colors.inkSoft),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final secondary = [
+              TextButton(
+                onPressed: onClear,
+                style: TextButton.styleFrom(foregroundColor: colors.terracottaDeep),
+                child: Text(strings('date.clear')),
               ),
-            const Spacer(),
-            TextButton(onPressed: onCancel, child: Text(strings('common.cancel'))),
-            const SizedBox(width: ImSpace.xs),
-            FilledButton(
-              onPressed: onDone,
-              style: FilledButton.styleFrom(minimumSize: const Size(88, 42)),
-              child: Text(strings('date.done')),
-            ),
-          ],
+              if (onTypeIn != null)
+                IconButton(
+                  onPressed: onTypeIn,
+                  tooltip: strings('date.typeIn'),
+                  icon: ImIcon(ImGlyph.edit, size: 17, color: colors.inkSoft),
+                ),
+            ];
+            final primary = [
+              TextButton(onPressed: onCancel, child: Text(strings('common.cancel'))),
+              const SizedBox(width: ImSpace.xs),
+              FilledButton(
+                onPressed: onDone,
+                style: FilledButton.styleFrom(minimumSize: const Size(88, 42)),
+                child: Text(strings('date.done')),
+              ),
+            ];
+            // 分屏等很窄的宽度下一行放不下四个按钮：拆成两行，主要动作在下面靠右。
+            if (constraints.maxWidth < 300) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: secondary),
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: primary),
+                ],
+              );
+            }
+            return Row(children: [...secondary, const Spacer(), ...primary]);
+          },
         ),
       ],
     );
@@ -869,3 +893,7 @@ class _BindingPainter extends CustomPainter {
   bool shouldRepaint(covariant _BindingPainter oldDelegate) =>
       oldDelegate.hole != hole || oldDelegate.ring != ring || oldDelegate.highlight != highlight;
 }
+
+/// 两个日期之间跨了几个日历日（含首尾）。按年月日算，不受夏令时那一小时影响。
+int imCalendarDays(DateTime start, DateTime end) =>
+    DateTime.utc(end.year, end.month, end.day).difference(DateTime.utc(start.year, start.month, start.day)).inDays + 1;

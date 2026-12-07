@@ -93,6 +93,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
       failed: async.hasError && !async.hasValue,
       onRetry: () => ref.invalidate(placesProvider),
       onOpenPlace: (place) => unawaited(context.pushRoute(PlaceDetailRoute(place: place.name))),
+      onOpenCity: (name) => unawaited(context.pushRoute(PlaceDetailRoute(place: name))),
       onOpenMap: () => unawaited(context.pushRoute(MapRoute(initialLocation: mapLocation))),
       mapLocating: _locating,
       footprint: ref.watch(imFootprintProvider).valueOrNull ?? const [],
@@ -169,6 +170,7 @@ class ImPlacesScreen extends StatefulWidget {
     this.mapLocating = false,
     this.footprint = const [],
     this.onOpenPlace,
+    this.onOpenCity,
     this.onOpenMap,
     this.onRetry,
     this.onBack,
@@ -185,6 +187,9 @@ class ImPlacesScreen extends StatefulWidget {
   /// 足迹星图的数据（按第一次到访先后）；不到两座城市时星图不显示。
   final List<ImFootprintCity> footprint;
   final ValueChanged<ImPlace>? onOpenPlace;
+
+  /// 按城市名打开地点详情（星图上的邮戳用）。
+  final ValueChanged<String>? onOpenCity;
   final VoidCallback? onOpenMap;
   final VoidCallback? onRetry;
   final VoidCallback? onBack;
@@ -278,12 +283,8 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
                   child: ImFootprintMap(
                     cities: widget.footprint,
                     onOpenMap: widget.onOpenMap,
-                    onOpenCity: (name) {
-                      final place = widget.places.where((place) => place.name == name).firstOrNull;
-                      if (place != null) {
-                        widget.onOpenPlace?.call(place);
-                      }
-                    },
+                    // 直接按城市名打开：星图是实时的，可能出现地点列表还没刷新到的新城市。
+                    onOpenCity: widget.onOpenCity,
                   ),
                 ),
               ),

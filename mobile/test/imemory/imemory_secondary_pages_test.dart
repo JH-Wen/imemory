@@ -167,4 +167,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('离线的文件无法'), findsOneWidget, reason: '恢复确认要保留离线文件无法恢复的提示');
   });
+
+  testWidgets('「近七天」按日历日往回数，页脚显示 7 天', (tester) async {
+    // 回归：曾用 today - 6×24 小时，跨夏令时那周会多搜一天、页脚又少算一天。
+    await tester.pumpWidget(
+      host(
+        Scaffold(
+          body: Center(
+            child: ImDateRangePicker(today: DateTime(2026, 3, 10), lastDate: DateTime(2026, 3, 10)),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('近七天'));
+    await tester.pumpAndSettle();
+    expect(find.text('共 7 天'), findsOneWidget);
+    expect(imCalendarDays(DateTime(2026, 3, 4), DateTime(2026, 3, 10)), 7);
+  });
+
+  testWidgets('切到键盘输入时带上台历里刚选的范围', (tester) async {
+    // 回归：切换只传了一个标记，手输框退回打开台历之前的范围（首次是空白）。
+    DateTimeRange? picked;
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () async => picked = await showImDateRangePicker(
+                context: context,
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2026, 12, 7),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3'));
+    await tester.tap(find.text('5'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('键盘输入日期'));
+    await tester.pumpAndSettle();
+    // Material 的输入模式：直接确定，结果应是台历上选的 12 月 3 日到 5 日。
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(picked?.start, DateTime(2026, 12, 3));
+    expect(picked?.end, DateTime(2026, 12, 5));
+  });
+
+  testWidgets('分屏很窄时日期操作栏换行而不溢出', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(300, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      host(
+        Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: ImDateRangePicker(today: DateTime(2026, 12, 7), onTypeIn: (_) {}, onCancel: () {}),
+            ),
+          ),
+        ),
+        size: const Size(300, 760),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }

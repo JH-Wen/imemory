@@ -170,7 +170,8 @@ List<ImFootprintCity> imFootprintStops(List<ImFootprintCity> cities) {
 /// 把城市摆进 [size] 这块画布，返回每座城市邮戳的圆心（与 [cities] 一一对应）。
 ///
 /// 1. 等距圆柱投影：经度乘以这些城市平均纬度的余弦，北在上，缩放到画布并在两个方向上居中；
-/// 2. 互相压着的两两推开（往重叠少的方向各让一半），推出界的收回来，最多 160 轮。
+/// 2. 互相压着的两两推开（往重叠少的方向各让一半），推出界的收回来，最多 160 轮；
+/// 3. 还压着的挪到最近的空处。
 /// 推开后方位只是大致的，所以界面上称为「预览」。
 @visibleForTesting
 List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
@@ -232,6 +233,37 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
       break;
     }
   }
+
+  // 3. 城市扎堆在一角时（关东、关西 + 一座远方城市）两两推开推不干净：还压着的按顺序挪到
+  //    离它最近的空处（画布上每隔 6 像素一个候选点）。实在没有空处才保留原位。
+  final lattice = [
+    for (var y = top; y <= bottom; y += 6)
+      for (var x = left; x <= right; x += 6) Offset(x, y),
+  ];
+  final taken = <Rect>[];
+  Rect nodeAt(Offset at) => Rect.fromCenter(center: at, width: _node.width, height: _node.height);
+  bool free(Offset at) {
+    final node = nodeAt(at).deflate(0.5);
+    return !taken.any((other) => other.overlaps(node));
+  }
+
+  for (var i = 0; i < positions.length; i++) {
+    if (!free(positions[i])) {
+      Offset? nearest;
+      var best = double.infinity;
+      for (final at in lattice) {
+        final distance = (at - positions[i]).distanceSquared;
+        if (distance < best && free(at)) {
+          nearest = at;
+          best = distance;
+        }
+      }
+      if (nearest != null) {
+        positions[i] = nearest;
+      }
+    }
+    taken.add(nodeAt(positions[i]));
+  }
   return positions;
 }
 
@@ -288,8 +320,13 @@ class _ChartPainter extends CustomPainter {
         ..moveTo(from.dx, from.dy)
         ..quadraticBezierTo(mid.dx + bend.dx, mid.dy + bend.dy, to.dx, to.dy);
       for (final metric in path.computeMetrics()) {
-        final end = metric.length * local;
-        for (var d = 0.0; d < end; d += 7) {
+        // 两端各让出邮戳的半径，虚线从邮戳边上出发，不压住圆点和城市名。
+        const inset = 11.0;
+        if (metric.length <= inset * 2) {
+          continue;
+        }
+        final end = inset + (metric.length - inset * 2) * local;
+        for (var d = inset; d < end; d += 7) {
           canvas.drawPath(metric.extractPath(d, math.min(d + 3.5, end)), stroke);
         }
       }
@@ -307,7 +344,7 @@ class _ChartPainter extends CustomPainter {
     final letter = TextPainter(
       text: TextSpan(
         text: 'N',
-        style: TextStyle(fontSize: 8, color: ink, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+        style: TextStyle(fontFamily: ImType.serifFamily, fontSize: 9, color: ink, fontWeight: FontWeight.w700),
       ),
       textDirection: ui.TextDirection.ltr,
     )..layout();
@@ -387,15 +424,23 @@ class _Stamp extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                city.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: ImType.caption.copyWith(
-                  color: colors.ink,
-                  fontSize: 10.5,
-                  fontWeight: first ? FontWeight.w700 : FontWeight.w600,
+              // 城市名垫一小块纸色，航迹从它背后穿过时字仍然清楚。
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  city.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: ImType.caption.copyWith(
+                    color: colors.ink,
+                    fontSize: 10.5,
+                    fontWeight: first ? FontWeight.w700 : FontWeight.w600,
+                  ),
                 ),
               ),
             ],

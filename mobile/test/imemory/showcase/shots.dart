@@ -632,6 +632,25 @@ void main() {
       ImPlacesScreen(places: places(), mapLocating: true, onBack: () {}),
     );
   });
+
+  testWidgets('places footprint', (tester) async {
+    await captureImShot(
+      tester,
+      '52-places-footprint',
+      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+      size: const Size(390, 1240),
+    );
+  });
+
+  testWidgets('places footprint dark', (tester) async {
+    await captureImShot(
+      tester,
+      '53-places-footprint-dark',
+      ImPlacesScreen(places: places(), map: const _MapStub(), footprint: footprint(), onBack: () {}),
+      size: const Size(390, 1240),
+      dark: true,
+    );
+  });
 }
 
 class _MockLocalAuth extends Mock implements LocalAuthService {}

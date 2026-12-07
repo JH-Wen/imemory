@@ -61,7 +61,8 @@ class ImSheetBody extends StatelessWidget {
                     ),
                   ),
                 ),
-                child,
+                // 键盘弹起后可用高度变小，内容放进 Flexible，里面可滚动的面板才能收缩而不是溢出。
+                Flexible(child: child),
               ],
             ),
           ),

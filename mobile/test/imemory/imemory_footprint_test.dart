@@ -70,6 +70,26 @@ void main() {
       expect(kyoto.firstSeen.year, 2020);
     });
 
+    test('订阅会在照片被锁定后去掉那座城市', () async {
+      // 回归：足迹曾只查询一次，照片被移进锁定文件夹后返回地点页仍显示旧城市。
+      await photo('k1', city: '京都', lat: 35.0, lng: 135.7);
+      await photo('s1', city: '上海', lat: 31.2, lng: 121.4);
+      final updates = <List<String>>[];
+      final subscription = watchImFootprint(
+        db,
+        'me',
+      ).listen((cities) => updates.add(cities.map((city) => city.name).toList()));
+      await pumpEventQueue();
+      expect(updates.last, containsAll(['京都', '上海']));
+
+      await (db.remoteAssetEntity.update()..where((row) => row.id.equals('k1'))).write(
+        const RemoteAssetEntityCompanion(visibility: drift.Value(AssetVisibility.locked)),
+      );
+      await pumpEventQueue();
+      expect(updates.last, ['上海']);
+      await subscription.cancel();
+    });
+
     test('排除别人的、已删除、归档 / 锁定、没坐标和 (0,0) 的照片', () async {
       await photo('mine', city: '杭州', lat: 30.2, lng: 120.1);
       await photo('theirs', owner: 'other', city: '大阪', lat: 34.6, lng: 135.5);
@@ -139,6 +159,31 @@ void main() {
       expect(stops, hasLength(imFootprintMaxCities));
       expect(stops.first.name, 'c3', reason: '照片最少的 c0–c2 让出位置');
       expect(stops.map((city) => city.firstSeen.year), orderedEquals([for (var i = 3; i < 13; i++) 2000 + i]));
+    });
+
+    test('关东、关西扎堆加一座远方城市（10 座）时也互不重叠', () {
+      // 回归：只做两两推开时，这组数据在 350×196 上仍有 7 对邮戳重叠，点击会落到别的城市。
+      final cities = [
+        city('东京', 35.68, 139.69),
+        city('千叶', 35.61, 140.12),
+        city('横滨', 35.44, 139.64),
+        city('埼玉', 35.86, 139.65),
+        city('镰仓', 35.32, 139.55),
+        city('大阪', 34.69, 135.50),
+        city('京都', 35.01, 135.77),
+        city('神户', 34.69, 135.20),
+        city('奈良', 34.69, 135.80),
+        city('巴黎', 48.86, 2.35),
+      ];
+      const size = Size(350, 196);
+      final positions = imFootprintLayout(cities, size);
+      for (var i = 0; i < positions.length; i++) {
+        for (var j = i + 1; j < positions.length; j++) {
+          final delta = positions[j] - positions[i];
+          final apart = delta.dx.abs() >= 70 - 1 || delta.dy.abs() >= 40 - 1;
+          expect(apart, isTrue, reason: '${cities[i].name} 与 ${cities[j].name} 的邮戳压在一起');
+        }
+      }
     });
   });
 }
