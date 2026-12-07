@@ -64,13 +64,7 @@ class ImNavOrb extends StatelessWidget {
                     colors: [colors.sage, colors.sageDeep],
                   ),
                   border: Border.all(color: colors.highlight.withValues(alpha: 0.35), width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: colors.shadow.withValues(alpha: 0.55),
-                      blurRadius: 26,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
+                  boxShadow: [BoxShadow(color: colors.shadow.fade(0.55), blurRadius: 26, offset: const Offset(0, 12))],
                 ),
                 alignment: Alignment.center,
                 child: ImIcon(ImGlyph.aperture, size: diameter * 0.46, color: colors.onSage, strokeWidth: 1.5),

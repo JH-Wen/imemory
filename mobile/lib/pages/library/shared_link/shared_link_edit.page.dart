@@ -8,6 +8,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/extensions/datetime_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/models/shared_link/shared_link.model.dart';
 import 'package:immich_mobile/providers/server_info.provider.dart';
 import 'package:immich_mobile/providers/shared_link.provider.dart';
@@ -441,14 +442,9 @@ class SharedLinkEditPage extends HookConsumerWidget {
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(existingLink == null ? context.t.create_link_to_share : context.t.edit_link),
-        elevation: 0,
-        leading: const CloseButton(),
-        centerTitle: false,
-      ),
-      body: SafeArea(
+    return ImPage(
+      title: existingLink == null ? context.t.create_link_to_share : context.t.edit_link,
+      child: SafeArea(
         child: newShareLink.value.isEmpty
             ? Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),

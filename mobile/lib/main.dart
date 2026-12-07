@@ -311,7 +311,10 @@ class ImmichAppState extends ConsumerState<ImmichApp> with WidgetsBindingObserve
                 password: context.t.password,
                 undo: context.t.undo,
               ),
-              child: ImmichThemeProvider(colorScheme: context.colorScheme, child: child!),
+              child: ImmichThemeProvider(
+                colorScheme: context.colorScheme,
+                child: ImThemeScope(colors: colors, child: child!),
+              ),
             ),
           );
         },

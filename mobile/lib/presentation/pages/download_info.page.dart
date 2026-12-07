@@ -1,56 +1,12 @@
-import 'dart:async';
-
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:immich_mobile/extensions/build_context_extensions.dart';
-import 'package:immich_mobile/generated/translations.g.dart';
-import 'package:immich_mobile/pages/common/download_task_tile.dart';
-import 'package:immich_mobile/providers/asset_viewer/download.provider.dart';
+import 'package:immich_mobile/imemory/pages/system/im_system_pages.dart';
 
+/// iMemory 的下载队列。路由名保持不变。
 @RoutePage()
-class DownloadInfoPage extends ConsumerWidget {
+class DownloadInfoPage extends StatelessWidget {
   const DownloadInfoPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(downloadStateProvider.select((state) => state.taskProgress)).entries.toList();
-
-    void onCancelDownload(String id) {
-      unawaited(ref.read(downloadStateProvider.notifier).cancelDownload(id));
-    }
-
-    return Scaffold(
-      appBar: AppBar(title: Text(context.t.download), actions: const []),
-      body: ListView.builder(
-        physics: const ClampingScrollPhysics(),
-        shrinkWrap: true,
-        itemCount: tasks.length,
-        itemBuilder: (context, index) {
-          final task = tasks[index];
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-            child: DownloadTaskTile(
-              progress: task.value.progress,
-              fileName: task.value.fileName,
-              status: task.value.status,
-              onCancelDownload: () => onCancelDownload(task.key),
-            ),
-          );
-        },
-      ),
-      persistentFooterButtons: [
-        OutlinedButton(
-          onPressed: () {
-            tasks.map((e) => e.key).forEach(onCancelDownload);
-          },
-          style: OutlinedButton.styleFrom(side: BorderSide(color: context.colorScheme.primary)),
-          child: Text(
-            context.t.clear_all,
-            style: context.textTheme.labelLarge?.copyWith(color: context.colorScheme.primary),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const ImDownloadsPage();
 }

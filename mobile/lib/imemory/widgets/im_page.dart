@@ -100,55 +100,75 @@ class ImPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
+    final strings = ImStrings.of(context);
+    // 一行排完：返回键、标题、右侧的计数 / 动作。以前返回键独占一行、标题再换行放大，
+    // 左上角堆了三层，右上角整片空着；现在标题紧挨返回键，右侧由计数纸签或动作收口。
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ImSpace.page, ImSpace.md, ImSpace.page, ImSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (showBack)
-                ImCircleButton(icon: const ImIcon(ImGlyph.chevronLeft, size: 20), onTap: onBack, semanticLabel: 'Back')
-              else
-                const SizedBox(width: 42),
-              const Spacer(),
-              for (final action in actions) ...[action, const SizedBox(width: ImSpace.sm)],
-            ],
-          ),
-          const SizedBox(height: ImSpace.lg),
-          if (eyebrow != null) ...[
-            Text(eyebrow!.toUpperCase(), style: ImType.eyebrow.copyWith(color: colors.inkFaint)),
-            const SizedBox(height: ImSpace.sm),
-          ],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: ImType.display.copyWith(color: colors.ink),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+      padding: EdgeInsets.fromLTRB(showBack ? ImSpace.lg : ImSpace.page, ImSpace.sm, ImSpace.lg, ImSpace.md),
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          children: [
+            if (showBack) ...[
+              ImCircleButton(
+                icon: const ImIcon(ImGlyph.chevronLeft, size: 19),
+                onTap: onBack,
+                size: 40,
+                semanticLabel: strings('common.back'),
               ),
-              if (subtitle != null)
-                ConstrainedBox(
-                  // 副标题在窄屏 / 长文案下不能挤掉标题；超出一行就省略。
-                  constraints: const BoxConstraints(maxWidth: 132),
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4, left: ImSpace.md),
-                    child: Text(
-                      subtitle!,
+              const SizedBox(width: ImSpace.sm),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (eyebrow != null)
+                    Text(
+                      eyebrow!.toUpperCase(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: ImType.caption.copyWith(color: colors.inkFaint),
+                      style: ImType.eyebrow.copyWith(color: colors.inkFaint, fontSize: 9, letterSpacing: 2),
                     ),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ImType.display.copyWith(color: colors.ink, fontSize: 23, height: 1.2),
                   ),
-                ),
-            ],
-          ),
-        ],
+                ],
+              ),
+            ),
+            if (subtitle != null) ...[const SizedBox(width: ImSpace.sm), ImHeaderTag(text: subtitle!)],
+            for (final action in actions) ...[const SizedBox(width: ImSpace.xs), action],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 页头右侧的小纸签：计数、当前语言之类的一句话状态。
+class ImHeaderTag extends StatelessWidget {
+  const ImHeaderTag({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return ConstrainedBox(
+      // 长文案不能挤掉标题；超出一行就省略。
+      constraints: const BoxConstraints(maxWidth: 120),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(color: colors.sageWash.withValues(alpha: 0.7), borderRadius: ImRadius.brPill),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ImType.caption.copyWith(color: colors.sageDeep, fontWeight: FontWeight.w600),
+        ),
       ),
     );
   }

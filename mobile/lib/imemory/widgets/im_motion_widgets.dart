@@ -53,26 +53,36 @@ class _ImRevealState extends State<ImReveal> with SingleTickerProviderStateMixin
     // 不能在 initState 里读 MediaQuery（会触发 inherited dependency 断言）。
     if (!_started) {
       _started = true;
-      unawaited(_start());
+      _start();
     }
   }
 
   var _started = false;
 
-  Future<void> _start() async {
+  /// 错峰用可取消的 Timer：页面在延迟期间被关掉时不留下悬空的计时器。
+  Timer? _delay;
+
+  void _start() {
     if (!widget.enabled || ImMotion.reduced(context)) {
       _controller.value = 1;
       return;
     }
     // 长列表里 index 可能是几百：延迟只按前 8 个错峰，避免滚到深处时卡片空白几十秒。
-    await Future<void>.delayed(ImMotion.stagger * math.min(widget.index, 8));
-    if (mounted) {
-      await _controller.forward();
+    final delay = ImMotion.stagger * math.min(widget.index, 8);
+    if (delay == Duration.zero) {
+      unawaited(_controller.forward());
+      return;
     }
+    _delay = Timer(delay, () {
+      if (mounted) {
+        unawaited(_controller.forward());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _delay?.cancel();
     _controller.dispose();
     super.dispose();
   }

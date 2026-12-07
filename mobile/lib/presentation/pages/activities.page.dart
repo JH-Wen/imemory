@@ -8,6 +8,7 @@ import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/models/album/album.model.dart';
 import 'package:immich_mobile/extensions/asyncvalue_extensions.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/presentation/widgets/action_buttons/like_activity_action_button.widget.dart';
 import 'package:immich_mobile/presentation/widgets/album/activity_text_field.dart';
 import 'package:immich_mobile/providers/infrastructure/current_album.provider.dart';
@@ -46,19 +47,11 @@ class ActivitiesPage extends HookConsumerWidget {
 
     return ProviderScope(
       overrides: [currentRemoteAlbumScopedProvider.overrideWithValue(album)],
-      child: Scaffold(
-        appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(album.name),
-              if (assetName != null) Text(assetName!, style: context.textTheme.bodySmall),
-            ],
-          ),
-          actions: const [LikeActivityActionButton(iconOnly: true)],
-          actionsPadding: const EdgeInsets.only(right: 8),
-        ),
-        body: activities.widgetWhen(
+      child: ImPage(
+        title: album.name,
+        subtitle: assetName,
+        actions: const [LikeActivityActionButton(iconOnly: true)],
+        child: activities.widgetWhen(
           onData: (data) {
             final List<Widget> activityWidgets = [];
             for (final activity in data.reversed) {
@@ -94,7 +87,6 @@ class ActivitiesPage extends HookConsumerWidget {
             );
           },
         ),
-        resizeToAvoidBottomInset: true,
       ),
     );
   }

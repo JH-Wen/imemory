@@ -10,6 +10,7 @@ import 'package:immich_mobile/imemory/design/im_strings.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
+import 'package:immich_mobile/imemory/widgets/im_date_picker.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_motion_widgets.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
@@ -110,11 +111,11 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
 
   /// 日期入口：选一段拍摄时间，只按时间范围也能搜索（上游 SearchDateFilter 支持）。
   Future<void> _pickDates() async {
-    final range = await showDateRangePicker(
+    final range = await showImDateRangePicker(
       context: context,
       firstDate: DateTime(1900),
       lastDate: DateTime.now(),
-      initialDateRange: _range,
+      initialRange: _range,
     );
     if (range == null || !mounted) {
       return;
@@ -276,12 +277,15 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: ImSpace.page),
-                  sliver: SliverGrid.count(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: ImSpace.md,
-                    mainAxisSpacing: ImSpace.md,
-                    childAspectRatio: 1.45,
-                    children: [
+                  sliver: SliverGrid(
+                    // 固定高度而不是按宽高比：宽屏上卡片不会被拉成一大块空白。
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: ImSpace.md,
+                      mainAxisSpacing: ImSpace.md,
+                      mainAxisExtent: 74,
+                    ),
+                    delegate: SliverChildListDelegate([
                       _Door(
                         icon: ImGlyph.faces,
                         label: strings('search.people'),
@@ -330,7 +334,7 @@ class _ImSearchPageState extends ConsumerState<ImSearchPage> {
                         iconColor: colors.terracottaDeep,
                         onTap: widget.onOpenVideos ?? _soon,
                       ),
-                    ],
+                    ]),
                   ),
                 ),
                 SliverToBoxAdapter(
@@ -528,7 +532,7 @@ class _Door extends StatelessWidget {
       onTap: onTap,
       borderRadius: ImRadius.brLg,
       child: Container(
-        padding: const EdgeInsets.all(ImSpace.lg),
+        padding: const EdgeInsets.symmetric(horizontal: ImSpace.md),
         decoration: BoxDecoration(
           color: colors.surface.withValues(alpha: 0.8),
           borderRadius: BorderRadius.circular(ImRadius.lg),
@@ -555,7 +559,7 @@ class _Door extends StatelessWidget {
                     caption,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 9.5),
+                    style: ImType.caption.copyWith(color: colors.inkFaint, fontSize: 11),
                   ),
                 ],
               ),

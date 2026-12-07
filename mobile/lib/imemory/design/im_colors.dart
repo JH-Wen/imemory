@@ -239,5 +239,11 @@ class ImColors extends ThemeExtension<ImColors> {
 
 extension ImColorsX on BuildContext {
   /// 当前主题下的 iMemory 调色板。
-  ImColors get im => Theme.of(this).extension<ImColors>() ?? ImColors.light;
+  ///
+  /// 中间若有别的组件用 `copyWith(extensions: ...)` 重建了主题（上游的 `ImmichThemeProvider`
+  /// 就会这样做），扩展会丢；这时按主题亮度回落，至少不会在深色模式里画出浅色纸面。
+  ImColors get im {
+    final theme = Theme.of(this);
+    return theme.extension<ImColors>() ?? (theme.brightness == Brightness.dark ? ImColors.dark : ImColors.light);
+  }
 }

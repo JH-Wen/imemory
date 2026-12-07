@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_spacing.dart';
 import 'package:immich_mobile/imemory/design/im_typography.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 
 /// iMemory 的 ThemeData。
 ///
@@ -47,11 +48,19 @@ abstract final class ImTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleSpacing: ImSpace.page,
-        titleTextStyle: ImType.title.copyWith(color: colors.ink, fontSize: 20),
+        // 与 ImPageHeader 同一套比例：圆形返回键 + 紧挨着的衬线标题，标题不再居中漂在中间。
+        leadingWidth: 60,
+        titleSpacing: ImSpace.xs,
+        titleTextStyle: ImType.title.copyWith(color: colors.ink, fontSize: 21),
         iconTheme: IconThemeData(color: colors.ink, size: 22),
         actionsIconTheme: IconThemeData(color: colors.ink, size: 22),
         systemOverlayStyle: systemOverlay(colors),
+      ),
+      // 上游页面（文件夹、同步状态、日志、共享链接编辑等）的返回 / 关闭键换成与新页头一样的
+      // 圆形纸按钮，不再出现 Material 的粗箭头。
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) => _ImRoundIcon(colors: colors, glyph: ImGlyph.chevronLeft),
+        closeButtonIconBuilder: (_) => _ImRoundIcon(colors: colors, glyph: ImGlyph.close),
       ),
       splashFactory: InkSparkle.splashFactory,
       splashColor: colors.sage.withValues(alpha: 0.10),
@@ -464,6 +473,54 @@ abstract final class ImTheme {
       labelLarge: ImType.label.copyWith(color: colors.ink),
       labelMedium: ImType.label.copyWith(color: colors.inkSoft),
       labelSmall: ImType.caption.copyWith(color: colors.inkFaint),
+    );
+  }
+}
+
+/// 上游 AppBar 的返回 / 关闭键：一枚 36px 的纸色圆钮，和 [ImPageHeader] 的返回键同一造型。
+class _ImRoundIcon extends StatelessWidget {
+  const _ImRoundIcon({required this.colors, required this.glyph});
+
+  final ImColors colors;
+  final ImGlyph glyph;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: colors.surface.withValues(alpha: 0.86),
+        shape: BoxShape.circle,
+        border: Border.all(color: colors.line.withValues(alpha: 0.8), width: 0.8),
+      ),
+      alignment: Alignment.center,
+      child: ImIcon(glyph, size: glyph == ImGlyph.close ? 16 : 18, color: colors.ink),
+    );
+  }
+}
+
+/// 把 [ImColors] 放回主题。
+///
+/// 上游的 `ImmichThemeProvider` 用 `ThemeData.copyWith(extensions: [ImmichColors])` 重建主题，
+/// `extensions` 是整体替换而不是合并，于是它下面的所有页面都拿不到 [ImColors]，深色模式下
+/// 新 UI 仍画浅色纸面、上游组件却已是浅色字，通知页之类的文字几乎看不见。这里拿外层（已经随
+/// `themeAnimation` 插值的）调色板再合并回去，深浅切换的过渡也保持连续。
+class ImThemeScope extends StatelessWidget {
+  const ImThemeScope({super.key, required this.colors, required this.child});
+
+  final ImColors colors;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (identical(theme.extension<ImColors>(), colors)) {
+      return child;
+    }
+    return Theme(
+      data: theme.copyWith(extensions: [...theme.extensions.values, colors]),
+      child: child,
     );
   }
 }

@@ -206,9 +206,7 @@ class _HomeHeader extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: colors.sageWash,
                 border: Border.all(color: colors.surface, width: 2),
-                boxShadow: [
-                  BoxShadow(color: colors.shadow.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 6)),
-                ],
+                boxShadow: [BoxShadow(color: colors.shadow.fade(0.35), blurRadius: 14, offset: const Offset(0, 6))],
               ),
               clipBehavior: Clip.antiAlias,
               child: avatar == null
@@ -371,12 +369,12 @@ class _MemoryWindowState extends State<_MemoryWindow> with SingleTickerProviderS
                   borderRadius: BorderRadius.circular(ImRadius.xl + 4),
                   boxShadow: [
                     BoxShadow(
-                      color: colors.shadow.withValues(alpha: 0.55),
+                      color: colors.shadow.fade(0.55),
                       blurRadius: 42,
                       spreadRadius: -10,
                       offset: const Offset(0, 22),
                     ),
-                    BoxShadow(color: colors.shadow.withValues(alpha: 0.18), blurRadius: 8, offset: const Offset(0, 2)),
+                    BoxShadow(color: colors.shadow.fade(0.18), blurRadius: 8, offset: const Offset(0, 2)),
                   ],
                   border: Border.all(color: colors.line.withValues(alpha: 0.6), width: 0.6),
                 ),

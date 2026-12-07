@@ -7,6 +7,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:immich_mobile/domain/models/log.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
 
 @RoutePage()
 class AppLogDetailPage extends HookWidget {
@@ -105,9 +106,9 @@ class AppLogDetailPage extends HookWidget {
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(context.t.log_detail_title)),
-      body: SafeArea(
+    return ImPage(
+      title: context.t.log_detail_title,
+      child: SafeArea(
         child: ListView(
           children: [
             buildTextWithCopyButton("MESSAGE", logMessage.message),

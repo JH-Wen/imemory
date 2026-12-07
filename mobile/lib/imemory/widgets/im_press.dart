@@ -172,9 +172,7 @@ class ImCircleButton extends StatelessWidget {
                 color: background ?? colors.surface.withValues(alpha: 0.86),
                 shape: BoxShape.circle,
                 border: border ? Border.all(color: colors.line.withValues(alpha: 0.8), width: 0.8) : null,
-                boxShadow: [
-                  BoxShadow(color: colors.shadow.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6)),
-                ],
+                boxShadow: [BoxShadow(color: colors.shadow.fade(0.28), blurRadius: 10, offset: const Offset(0, 3))],
               ),
               alignment: Alignment.center,
               child: IconTheme(

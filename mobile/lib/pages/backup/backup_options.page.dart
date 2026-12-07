@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/infrastructure/repositories/settings.repository.dart';
 import 'package:immich_mobile/providers/background_sync.provider.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
@@ -68,10 +69,7 @@ class BackupOptionsPage extends ConsumerWidget {
           );
         }
       },
-      child: Scaffold(
-        appBar: AppBar(title: Text(context.t.backup_options)),
-        body: const BackupSettings(),
-      ),
+      child: ImPage(title: context.t.backup_options, child: const BackupSettings()),
     );
   }
 }

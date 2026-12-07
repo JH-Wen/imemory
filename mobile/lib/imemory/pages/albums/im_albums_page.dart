@@ -106,12 +106,7 @@ class _AlbumCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(ImRadius.lg),
             border: Border.all(color: colors.line.withValues(alpha: 0.7), width: 0.7),
             boxShadow: [
-              BoxShadow(
-                color: colors.shadow.withValues(alpha: 0.45),
-                blurRadius: 22,
-                spreadRadius: -6,
-                offset: const Offset(0, 12),
-              ),
+              BoxShadow(color: colors.shadow.fade(0.45), blurRadius: 22, spreadRadius: -6, offset: const Offset(0, 12)),
             ],
           ),
           clipBehavior: Clip.antiAlias,

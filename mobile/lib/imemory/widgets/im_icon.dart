@@ -50,6 +50,9 @@ enum ImGlyph {
   contrast,
   arrowUpRight,
   refresh,
+  link,
+  copy,
+  phone,
 }
 
 class ImIcon extends StatelessWidget {
@@ -518,6 +521,41 @@ class _ImIconPainter extends CustomPainter {
             ..lineTo(14.2, 8.2),
           stroke,
         );
+      case ImGlyph.link:
+        canvas.save();
+        canvas.translate(12, 12);
+        canvas.rotate(-math.pi / 4);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(-9.5, -3.4, 10.5, 6.8), const Radius.circular(3.4)),
+          stroke,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(-1, -3.4, 10.5, 6.8), const Radius.circular(3.4)),
+          stroke,
+        );
+        canvas.restore();
+      case ImGlyph.copy:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(8.5, 8.5, 11, 11), const Radius.circular(2.6)),
+          stroke,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(15.5, 5.8)
+            ..lineTo(15.5, 5.6)
+            ..arcToPoint(const Offset(13.4, 4.5), radius: const Radius.circular(2.2), clockwise: false)
+            ..lineTo(6.6, 4.5)
+            ..arcToPoint(const Offset(4.5, 6.6), radius: const Radius.circular(2.2), clockwise: false)
+            ..lineTo(4.5, 13.4)
+            ..arcToPoint(const Offset(5.8, 15.5), radius: const Radius.circular(2.2), clockwise: false),
+          stroke,
+        );
+      case ImGlyph.phone:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(const Rect.fromLTWH(6.5, 3, 11, 18), const Radius.circular(2.8)),
+          stroke,
+        );
+        canvas.drawLine(const Offset(10.6, 17.8), const Offset(13.4, 17.8), stroke);
     }
   }
 
