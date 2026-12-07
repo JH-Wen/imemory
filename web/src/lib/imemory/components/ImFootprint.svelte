@@ -1,3 +1,11 @@
+<script module lang="ts">
+  import type { MapMarkerResponseDto } from '@immich/sdk';
+
+  // 地图标记按页面会话缓存几分钟：搜索时卡片只是隐藏，清空搜索、来回切换不会重新下载整库标记。
+  const CACHE_MS = 5 * 60 * 1000;
+  let cache: { at: number; markers: MapMarkerResponseDto[] } | undefined;
+</script>
+
 <script lang="ts">
   // 地点页顶部的「足迹」星图（与移动端同一套规则，见 data/im-footprint.ts）。
   // 同时也是这一页的地图入口：右上角「看地图」进入完整地图，点城市进入那座城市的照片。
@@ -13,6 +21,8 @@
     type FootprintCity,
     type FootprintPlace,
   } from '#lib/imemory/data/im-footprint.ts';
+  import { createPreloadedQuery } from '#lib/queries/client.ts';
+  import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { Route } from '#lib/route.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { getMapMarkers } from '@immich/sdk';
@@ -21,21 +31,32 @@
 
   interface Props {
     places: FootprintPlace[];
+    /** 搜索时隐藏但保持挂载，避免清空搜索后重新取数。 */
+    hidden?: boolean;
   }
 
-  let { places }: Props = $props();
+  let { places, hidden = false }: Props = $props();
+
+  // 地图入口跟着「地图是否启用」走，而不是跟着城市数：不足两城时退成一行入口，地图关闭时不给入口。
+  const configQuery = createPreloadedQuery(getUserConfigQuery);
+  const mapEnabled = $derived(configQuery.data.map.enabled);
 
   const HEIGHT = 240;
 
   let cities: FootprintCity[] = $state([]);
   let width = $state(0);
 
+  // 口径是「我的足迹」：只算本人、未归档的照片和视频（与移动端一致），不含伙伴共享——
+  // 伙伴去过的城市会出现在地点列表里，但不是我的足迹。
   onMount(async () => {
     try {
-      const markers = await getMapMarkers({ isArchived: false, withPartners: false, withSharedAlbums: false });
-      cities = summarizeFootprint(markers, places);
+      if (!cache || Date.now() - cache.at > CACHE_MS) {
+        const markers = await getMapMarkers({ isArchived: false, withPartners: false, withSharedAlbums: false });
+        cache = { at: Date.now(), markers };
+      }
+      cities = summarizeFootprint(cache.markers, places);
     } catch {
-      // 星图只是预览：取不到标记就不显示，地点列表照常可用。
+      // 星图只是预览：取不到标记就不画星图，下面仍保留一行地图入口。
       cities = [];
     }
   });
@@ -70,7 +91,7 @@
 </script>
 
 {#if stops.length >= 2}
-  <section class="im-footprint im-paper" aria-label={$t('imemory_footprint_title')}>
+  <section class="im-footprint im-paper" aria-label={$t('imemory_footprint_title')} {hidden}>
     <header>
       <h2 class="im-serif">{$t('imemory_footprint_title')}</h2>
       <span class="summary">
@@ -78,10 +99,12 @@
           values: { cities: cities.length.toLocaleString($locale), photos: total.toLocaleString($locale) },
         })}
       </span>
-      <a class="open-map im-press" href={Route.map()}>
-        {$t('imemory_footprint_open_map')}
-        <ImIcon glyph="arrowUpRight" size={14} />
-      </a>
+      {#if mapEnabled}
+        <a class="open-map im-press" href={Route.map()}>
+          {$t('imemory_footprint_open_map')}
+          <ImIcon glyph="arrowUpRight" size={14} />
+        </a>
+      {/if}
     </header>
 
     <div class="canvas" style:height="{HEIGHT}px" bind:clientWidth={width}>
@@ -130,6 +153,12 @@
       {/each}
     </div>
   </section>
+{:else if mapEnabled}
+  <a class="map-row im-paper im-press" href={Route.map()} {hidden}>
+    <span class="map-row-icon"><ImIcon glyph="globe" size={18} /></span>
+    <span class="map-row-label">{$t('imemory_places_open_map')}</span>
+    <ImIcon glyph="arrowUpRight" size={16} />
+  </a>
 {/if}
 
 <style>
@@ -158,6 +187,37 @@
     white-space: nowrap;
     font-size: 0.75rem;
     color: var(--im-ink-faint);
+  }
+
+  /* 搜索时用 hidden 隐藏但保持挂载；下面的 display 会覆盖浏览器默认的 [hidden] 样式，这里补回来。 */
+  .im-footprint[hidden],
+  .map-row[hidden] {
+    display: none;
+  }
+
+  .map-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    padding: 0.7rem 1rem;
+    color: var(--im-ink-soft);
+  }
+
+  .map-row-icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 999px;
+    background: var(--im-sage-wash);
+    color: var(--im-sage-deep);
+  }
+
+  .map-row-label {
+    flex: 1;
+    font-weight: 600;
+    color: var(--im-ink);
   }
 
   .open-map {
