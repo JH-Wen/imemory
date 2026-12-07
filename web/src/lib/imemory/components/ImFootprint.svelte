@@ -1,11 +1,3 @@
-<script module lang="ts">
-  import type { MapMarkerResponseDto } from '@immich/sdk';
-
-  // 地图标记按页面会话缓存几分钟：搜索时卡片只是隐藏，清空搜索、来回切换不会重新下载整库标记。
-  const CACHE_MS = 5 * 60 * 1000;
-  let cache: { at: number; markers: MapMarkerResponseDto[] } | undefined;
-</script>
-
 <script lang="ts">
   // 地点页顶部的「足迹」星图（与移动端同一套规则，见 data/im-footprint.ts）。
   // 同时也是这一页的地图入口：右上角「看地图」进入完整地图，点城市进入那座城市的照片。
@@ -48,13 +40,12 @@
 
   // 口径是「我的足迹」：只算本人、未归档的照片和视频（与移动端一致），不含伙伴共享——
   // 伙伴去过的城市会出现在地点列表里，但不是我的足迹。
+  // 每次进入地点页重新取数（锁定、归档、换账号后不会显示旧足迹）；搜索时组件只是隐藏、不卸载，
+  // 清空搜索不会重新下载。只保留按城市的汇总，逐张的标记数组用完即丢。
   onMount(async () => {
     try {
-      if (!cache || Date.now() - cache.at > CACHE_MS) {
-        const markers = await getMapMarkers({ isArchived: false, withPartners: false, withSharedAlbums: false });
-        cache = { at: Date.now(), markers };
-      }
-      cities = summarizeFootprint(cache.markers, places);
+      const markers = await getMapMarkers({ isArchived: false, withPartners: false, withSharedAlbums: false });
+      cities = summarizeFootprint(markers, places);
     } catch {
       // 星图只是预览：取不到标记就不画星图，下面仍保留一行地图入口。
       cities = [];
