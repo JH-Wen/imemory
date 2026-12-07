@@ -1,5 +1,6 @@
 <script lang="ts">
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
+  import ImFootprint from '#lib/imemory/components/ImFootprint.svelte';
   import { locale, placesViewSettings } from '#lib/stores/preferences.store.ts';
   import { type AssetResponseDto } from '@immich/sdk';
   import { t } from 'svelte-i18n';
@@ -40,6 +41,12 @@
       <PlacesControls {placesGroups} bind:searchQuery />
     </div>
   {/snippet}
+
+  {#if !searchQuery}
+    <ImFootprint
+      places={places.map((item) => ({ city: item.exifInfo.city, takenAt: item.exifInfo.dateTimeOriginal }))}
+    />
+  {/if}
 
   <Places
     {places}

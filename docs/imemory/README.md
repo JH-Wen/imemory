@@ -69,6 +69,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/routes/auth/login/+page.ts` | 回跳兜底改为 `/home`，标题改用 `imemory_login_title` | 跟随落点 | 保留 |
 | `web/src/routes/auth/login/+page.svelte` | 分隔线加 `relative`；次要登录按钮（Passkey / OAuth）加 `im-auth-secondary` 纸面样式 | 修掉「或」浮出纸卡与黑按钮突兀 | 保留类名；上游重排按钮时在新按钮上补 |
 | `web/src/routes/admin/+page.ts`、`admin/+page.svelte` | `+page.ts` 不再重定向到系统设置；`+page.svelte` 渲染 `ImAdminOverview` | 新增管理总览页 | 保留；上游若给 `/admin` 加内容，合并进总览 |
+| `web/src/routes/(user)/places/+page.svelte` | 未搜索时在地点列表上方渲染 `ImFootprint`（足迹星图，兼作地图入口） | 与移动端地点页一致：一眼看到去过哪些城市、大致方位与照片规模，点进地图看细节 | 保留这一处挂载；上游重排页面时放回列表上方 |
 | `web/src/routes/(user)/photos/.../+page.svelte`、`search/.../+page.svelte`、`people/+page.svelte`、`albums/[albumId]/.../+page.svelte` | 页头、搜索顶栏、人物卡、相册 hero 的接入点，其余仍用上游组件 | 关键页面的「皮」 | 按行保留；上游重排这些区块时在新位置补同样的类 |
 | `web/src/lib/components/timeline/Month.svelte` | 日期标题改为 `im-timeline-day-title`（衬线 + 渐隐线），高度对齐页头 48px | 时间线不再像 immich | 保留类名；上游改日期行结构时在新结构上补 |
 | `web/src/lib/components/album-page/AlbumCard.svelte` | 卡片改用 `im-album-card`：纸面、14 圆角封面、衬线标题 | 相册列表统一 | 同上 |
