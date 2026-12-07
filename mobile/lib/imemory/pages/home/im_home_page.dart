@@ -70,7 +70,7 @@ class ImHomePage extends StatelessWidget {
                       index: 0,
                       child: _HomeHeader(name: data.userName, avatar: data.avatar, onAvatarTap: onOpenSettings),
                     ),
-                    if (data.backup != null && onOpenBackup != null)
+                    if (data.backup?.enabled == true && data.backup!.remaining > 0 && onOpenBackup != null)
                       ImReveal(
                         index: 1,
                         child: Padding(
