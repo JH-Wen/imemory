@@ -17,6 +17,7 @@ import 'package:immich_mobile/imemory/pages/shell/im_shell_page.dart';
 import 'package:immich_mobile/imemory/pages/viewer/im_viewer_page.dart';
 import 'package:immich_mobile/imemory/providers/im_providers.dart';
 import 'package:immich_mobile/imemory/providers/im_theme_providers.dart';
+import 'package:immich_mobile/imemory/widgets/im_backup_status.dart';
 import 'package:immich_mobile/imemory/widgets/im_controls.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
@@ -175,6 +176,53 @@ void main() {
     await tester.tap(find.text('还有 182 张待备份'));
     await tester.pump();
     expect(opened, isTrue);
+  });
+
+  testWidgets('首页只在还有照片没备份时显示备份状态', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Future<void> pumpHome(ImBackupSummary backup) async {
+      await tester.pumpWidget(
+        host(
+          ImHomePage(
+            data: sampleHomeData().copyWith(backup: backup),
+            loading: false,
+            onOpenMenu: () {},
+            onOpenSettings: () {},
+            onOpenLibrary: () {},
+            onOpenSearch: () {},
+            onOpenPhoto: (_, _) {},
+            onOpenMemory: (_) {},
+            onOpenBackup: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    ImBackupSummary summary({required int remaining, bool enabled = true}) => ImBackupSummary(
+      enabled: enabled,
+      total: 1284,
+      backedUp: 1284 - remaining,
+      remaining: remaining,
+      processing: 0,
+      uploading: 0,
+      syncing: false,
+      failed: 0,
+    );
+
+    // 全部备份完成：不显示「全部 N 张已备份」。
+    await pumpHome(summary(remaining: 0));
+    expect(find.byType(ImBackupStrip), findsNothing);
+
+    // 自动备份关闭：即使还有照片没备份，首页也不显示「自动备份已关闭」。
+    await pumpHome(summary(remaining: 3, enabled: false));
+    expect(find.byType(ImBackupStrip), findsNothing);
+
+    // 又有照片没备份：重新出现。
+    await pumpHome(summary(remaining: 3));
+    expect(find.text('还有 3 张待备份'), findsOneWidget);
   });
 
   testWidgets('备份上传中可以暂停，也能关闭自动备份', (tester) async {
