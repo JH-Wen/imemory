@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/albums/im_albums_page.dart';
@@ -22,6 +23,7 @@ import 'package:immich_mobile/imemory/widgets/im_controls.dart';
 import 'package:immich_mobile/imemory/widgets/im_icon.dart';
 import 'package:immich_mobile/imemory/widgets/im_nav.dart';
 import 'package:immich_mobile/providers/infrastructure/readonly_mode.provider.dart';
+import 'package:immich_ui/immich_ui.dart' show ImmichThemeProvider;
 
 import 'showcase/sample_data.dart';
 
@@ -631,5 +633,46 @@ void main() {
 
     notifier.settle(ThemeMode.dark);
     expect(container.read(imThemeModePreviewProvider), isNull);
+  });
+  testWidgets('上游主题外壳之下仍拿得到深色调色板', (tester) async {
+    // 回归：ImmichThemeProvider 用 copyWith(extensions: ...) 整体替换扩展，
+    // 新 UI 在深色模式下一直画浅色纸面，切换外观看起来毫无变化。
+    ImColors? scoped;
+    ImColors? fallback;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ImTheme.light(),
+        darkTheme: ImTheme.dark(),
+        themeMode: ThemeMode.dark,
+        builder: (context, child) => ImmichThemeProvider(
+          colorScheme: Theme.of(context).colorScheme,
+          child: Column(
+            children: [
+              Builder(
+                builder: (context) {
+                  fallback = context.im;
+                  return const SizedBox.shrink();
+                },
+              ),
+              Expanded(
+                child: ImThemeScope(colors: context.im, child: child!),
+              ),
+            ],
+          ),
+        ),
+        home: Builder(
+          builder: (context) {
+            scoped = context.im;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(scoped?.brightness, Brightness.dark);
+    expect(scoped?.canvas, ImColors.dark.canvas);
+    // 没有 ImThemeScope 时也要按亮度回落，而不是固定浅色。
+    expect(fallback?.brightness, Brightness.dark);
   });
 }

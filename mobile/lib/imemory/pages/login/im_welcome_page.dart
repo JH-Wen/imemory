@@ -116,7 +116,7 @@ class _ImWelcomeScreenState extends State<ImWelcomeScreen> {
                                       borderRadius: BorderRadius.circular(ImRadius.xxl),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: colors.shadow.withValues(alpha: 0.5),
+                                          color: colors.shadow.fade(0.5),
                                           blurRadius: 38,
                                           spreadRadius: -10,
                                           offset: const Offset(0, 20),

@@ -46,52 +46,40 @@ abstract final class ImRadius {
 /// 阴影再重就会变成一眼可见的投影，让一整屏卡片像浮在空中。
 abstract final class ImShadow {
   static const List<BoxShadow> card = [
-    BoxShadow(color: Color(0x0F503F28), blurRadius: 24, spreadRadius: -10, offset: Offset(0, 12)),
-    BoxShadow(color: Color(0x08503F28), blurRadius: 6, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x0B503F28), blurRadius: 18, spreadRadius: -8, offset: Offset(0, 6)),
+    BoxShadow(color: Color(0x06503F28), blurRadius: 3, offset: Offset(0, 1)),
   ];
 
   static const List<BoxShadow> float = [
-    BoxShadow(color: Color(0x1A503F28), blurRadius: 24, spreadRadius: -8, offset: Offset(0, 10)),
-    BoxShadow(color: Color(0x0A503F28), blurRadius: 6, offset: Offset(0, 2)),
+    BoxShadow(color: Color(0x12503F28), blurRadius: 22, spreadRadius: -8, offset: Offset(0, 8)),
+    BoxShadow(color: Color(0x08503F28), blurRadius: 4, offset: Offset(0, 1)),
   ];
 
   static const List<BoxShadow> print = [
-    BoxShadow(color: Color(0x17503F28), blurRadius: 14, spreadRadius: -6, offset: Offset(0, 7)),
-    BoxShadow(color: Color(0x0D503F28), blurRadius: 4, offset: Offset(0, 1)),
+    BoxShadow(color: Color(0x10503F28), blurRadius: 12, spreadRadius: -5, offset: Offset(0, 5)),
+    BoxShadow(color: Color(0x0A503F28), blurRadius: 3, offset: Offset(0, 1)),
   ];
 
   static const List<BoxShadow> none = [];
 
   /// 按当前主题的阴影色生成一组卡片阴影。
   ///
-  /// [shadow] 已是带透明度的颜色；这里只取它的一部分，避免两层叠加后过重。
-  /// 深色模式下纸面本身只比背景亮一点，阴影主要用来分隔层级，透明度再低一档。
+  /// [shadow] 本身已带透明度（浅色约 15%，深色约 40%），这里只按比例**缩小**它：
+  /// 以前写成 `withValues(alpha: 0.34)`，等于把透明度直接改成 34%，卡片阴影比设计重了一倍多。
+  /// 卡片靠描边分层，阴影只留一圈若有若无的软影。
   static List<BoxShadow> warm(Color shadow, {Brightness brightness = Brightness.light}) => [
-    BoxShadow(
-      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.30 : 0.34),
-      blurRadius: 24,
-      spreadRadius: -10,
-      offset: const Offset(0, 10),
-    ),
-    BoxShadow(
-      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.16 : 0.14),
-      blurRadius: 5,
-      offset: const Offset(0, 2),
-    ),
+    BoxShadow(color: shadow.fade(0.42), blurRadius: 18, spreadRadius: -8, offset: const Offset(0, 6)),
+    BoxShadow(color: shadow.fade(0.22), blurRadius: 3, offset: const Offset(0, 1)),
   ];
 
   /// 浮起物（光圈、主照片、底部按钮）比普通卡片多一层，但仍然克制。
   static List<BoxShadow> lifted(Color shadow, {Brightness brightness = Brightness.light}) => [
-    BoxShadow(
-      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.42 : 0.45),
-      blurRadius: 30,
-      spreadRadius: -10,
-      offset: const Offset(0, 14),
-    ),
-    BoxShadow(
-      color: shadow.withValues(alpha: brightness == Brightness.dark ? 0.18 : 0.16),
-      blurRadius: 6,
-      offset: const Offset(0, 2),
-    ),
+    BoxShadow(color: shadow.fade(0.7), blurRadius: 24, spreadRadius: -8, offset: const Offset(0, 10)),
+    BoxShadow(color: shadow.fade(0.25), blurRadius: 4, offset: const Offset(0, 1)),
   ];
+}
+
+extension ImShadowFade on Color {
+  /// 按比例降低透明度（而不是把透明度改成某个绝对值），用于从阴影 token 派生更淡的一层。
+  Color fade(double factor) => withValues(alpha: a * factor);
 }

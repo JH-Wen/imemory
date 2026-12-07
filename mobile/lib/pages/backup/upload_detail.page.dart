@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/presentation/widgets/images/thumbnail.widget.dart';
 import 'package:immich_mobile/providers/backup/backup.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
@@ -78,14 +79,9 @@ class _UploadDetailPageState extends ConsumerState<UploadDetailPage> {
     final uploadingItems = uploadItems.values.where((item) => item.progress < 1.0 && item.isFailed != true).toList();
     final failedItems = uploadItems.values.where((item) => item.isFailed == true).toList();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.t.upload_details),
-        backgroundColor: context.colorScheme.surface,
-        elevation: 0,
-        scrolledUnderElevation: 1,
-      ),
-      body: _buildTwoSectionLayout(context, uploadingItems, failedItems, iCloudProgress),
+    return ImPage(
+      title: context.t.upload_details,
+      child: _buildTwoSectionLayout(context, uploadingItems, failedItems, iCloudProgress),
     );
   }
 

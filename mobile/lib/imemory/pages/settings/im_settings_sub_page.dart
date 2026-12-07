@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
 import 'package:immich_mobile/imemory/pages/language/im_language_page.dart';
+import 'package:immich_mobile/imemory/pages/settings/im_notifications_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_page.dart';
 import 'package:immich_mobile/imemory/widgets/im_scroll_fade.dart';
 import 'package:immich_mobile/pages/common/settings.page.dart' show SettingSection;
@@ -21,9 +22,12 @@ class ImSettingsSubPage extends ConsumerWidget {
     if (section == SettingSection.languages) {
       return const ImLanguagePage();
     }
+    if (section == SettingSection.notifications) {
+      return const ImNotificationsPage();
+    }
     return ImPage(
       title: section.title(context.t),
-      eyebrow: 'iMEMORY · SETTINGS',
+      eyebrow: 'iMemory · Settings',
       padding: false,
       child: ImScrollFade(leading: 10, trailing: 0, child: SafeArea(top: false, child: section.widget)),
     );

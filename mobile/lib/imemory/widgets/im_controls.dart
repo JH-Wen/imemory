@@ -69,7 +69,7 @@ class ImSegmented<T> extends StatelessWidget {
                     borderRadius: BorderRadius.circular(ImRadius.md - 5),
                     boxShadow: [
                       BoxShadow(
-                        color: colors.shadow.withValues(alpha: 0.30),
+                        color: colors.shadow.fade(0.30),
                         blurRadius: 10,
                         spreadRadius: -4,
                         offset: const Offset(0, 4),

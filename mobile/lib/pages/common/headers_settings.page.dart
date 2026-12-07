@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/widgets/im_icon.dart';
+import 'package:immich_mobile/imemory/widgets/im_page.dart';
+import 'package:immich_mobile/imemory/widgets/im_press.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/settings.provider.dart';
 
@@ -52,22 +55,19 @@ class HeaderSettingsPage extends HookConsumerWidget {
       }),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.t.headers_settings_tile_title),
-        centerTitle: false,
-        actions: [
-          IconButton(
-            onPressed: () {
-              headers.value.add(SettingsHeader());
-              headers.value = headers.value.toList();
-            },
-            icon: const Icon(Icons.add_outlined),
-            tooltip: context.t.header_settings_add_header_tip,
-          ),
-        ],
-      ),
-      body: PopScope(
+    return ImPage(
+      title: context.t.headers_settings_tile_title,
+      actions: [
+        ImCircleButton(
+          onTap: () {
+            headers.value.add(SettingsHeader());
+            headers.value = headers.value.toList();
+          },
+          icon: const ImIcon(ImGlyph.plus, size: 19),
+          semanticLabel: context.t.header_settings_add_header_tip,
+        ),
+      ],
+      child: PopScope(
         onPopInvokedWithResult: (didPop, _) => saveHeaders(ref, headers.value),
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 16.0),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/domain/models/user.model.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/pages/sharing/im_partners_page.dart';
 import 'package:immich_mobile/presentation/actions/action.widget.dart';
 import 'package:immich_mobile/presentation/actions/partner.action.dart';
 import 'package:immich_mobile/presentation/widgets/people/partner_user_avatar.widget.dart';
@@ -25,23 +26,8 @@ class PartnerPage extends ConsumerWidget {
   const PartnerPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sharedByAsync = ref.watch(partnersStateProvider);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.t.partners),
-        elevation: 0,
-        centerTitle: false,
-        actions: const [ActionIconButton(action: PartnerAddAction())],
-      ),
-      body: sharedByAsync.when(
-        data: (partners) => PartnerSharedByList(partners: partners.toList(growable: false)),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text(context.t.error_loading_partners(error: error))),
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ImPartnersPage(partners: ref.watch(partnersStateProvider), onRetry: () => ref.invalidate(partnersStateProvider));
 }
 
 class _EmptyPartners extends StatelessWidget {

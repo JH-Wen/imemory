@@ -51,6 +51,7 @@ Future<void> captureImShot(
   double textScale = 1,
   Locale locale = const Locale('zh'),
   Duration settle = const Duration(milliseconds: 900),
+  List<Override> overrides = const [],
 }) async {
   await tester.binding.setSurfaceSize(size);
   tester.view.devicePixelRatio = imShotDpr;
@@ -58,7 +59,7 @@ Future<void> captureImShot(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [readonlyModeProvider.overrideWith(_ReadOnlyOff.new)],
+      overrides: [readonlyModeProvider.overrideWith(_ReadOnlyOff.new), ...overrides],
       child: RepaintBoundary(
         key: imShotKey,
         child: MediaQuery(
