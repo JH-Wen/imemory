@@ -116,10 +116,11 @@ export const albumViewSettings = persisted<AlbumViewSettings>('album-view-settin
 export enum PlacesGroupBy {
   None = 'None',
   Country = 'Country',
+  Region = 'Region',
 }
 
 export const placesViewSettings = persisted<PlacesViewSettings>('places-view-settings', {
-  groupBy: PlacesGroupBy.None,
+  groupBy: PlacesGroupBy.Region,
   collapsedGroups: {},
 });
 

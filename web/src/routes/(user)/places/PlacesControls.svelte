@@ -17,6 +17,7 @@
   let options = $derived([
     { value: PlacesGroupBy.None, label: $t('group_no') },
     { value: PlacesGroupBy.Country, label: $t('group_country') },
+    { value: PlacesGroupBy.Region, label: $t('imemory_group_region') },
   ]);
 </script>
 

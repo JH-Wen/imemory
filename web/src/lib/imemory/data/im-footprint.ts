@@ -76,7 +76,7 @@ function blend(values: number[]): number[] {
   const span = Math.max(...values) - low;
   const order = values.map((_, i) => i).sort((a, b) => values[a] - values[b]);
   const ranks: number[] = [];
-  for (let start = 0; start < order.length; ) {
+  for (let start = 0; start < order.length;) {
     let end = start;
     while (end + 1 < order.length && values[order[end + 1]] === values[order[start]]) {
       end++;
@@ -112,10 +112,8 @@ const frameOf = (width: number, height: number): Frame => {
   return { width, top, bottom, rows: Math.max(1, Math.floor((bottom - top) / NODE.height + 1e-9) + 1) };
 };
 
-/**
- * 给定一部分城市（members）的行号，按经度顺序排横坐标：同一行的互不重叠，不同行但经度差够大的东边那座在右；
- * 在这些约束下尽量贴近目标 tx。排不下时返回 null。
- */
+// 给定一部分城市（members）的行号，按经度顺序排横坐标：同一行的互不重叠，不同行但经度差够大的东边那座在右；
+// 在这些约束下尽量贴近目标 tx。排不下时返回 null。
 function placeColumns(
   cities: FootprintCity[],
   w: number[],
@@ -164,10 +162,8 @@ function placeColumns(
   return x;
 }
 
-/**
- * 在 rows 行里给每座城市挑一行：明显偏北的城市不能在更低的行，每行排得下（placeColumns），
- * 代价是离目标行（ty）的距离平方，加上邻近两地南北差得多却挤在同一行的罚分。分支定界，找不到返回 null。
- */
+// 在 rows 行里给每座城市挑一行：明显偏北的城市不能在更低的行，每行排得下（placeColumns），
+// 代价是离目标行（ty）的距离平方，加上邻近两地南北差得多却挤在同一行的罚分。分支定界，找不到返回 null。
 function planRows(
   cities: FootprintCity[],
   w: number[],
@@ -250,10 +246,8 @@ const targetsOf = (cities: FootprintCity[], w: number[], width: number) => {
   };
 };
 
-/**
- * 定行数并给每座城市挑行：从画布放得下的行数（不够就加到刚好可行）起，再试多一两行，按「行内代价 + 多出的行」
- * 取最小的。结果只取决于宽度和默认高度 base，所以高度和位置要一起算（footprintPlan）。
- */
+// 定行数并给每座城市挑行：从画布放得下的行数（不够就加到刚好可行）起，再试多一两行，按「行内代价 + 多出的行」
+// 取最小的。结果只取决于宽度和默认高度 base，所以高度和位置要一起算（footprintPlan）。
 function solve(cities: FootprintCity[], w: number[], width: number, base: number) {
   const { tx, ty } = targetsOf(cities, w, width);
   const baseRows = frameOf(width, base).rows;
@@ -287,13 +281,11 @@ const stair = (cities: FootprintCity[]) => {
   return rows;
 };
 
-/**
- * 星图的高度与每座城市邮戳的圆心（与 cities 一一对应）。widths 是各节点实际宽度，base 是默认高度。
- *
- * 方位要对：北在上、东在右，任意两地南北 / 东西的先后与真实一致（差得很少的除外，见 ORDER_TOLERANCE），
- * 而且互不重叠。画布按节点高度分成几行：先给每座城市挑一行（planRows），再在行里按经度排横坐标
- * （placeColumns）。行数不够时把画布加高，每多一行加一个节点高。
- */
+// 星图的高度与每座城市邮戳的圆心（与 cities 一一对应）。widths 是各节点实际宽度，base 是默认高度。
+//
+// 方位要对：北在上、东在右，任意两地南北 / 东西的先后与真实一致（差得很少的除外，见 ORDER_TOLERANCE），
+// 而且互不重叠。画布按节点高度分成几行：先给每座城市挑一行（planRows），再在行里按经度排横坐标
+// （placeColumns）。行数不够时把画布加高，每多一行加一个节点高。
 export function footprintPlan(
   cities: FootprintCity[],
   width: number,
@@ -308,7 +300,14 @@ export function footprintPlan(
   const height = rows <= frameOf(width, base).rows ? base : rows * NODE.height + 6;
   const frame = frameOf(width, height);
   const step = rows === 1 ? 0 : (frame.bottom - frame.top) / (rows - 1);
-  const xs = placeColumns(cities, w, plan, cities.map((_, i) => i), tx, width)!;
+  const xs = placeColumns(
+    cities,
+    w,
+    plan,
+    cities.map((_, i) => i),
+    tx,
+    width,
+  )!;
   return {
     height,
     positions: cities.map((_, i) => ({

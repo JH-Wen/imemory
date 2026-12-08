@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { groupPlacesByRegion } from '#lib/imemory/data/place-groups.ts';
   import { imPlaceNames } from '#lib/imemory/data/place-names.svelte.ts';
   import { PlacesGroupBy, type PlacesViewSettings } from '#lib/stores/preferences.store.ts';
   import { type PlacesGroup } from '#lib/utils/places-utils.ts';
@@ -66,6 +67,12 @@
         places,
       }));
     },
+
+    [PlacesGroupBy.Region]: (places): PlacesGroup[] =>
+      groupPlacesByRegion(places, (place) => imPlaceNames.region(place.exifInfo?.city), {
+        all: $t('places'),
+        others: $t('imemory_places_others'),
+      }),
   };
 
   const filteredPlaces = $derived.by(() => {
