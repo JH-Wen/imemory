@@ -427,6 +427,13 @@ for f in .staging/*.yml .staging/*.yaml; do
     mv -f "$name.new" "$name" || { echo "替换 $name 失败" >&2; exit 1; }
     echo "已替换 $name"
 done
+# 绿联 Docker 的「项目」读的是 docker-compose.yaml（在它的界面里「导入该配置」接管后才会有这份），
+# 有它就同步成与 compose.yaml 一致，免得在绿联界面里启动 / 停止时用的是旧编排
+if [ -e docker-compose.yaml ]; then
+    cp compose.yaml docker-compose.yaml.new || { echo "复制 docker-compose.yaml 失败" >&2; exit 1; }
+    mv -f docker-compose.yaml.new docker-compose.yaml || { echo "替换 docker-compose.yaml 失败" >&2; exit 1; }
+    echo "已同步 docker-compose.yaml（绿联 Docker 项目）"
+fi
 cp .staging/.env .env.new || { echo "复制 .env 失败" >&2; exit 1; }
 chmod 600 .env.new
 mv -f .env.new .env || { echo "替换 .env 失败" >&2; exit 1; }
