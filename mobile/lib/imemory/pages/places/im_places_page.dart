@@ -26,9 +26,13 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 /// 一个地点：城市名 + 一张代表照片。
 @immutable
 class ImPlace {
-  const ImPlace({required this.name, required this.cover});
+  const ImPlace({required this.name, required this.cover, String? label}) : label = label ?? name;
 
+  /// 照片里记录的城市名（罗马字 / 拼音），打开地点详情、搜索都按它。
   final String name;
+
+  /// 显示名：服务端按界面语言换成中 / 日文；取不到时就是 [name]。
+  final String label;
   final ImPhotoRef cover;
 }
 
@@ -66,11 +70,14 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(placesProvider);
+    final footprint = ref.watch(imFootprintProvider(Localizations.localeOf(context).toLanguageTag())).valueOrNull;
+    final labels = footprint?.placeNames ?? const <String, String>{};
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final places = async.valueOrNull
         ?.map(
           (place) => ImPlace(
             name: place.$1,
+            label: labels[place.$1],
             cover: ImPhotoRef(id: place.$2, remoteId: place.$2, createdAt: epoch),
           ),
         )
@@ -84,7 +91,7 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
       onOpenPlace: (place) => unawaited(context.pushRoute(PlaceDetailRoute(place: place.name))),
       onOpenCity: (name) => unawaited(context.pushRoute(PlaceDetailRoute(place: name))),
       onOpenMap: () => unawaited(context.pushRoute(MapRoute(initialLocation: mapLocation))),
-      footprint: ref.watch(imFootprintProvider).valueOrNull ?? const [],
+      footprint: footprint?.regions ?? const [],
     );
   }
 }
@@ -173,6 +180,30 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
     super.dispose();
   }
 
+  /// 点足迹上的区域：只有一个地点就直接打开；多个时（东京都的各个区）弹出列表再选。
+  void _openRegion(BuildContext context, ImFootprintCity region) {
+    final open = widget.onOpenCity;
+    if (open == null) {
+      return;
+    }
+    if (region.places.length <= 1) {
+      open(region.places.firstOrNull?.city ?? region.name);
+      return;
+    }
+    unawaited(
+      showImSheet<void>(
+        context: context,
+        builder: (sheetContext) => _RegionSheet(
+          region: region,
+          onOpen: (city) {
+            Navigator.of(sheetContext).pop();
+            open(city);
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.im;
@@ -180,7 +211,9 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
     final query = _query.trim().toLowerCase();
     final filtered = query.isEmpty
         ? widget.places
-        : widget.places.where((place) => place.name.toLowerCase().contains(query)).toList(growable: false);
+        : widget.places
+              .where((place) => place.name.toLowerCase().contains(query) || place.label.toLowerCase().contains(query))
+              .toList(growable: false);
 
     return ImPage(
       title: strings('places.title'),
@@ -248,7 +281,7 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
                     cities: widget.footprint,
                     onOpenMap: widget.onOpenMap,
                     // 直接按城市名打开：星图是实时的，可能出现地点列表还没刷新到的新城市。
-                    onOpenCity: widget.onOpenCity,
+                    onOpenRegion: (region) => _openRegion(context, region),
                   ),
                 ),
               ),
@@ -378,7 +411,7 @@ class _PlaceCard extends StatelessWidget {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      place.name,
+                      place.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: ImType.headline.copyWith(color: colors.ink, fontSize: 14.5),
@@ -390,6 +423,67 @@ class _PlaceCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 一个足迹区域里的地点列表：名字、张数，照片多的在前。
+class _RegionSheet extends StatelessWidget {
+  const _RegionSheet({required this.region, required this.onOpen});
+
+  final ImFootprintCity region;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    final strings = ImStrings.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ImSheetHeader(
+          title: region.name,
+          subtitle: strings('footprint.regionCaption', args: {'places': region.places.length, 'photos': region.count}),
+        ),
+        Flexible(
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: region.places.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final place = region.places[index];
+              return ImPress(
+                onTap: () => onOpen(place.city),
+                pressedScale: 0.99,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: ImSpace.md),
+                  child: Row(
+                    children: [
+                      ImIcon(ImGlyph.pin, size: 16, color: colors.terracotta),
+                      const SizedBox(width: ImSpace.sm),
+                      Expanded(
+                        child: Text(
+                          place.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ImType.body.copyWith(color: colors.ink),
+                        ),
+                      ),
+                      Text(
+                        strings('common.photos', args: {'n': place.count}),
+                        style: ImType.caption.copyWith(color: colors.inkFaint),
+                      ),
+                      const SizedBox(width: ImSpace.xs),
+                      ImIcon(ImGlyph.chevronRight, size: 14, color: colors.inkFaint),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

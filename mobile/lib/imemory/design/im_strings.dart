@@ -425,9 +425,10 @@ class ImStrings {
     'download.waiting': '排队中',
     'places.locating': '正在定位',
     'footprint.title': '足迹',
-    'footprint.summary': '{cities} 座城市 · {photos} 张',
+    'footprint.summary': '{cities} 个地方 · {photos} 张',
     'footprint.openMap': '看地图',
     'date.typeIn': '键盘输入日期',
+    'footprint.regionCaption': '{places} 个地点 · {photos} 张',
   };
 
   static const Map<String, String> _en = {
@@ -827,9 +828,10 @@ class ImStrings {
     'download.waiting': 'Queued',
     'places.locating': 'Locating',
     'footprint.title': 'Footprints',
-    'footprint.summary': '{cities} cities · {photos} photos',
+    'footprint.summary': '{cities} places · {photos} photos',
     'footprint.openMap': 'Map',
     'date.typeIn': 'Type dates',
+    'footprint.regionCaption': '{places} places · {photos} photos',
   };
 
   static const Map<String, String> _ja = {
@@ -1227,8 +1229,9 @@ class ImStrings {
     'download.waiting': '待機中',
     'places.locating': '現在地を取得中',
     'footprint.title': '足あと',
-    'footprint.summary': '{cities} 都市 · {photos} 枚',
+    'footprint.summary': '{cities} か所 · {photos} 枚',
     'footprint.openMap': '地図',
     'date.typeIn': '日付を入力',
+    'footprint.regionCaption': '{places} か所 · {photos} 枚',
   };
 }

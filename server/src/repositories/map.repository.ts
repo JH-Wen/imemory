@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Expression, Insertable, Kysely, NotNull, SqlBool, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import readLine from 'node:readline';
+import { gunzipSync } from 'node:zlib';
 import { citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, SystemMetadataKey } from 'src/enum.js';
@@ -31,6 +33,29 @@ export interface ReverseGeocodeResult {
   state: string | null;
   city: string | null;
 }
+
+export interface ImemoryCityCluster {
+  ownerId: string;
+  city: string;
+  state: string | null;
+  country: string | null;
+  latitude: number;
+  longitude: number;
+  count: number;
+  firstSeen: Date;
+}
+
+export interface ImemoryMatchedPlace {
+  index: number;
+  id: number;
+  countryCode: string;
+  admin1Code: string | null;
+  admin2Code: string | null;
+  admin1Name: string | null;
+  admin2Name: string | null;
+}
+
+export type ImemoryPlaceNames = Record<'zh' | 'ja', Record<string, string>>;
 
 interface MapDB extends DB {
   geodata_places_tmp: GeodataPlacesTable;
@@ -439,4 +464,103 @@ export class MapRepository {
         .execute(),
     ]);
   }
+
+  async getImemoryPlaceClusters(
+    ownerIds: string[],
+  ): Promise<{ clusters: ImemoryCityCluster[]; matches: ImemoryMatchedPlace[] }> {
+    if (ownerIds.length === 0) {
+      return { clusters: [], matches: [] };
+    }
+    const { rows } = await sql<ImemoryCityCluster & Omit<ImemoryMatchedPlace, 'index' | 'id'> & { id: number | null }>`
+      WITH cell AS (
+        SELECT a."ownerId", e.city, e.state, e.country,
+          avg(e.latitude)::float8 AS lat, avg(e.longitude)::float8 AS lon,
+          count(*)::int AS n, min(a."fileCreatedAt") AS first,
+          floor(e.latitude * 20) AS "cellY", floor(e.longitude * 20) AS "cellX"
+        FROM asset a
+        INNER JOIN asset_exif e ON e."assetId" = a.id
+        WHERE a."ownerId" = ANY(${ownerIds}::uuid[])
+          AND a."deletedAt" IS NULL
+          AND a.visibility = ${AssetVisibility.Timeline}
+          AND e.city IS NOT NULL
+          AND e.latitude IS NOT NULL
+          AND e.longitude IS NOT NULL
+          AND NOT (e.latitude = 0 AND e.longitude = 0)
+        GROUP BY a."ownerId", e.city, e.state, e.country, floor(e.latitude * 20), floor(e.longitude * 20)
+      )
+      SELECT c."ownerId", c.city, c.state, c.country,
+        (sum(c.lat * c.n) / sum(c.n))::float8 AS latitude,
+        (sum(c.lon * c.n) / sum(c.n))::float8 AS longitude,
+        sum(c.n)::int AS count,
+        min(c.first) AS "firstSeen",
+        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      FROM cell c
+      LEFT JOIN LATERAL (
+        SELECT * FROM geodata_places g
+        WHERE g.name = c.city
+          AND earth_box(ll_to_earth_public(c.lat, c.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)
+          AND earth_distance(ll_to_earth_public(c.lat, c.lon), ll_to_earth_public(g.latitude, g.longitude)) <= 100000
+        ORDER BY (g."admin1Name" IS NOT DISTINCT FROM c.state) DESC,
+          earth_distance(ll_to_earth_public(c.lat, c.lon), ll_to_earth_public(g.latitude, g.longitude))
+        LIMIT 1
+      ) g ON true
+      GROUP BY c."ownerId", c.city, c.state, c.country,
+        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name",
+        CASE WHEN g.id IS NULL THEN c."cellY" END, CASE WHEN g.id IS NULL THEN c."cellX" END
+      ORDER BY c."ownerId", c.city, g.id`.execute(this.db);
+
+    const clusters: ImemoryCityCluster[] = rows.map(
+      ({ ownerId, city, state, country, latitude, longitude, count, firstSeen }) => ({
+        ownerId,
+        city,
+        state,
+        country,
+        latitude,
+        longitude,
+        count,
+        firstSeen,
+      }),
+    );
+    const matches: ImemoryMatchedPlace[] = [];
+    const missing: number[] = [];
+    for (const [index, row] of rows.entries()) {
+      if (row.id === null) {
+        missing.push(index);
+      } else {
+        matches.push({ ...row, index, id: row.id });
+      }
+    }
+    if (missing.length === 0) {
+      return { clusters, matches };
+    }
+    const { rows: far } = await sql<ImemoryMatchedPlace>`
+      SELECT DISTINCT ON (v.i) v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      FROM unnest(
+        ${missing}::int[],
+        ${missing.map((i) => clusters[i].city)}::text[],
+        ${missing.map((i) => clusters[i].state)}::text[],
+        ${missing.map((i) => clusters[i].latitude)}::float8[],
+        ${missing.map((i) => clusters[i].longitude)}::float8[]
+      ) AS v(i, city, state, lat, lon)
+      INNER JOIN geodata_places g ON g.name = v.city
+      ORDER BY v.i, (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
+        earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))`.execute(this.db);
+    return { clusters, matches: [...matches, ...far] };
+  }
+
+  getImemoryPlaceNames(): ImemoryPlaceNames {
+    if (!this.imemoryPlaceNames) {
+      const file = join(import.meta.dirname, '..', '..', 'imemory', 'place-names.json.gz');
+      try {
+        const parsed = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')) as { names: ImemoryPlaceNames };
+        this.imemoryPlaceNames = parsed.names;
+      } catch (error) {
+        this.logger.warn(`iMemory place names unavailable (${file}): ${error}`);
+        this.imemoryPlaceNames = { zh: {}, ja: {} };
+      }
+    }
+    return this.imemoryPlaceNames;
+  }
+
+  private imemoryPlaceNames?: ImemoryPlaceNames;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { imPlaceNames } from '#lib/imemory/data/place-names.svelte.ts';
   import { PlacesGroupBy, type PlacesViewSettings } from '#lib/stores/preferences.store.ts';
   import { type PlacesGroup } from '#lib/utils/places-utils.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
@@ -70,7 +71,11 @@
   const filteredPlaces = $derived.by(() => {
     const searchQueryNormalized = normalizeSearchString(searchQuery);
     return searchQueryNormalized
-      ? places.filter((place) => normalizeSearchString(place.exifInfo?.city ?? '').includes(searchQueryNormalized))
+      ? places.filter(
+          (place) =>
+            normalizeSearchString(place.exifInfo?.city ?? '').includes(searchQueryNormalized) ||
+            normalizeSearchString(imPlaceNames.label(place.exifInfo?.city)).includes(searchQueryNormalized),
+        )
       : places;
   });
 

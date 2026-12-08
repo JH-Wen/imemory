@@ -1772,6 +1772,42 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type ImemoryPlaceNameDto = {
+    /** City name as stored in the asset metadata */
+    city: string;
+    /** Localized display name */
+    name: string;
+};
+export type ImemoryFootprintPlaceDto = {
+    /** City name as stored in the asset metadata */
+    city: string;
+    /** Number of own assets in this city */
+    count: number;
+    /** Localized display name */
+    name: string;
+};
+export type ImemoryFootprintRegionDto = {
+    /** Number of own assets in this region */
+    count: number;
+    /** Earliest asset date in this region */
+    firstSeen: string;
+    /** Stable region key (prefecture, prefecture-level city or place) */
+    key: string;
+    /** Photo-weighted mean latitude */
+    latitude: number;
+    /** Photo-weighted mean longitude */
+    longitude: number;
+    /** Localized display name */
+    name: string;
+    /** Cities in this region, most assets first */
+    places: ImemoryFootprintPlaceDto[];
+};
+export type ImemoryFootprintResponseDto = {
+    /** Localized names for every city in the places list */
+    places: ImemoryPlaceNameDto[];
+    /** Visited regions, earliest first */
+    regions: ImemoryFootprintRegionDto[];
+};
 export type QueueStatisticsDto = {
     /** Number of active jobs */
     active: number;
@@ -5628,6 +5664,21 @@ export function reassignFacesById({ id, faceDto }: {
         method: "PUT",
         body: faceDto
     })));
+}
+/**
+ * Retrieve the iMemory footprint
+ */
+export function getFootprint({ language }: {
+    language?: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ImemoryFootprintResponseDto;
+    }>(`/imemory/places/footprint${QS.query(QS.explode({
+        language
+    }))}`, {
+        ...opts
+    }));
 }
 /**
  * Retrieve queue counts and status

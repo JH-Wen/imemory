@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { imPlaceNames } from '#lib/imemory/data/place-names.svelte.ts';
   import { Route } from '#lib/route.ts';
   import { placesViewSettings } from '#lib/stores/preferences.store.ts';
   import { getAssetMediaUrl } from '#lib/utils.ts';
@@ -54,7 +55,7 @@
           <span
             class="absolute bottom-2 w-full px-1 text-center text-sm font-medium text-ellipsis text-white capitalize backdrop-blur-[1px] hover:cursor-pointer"
           >
-            {city}
+            {imPlaceNames.label(city)}
           </span>
         </a>
       {/each}

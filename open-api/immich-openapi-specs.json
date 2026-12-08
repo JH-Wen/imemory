@@ -7219,6 +7219,63 @@
         "x-immich-state": "Stable"
       }
     },
+    "/imemory/places/footprint": {
+      "get": {
+        "description": "Group own geotagged assets into regions (prefectures in Japan, prefecture-level cities in China, places elsewhere) and return localized names for every city in the places list.",
+        "operationId": "getFootprint",
+        "parameters": [
+          {
+            "name": "language",
+            "required": false,
+            "in": "query",
+            "description": "Display language (BCP 47, e.g. zh-CN, ja, en). Unsupported languages keep the original names.",
+            "schema": {
+              "maxLength": 35,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImemoryFootprintResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Retrieve the iMemory footprint",
+        "tags": [
+          "Map"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.4.2",
+            "state": "Added"
+          },
+          {
+            "version": "v3.4.2",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "map.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/jobs": {
       "get": {
         "deprecated": true,
@@ -23112,6 +23169,120 @@
           "webp"
         ],
         "type": "string"
+      },
+      "ImemoryFootprintPlaceDto": {
+        "properties": {
+          "city": {
+            "description": "City name as stored in the asset metadata",
+            "type": "string"
+          },
+          "count": {
+            "description": "Number of own assets in this city",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Localized display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "count",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ImemoryFootprintRegionDto": {
+        "properties": {
+          "count": {
+            "description": "Number of own assets in this region",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "firstSeen": {
+            "description": "Earliest asset date in this region",
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable region key (prefecture, prefecture-level city or place)",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Photo-weighted mean latitude",
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Photo-weighted mean longitude",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "Localized display name",
+            "type": "string"
+          },
+          "places": {
+            "description": "Cities in this region, most assets first",
+            "items": {
+              "$ref": "#/components/schemas/ImemoryFootprintPlaceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "firstSeen",
+          "key",
+          "latitude",
+          "longitude",
+          "name",
+          "places"
+        ],
+        "type": "object"
+      },
+      "ImemoryFootprintResponseDto": {
+        "properties": {
+          "places": {
+            "description": "Localized names for every city in the places list",
+            "items": {
+              "$ref": "#/components/schemas/ImemoryPlaceNameDto"
+            },
+            "type": "array"
+          },
+          "regions": {
+            "description": "Visited regions, earliest first",
+            "items": {
+              "$ref": "#/components/schemas/ImemoryFootprintRegionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "places",
+          "regions"
+        ],
+        "type": "object"
+      },
+      "ImemoryPlaceNameDto": {
+        "properties": {
+          "city": {
+            "description": "City name as stored in the asset metadata",
+            "type": "string"
+          },
+          "name": {
+            "description": "Localized display name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "name"
+        ],
+        "type": "object"
       },
       "IntegrityReport": {
         "description": "Integrity report type",

@@ -71,7 +71,11 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/routes/auth/login/+page.ts` | 回跳兜底改为 `/home`，标题改用 `imemory_login_title` | 跟随落点 | 保留 |
 | `web/src/routes/auth/login/+page.svelte` | 分隔线加 `relative`；次要登录按钮（Passkey / OAuth）加 `im-auth-secondary` 纸面样式 | 修掉「或」浮出纸卡与黑按钮突兀 | 保留类名；上游重排按钮时在新按钮上补 |
 | `web/src/routes/admin/+page.ts`、`admin/+page.svelte` | `+page.ts` 不再重定向到系统设置；`+page.svelte` 渲染 `ImAdminOverview` | 新增管理总览页 | 保留；上游若给 `/admin` 加内容，合并进总览 |
-| `web/src/routes/(user)/places/+page.svelte` | 未搜索时在地点列表上方渲染 `ImFootprint`（足迹星图，兼作地图入口） | 与移动端地点页一致：一眼看到去过哪些城市、大致方位与照片规模，点进地图看细节 | 保留这一处挂载；上游重排页面时放回列表上方 |
+| `web/src/routes/(user)/places/+page.svelte` | 地点列表上方渲染 `ImFootprint`（足迹星图，兼作地图入口；搜索时隐藏但不卸载） | 与移动端地点页一致：一眼看到去过哪些地方、大致方位与照片规模，点进地图看细节 | 保留这一处挂载；上游重排页面时放回列表上方 |
+| `web/src/routes/(user)/places/PlacesCardGroup.svelte`、`PlacesList.svelte` | 卡片上的城市名改用 `imPlaceNames.label(city)`；地点搜索同时匹配原名与本地化名 | 照片里存的是 GeoNames 罗马字 / 拼音，界面显示中 / 日文名（数据来自 `/imemory/places/footprint`） | 保留这两处；上游改卡片结构时在新位置换回 `imPlaceNames.label` |
+| `server/src/repositories/map.repository.ts` | 末尾追加 `getImemoryPlaceClusters` / `getImemoryPlaceNames` 及对应类型，顶部多两个 node 导入 | 足迹按区域聚合与地名本地化（`services/imemory-place.service.ts`）；放在 MapRepository 里是为了不改 BaseService 的依赖注册 | 保留追加的方法；上游改这个文件时冲突只会在末尾 |
+| `server/src/controllers/index.ts`、`server/src/services/index.ts` | 各登记一行 `ImemoryPlaceController` / `ImemoryPlaceService` | 新端点 `GET /imemory/places/footprint`（官方 App 不调用，兼容无影响） | 保留这两行 |
+| `server/package.json` | `files` 增加 `imemory` | 让中 / 日文地名对照表 `server/imemory/place-names.json.gz` 随服务端打进镜像 | 保留这一项 |
 | `web/src/routes/(user)/photos/.../+page.svelte`、`search/.../+page.svelte`、`people/+page.svelte`、`albums/[albumId]/.../+page.svelte` | 页头、搜索顶栏、人物卡、相册 hero 的接入点，其余仍用上游组件 | 关键页面的「皮」 | 按行保留；上游重排这些区块时在新位置补同样的类 |
 | `web/src/lib/components/timeline/Month.svelte` | 日期标题改为 `im-timeline-day-title`（衬线 + 渐隐线），高度对齐页头 48px | 时间线不再像 immich | 保留类名；上游改日期行结构时在新结构上补 |
 | `web/src/lib/components/album-page/AlbumCard.svelte` | 卡片改用 `im-album-card`：纸面、14 圆角封面、衬线标题 | 相册列表统一 | 同上 |
@@ -104,6 +108,8 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `nas/`                                 | NAS 编排文件、部署脚本、配置模板                                                                                                                               |
 | `.claude/skills/codex-review-loop/`    | Codex 循环外审的项目级 skill（从个人 skill 复制，末尾加了本项目的审查要点）                                                                                    |
 | `docs/imemory/`                        | 本分支文档                                                                                                                                                     |
+| `server/imemory/place-names.json.gz`、`server/tool/imemory_place_names.py` | 中 / 日文地名对照表（约 6 万条，1.1MB）与生成脚本：从 GeoNames `alternateNamesV2` 挑出 `cities500` 地点、都道府县（admin1）、中国地级市（admin2）的中文与日文名。数据来自 [GeoNames](https://www.geonames.org/)（CC BY 4.0）。上游换 geodata 版本时重跑脚本即可，缺名字的地点退回原名 |
+| `server/src/{controllers,services,dtos}/imemory-place.*` | 足迹端点：本人照片按城市汇总 → 按坐标匹配 geodata 地点 → 日本按都道府县、中国按地级市、其他按地点聚合，并按界面语言给出本地化名；同一响应带回地点列表（含时间线伙伴）里每个城市的显示名 |
 | `mobile/lib/imemory/`                  | 新移动端 UI：`design/`（token / 主题 / 文案）、`widgets/`（纸卡、图标、照片、导航、分段控件、滚动羽化、弹窗 / 面板）、`pages/`（首页、时光流、查看器、相册与相册选项、人物、搜索、设置与设置子页、备份与备份相册、语言、更多、引导与登录）、`providers/`、`routing/`。数据仍走上游的 repository / service |
 | `mobile/assets/imemory/`               | 新 UI 的插画（7 张 WebP，约 0.8MB）与字体子集（Fraunces + Noto Serif/Sans SC，约 2.2MB）                                                                        |
 | `mobile/test/imemory/`                 | 截图验收（27 个场景，`showcase/shots.dart`）、启动图标生成（`showcase/icon.dart`）与仅在测试里使用的演示照片                                                    |
