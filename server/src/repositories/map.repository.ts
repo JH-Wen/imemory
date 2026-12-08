@@ -475,7 +475,8 @@ export class MapRepository {
       WITH cell AS (
         SELECT a."ownerId", e.city, e.state, e.country,
           avg(e.latitude)::float8 AS lat, avg(e.longitude)::float8 AS lon,
-          count(*)::int AS n, min(a."fileCreatedAt") AS first
+          count(*)::int AS n, min(a."fileCreatedAt") AS first,
+          floor(e.latitude * 20) AS "cellY", floor(e.longitude * 20) AS "cellX"
         FROM asset a
         INNER JOIN asset_exif e ON e."assetId" = a.id
         WHERE a."ownerId" = ANY(${ownerIds}::uuid[])
@@ -504,7 +505,8 @@ export class MapRepository {
         LIMIT 1
       ) g ON true
       GROUP BY c."ownerId", c.city, c.state, c.country,
-        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name",
+        CASE WHEN g.id IS NULL THEN c."cellY" END, CASE WHEN g.id IS NULL THEN c."cellX" END
       ORDER BY c."ownerId", c.city, g.id`.execute(this.db);
 
     const clusters: ImemoryCityCluster[] = rows.map(
