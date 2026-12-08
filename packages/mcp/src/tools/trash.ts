@@ -19,7 +19,7 @@ export const registerTrashTools = (ctx: ToolContext) => {
     },
     async ({ ids }, api) => {
       // 回收站关闭或保留 0 天时，服务端的清理任务会立刻永久删除，所以必须先确认
-      let trash: { enabled: boolean; days: number };
+      let trash: unknown;
       try {
         ({ trash } = await getUserConfig(api.opts));
       } catch (error) {
@@ -28,7 +28,9 @@ export const registerTrashTools = (ctx: ToolContext) => {
             'The API key needs the userConfig.read permission.',
         );
       }
-      if (!trash.enabled || trash.days <= 0) {
+      // SDK 的类型不校验响应体：字段缺失或类型不对时一律当作「无法确认」，宁可拒绝也不冒永久删除的风险
+      const { enabled, days } = (trash ?? {}) as { enabled?: unknown; days?: unknown };
+      if (enabled !== true || typeof days !== 'number' || !Number.isSafeInteger(days) || days <= 0) {
         throw new ToolError(
           'The trash is disabled on this server, so deleting would be permanent. Nothing was deleted; enable the trash in the admin settings first.',
         );
@@ -36,7 +38,7 @@ export const registerTrashTools = (ctx: ToolContext) => {
       await deleteAssets({ assetBulkDeleteDto: { ids, force: false } }, api.opts);
       return {
         trashed: ids.length,
-        restorableForDays: trash.days,
+        restorableForDays: days,
         note: 'Use restore_assets with the same IDs to undo.',
       };
     },

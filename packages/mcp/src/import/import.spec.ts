@@ -156,7 +156,17 @@ describe('import_local', () => {
     const { json } = await run({ paths: [trip], albumName: 'Summer' });
     expect(json.counts).toMatchObject({ uploaded: 3, inTrash: 1 });
     expect(library.albums[0].members.has(UUID(1))).toBe(false);
-    expect(json.notes.join(' ')).toMatch(/trash/);
+    expect(json.notes.join(' ')).toMatch(/restore_assets/);
+    expect(json.trashedMatches).toEqual([{ file: path.join(trip, '花火.jpg'), assetId: UUID(1) }]);
+    await close();
+  });
+
+  it('dryRun does not promise a new album when nothing would go into it', async () => {
+    const { trip, library, run, close } = await setup();
+    library.byChecksum.set(sha1('photo-3'), { id: UUID(3), trashed: true });
+    const { json } = await run({ paths: [path.join(trip, 'day2')], albumName: 'New', dryRun: true });
+    expect(json.counts).toMatchObject({ wouldUpload: 0, inTrash: 1 });
+    expect(json.album).not.toHaveProperty('willBeCreated');
     await close();
   });
 
@@ -232,22 +242,97 @@ describe('import_local', () => {
     await close();
   });
 
-  it('retries transient server errors', async () => {
+  // 故障必须注入在 fake 的路由里：createApi 在连接时就拿走了 fake.fetch，事后替换这个属性不会生效
+  it('retries transient server errors (the same file is sent twice, uploaded once)', async () => {
     const { trip, fake, library, run, close } = await setup();
     let failures = 1;
-    const original = fake.fetch;
-    fake.fetch = async (input, init) => {
-      if (init?.method === 'POST' && String(input).endsWith('/api/assets') && failures > 0) {
+    fake.on('POST', /^\/assets$/, () => {
+      if (failures > 0) {
         failures--;
-        return Response.json({ message: 'busy' }, { status: 503 });
+        return { status: 503, body: { message: 'busy' } };
       }
-      return original(input, init);
-    };
+      return FakeImmich.NEXT;
+    });
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(fake.callsTo('POST', /^\/assets$/)).toHaveLength(2);
+    expect(json.counts).toMatchObject({ uploaded: 1, failed: 0 });
+    expect(library.uploadedNames).toEqual(['b.jpg']);
+    await close();
+  }, 10_000);
+
+  it('does not count an upload without a valid receipt as success', async () => {
+    const { trip, fake, library, run, close } = await setup();
+    fake.on('POST', /^\/assets$/, () => ({ status: 200, body: {} }));
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.status).toBe('done_with_errors');
+    expect(json.counts).toMatchObject({ uploaded: 0, failed: 1 });
+    expect(json.failures[0].reason).toMatch(/no valid receipt/);
+    expect(fake.callsTo('POST', /^\/assets$/)).toHaveLength(3);
+    expect(library.uploadedNames).toEqual([]);
+    await close();
+  }, 15_000);
+
+  it('retries when the response body breaks off after the headers arrived', async () => {
+    const { trip, fake, library, run, close } = await setup();
+    let failures = 1;
+    fake.on('POST', /^\/assets$/, () => {
+      if (failures > 0) {
+        failures--;
+        const broken = new ReadableStream({
+          start: (controller) => controller.error(new Error('socket hang up')),
+        });
+        return { raw: broken, status: 201, headers: { 'content-type': 'application/json' } };
+      }
+      return FakeImmich.NEXT;
+    });
     const { json } = await run({ paths: [path.join(trip, 'day2')] });
     expect(json.counts).toMatchObject({ uploaded: 1, failed: 0 });
     expect(library.uploadedNames).toEqual(['b.jpg']);
     await close();
   }, 10_000);
+
+  it('reports album failures as done_with_errors with the asset IDs, so the agent does not say "all done"', async () => {
+    const { trip, fake, run, close } = await setup();
+    fake.on('PUT', /^\/albums\/[^/]+\/assets$/, ({ body }) =>
+      (body as { ids: string[] }).ids.map((id) => ({ id, success: false, error: 'no_permission' })),
+    );
+    const { json } = await run({ paths: [path.join(trip, 'day2')], albumName: 'Summer' });
+    expect(json.status).toBe('done_with_errors');
+    expect(json.counts.failed).toBe(0);
+    expect(json.album).toMatchObject({ added: 0, failed: 1 });
+    expect(json.album.failures[0]).toMatchObject({ reason: 'no_permission' });
+    expect(json.notes.join(' ')).toMatch(/could not be added to the album/);
+    await close();
+  });
+
+  it('does not upload a photo whose sidecar exists but points outside the roots (a re-run could never add it later)', async () => {
+    const { trip, library, run, close } = await setup();
+    const outside = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'imemory-sidecar-')));
+    try {
+      symlinkSync(outside, path.join(trip, 'day2', 'b.jpg.xmp'), 'junction');
+    } catch {
+      await close();
+      return;
+    }
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.status).toBe('done_with_errors');
+    expect(json.failures[0]).toMatchObject({ reason: expect.stringMatching(/sidecar .* outside the import roots/) });
+    expect(library.uploadedNames).toEqual([]);
+    await close();
+  });
+
+  it('starts only one job when two identical imports arrive at the same time', async () => {
+    const { trip, fake, call, close } = await setup();
+    const [first, second] = await Promise.all([
+      call('import_local', { paths: [trip], albumName: 'Summer' }),
+      call('import_local', { paths: [trip], albumName: 'Summer' }),
+    ]);
+    expect(first.json.jobId).toBe(second.json.jobId);
+    expect([first.json.note, second.json.note].filter(Boolean)).toHaveLength(1);
+    await waitDone(call, first.json.jobId);
+    expect(fake.callsTo('POST', /^\/albums$/)).toHaveLength(1);
+    await close();
+  });
 
   it('fails a file that changes between hashing and upload, so a re-run picks up the new content', async () => {
     const { trip, fake, run, close } = await setup();

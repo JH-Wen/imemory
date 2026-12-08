@@ -54,7 +54,9 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     form.append('sidecarData', await openAsBlob(sidecar), path.basename(sidecar));
   }
 
+  // 响应头到达后读响应体时断流也算网络错误：上传可能已经成功，重试时服务端会按内容查重回 duplicate，不会重复入库
   let response: Response;
+  let text: string;
   try {
     response = await api.fetch(`${api.apiBase}/assets`, {
       method: 'POST',
@@ -62,6 +64,7 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
       body: form,
       signal: AbortSignal.any([signal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]),
     });
+    text = await response.text();
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -70,7 +73,6 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     throw new UploadError(`network error${cause ? ` (${cause})` : ''}`, 'retryable');
   }
 
-  const text = await response.text();
   if (response.status !== 200 && response.status !== 201) {
     let message = text.slice(0, 300);
     try {
@@ -82,6 +84,19 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     throw new UploadError(`HTTP ${response.status}: ${message}`, classify(response.status, message));
   }
 
-  const body = JSON.parse(text) as { id: string; status: AssetMediaStatus };
-  return body;
+  // 没有有效回执（id + 已知状态）就不能算成功：记为可重试，重跑时靠查重对账
+  let body: { id?: unknown; status?: unknown } | undefined;
+  try {
+    body = JSON.parse(text) as typeof body;
+  } catch {
+    body = undefined;
+  }
+  const isKnownStatus = body?.status === AssetMediaStatus.Created || body?.status === AssetMediaStatus.Duplicate;
+  if (typeof body?.id !== 'string' || !body.id || !isKnownStatus) {
+    throw new UploadError(
+      `server accepted the upload but returned no valid receipt: ${text.slice(0, 200)}`,
+      'retryable',
+    );
+  }
+  return { id: body.id, status: body.status as AssetMediaStatus };
 };

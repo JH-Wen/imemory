@@ -28,7 +28,7 @@ just mcp-build
 | `view` 看图                      | `asset.view`                                                                                     |
 | `organize` 整理                  | `asset.update`、`tag.create`、`tag.asset`                                                        |
 | `albums` 相册                    | `album.create`、`album.update`、`albumAsset.create`、`albumAsset.delete`                         |
-| `share` 共享给用户               | `user.read`、`albumUser.create`、`albumUser.delete`                                              |
+| `share` 共享给用户               | `user.read`、`album.read`、`albumUser.create`、`albumUser.update`、`albumUser.delete`                                              |
 | `trash` 回收站                   | `asset.delete`、`userConfig.read`（用来确认回收站开着，读不到就拒绝删除）                        |
 | `import` 导入                    | `asset.upload`、`album.read`、`album.create`、`albumAsset.create`                                |
 | `links` 公开链接（默认关闭）     | `sharedLink.create`、`sharedLink.read`、`sharedLink.delete`                                      |
@@ -96,14 +96,14 @@ Hermes 如果跑在另一台机器（比如 NAS 上的容器）里，把 `imemor
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `whoami`                                                               | 连接、版本、key 权限、启用了哪些工具组；出问题先调它                                                         |
 | `search_smart`                                                         | 按画面内容搜（「海边的烟花」），中日英都行。**只返回最相关的前 N 张**，不是完整清单                          |
-| `search_metadata`                                                      | 按时间、地点、人物、相册、标签、相机、文件名、描述、照片里的文字精确筛选，用 `nextCursor` 翻页拿到全部结果    |
+| `search_metadata`                                                      | 按时间、地点、人物、相册、标签、相机、文件名、描述、照片里的文字精确筛选，用 `nextCursor` 翻页拿到全部结果。默认不含回收站里的照片，`inTrash: true` 只查回收站 |
 | `get_asset`                                                            | 单张详情：EXIF、GPS、人物、标签、所在相册                                                                    |
 | `view_assets`                                                          | 把缩略图（或预览图）给 agent 看，一次最多 8 张。图片会发给模型                                               |
 | `find_people`、`list_tags`、`list_albums`、`get_album`                 | 人物、标签、相册及相册里的照片                                                                               |
 | `update_assets`                                                        | 收藏、归档、评分、描述（仅单张）、拍摄时间（必须带时区）、经纬度                                             |
 | `tag_assets`、`untag_assets`                                           | 打标签（不存在会自动创建，支持 `旅行/日本` 这样的层级）、去掉标签                                            |
 | `create_album`、`update_album`、`album_add_assets`、`album_remove_assets` | 建相册、改名 / 描述、加照片、移出照片（**移出不是删除**）                                                  |
-| `search_users`、`album_share_users`、`album_unshare_user`              | 把相册共享给服务器上的其他用户（默认只读 viewer，需要时显式给 editor）、取消共享                             |
+| `search_users`、`album_share_users`、`album_unshare_user`              | 把相册共享给服务器上的其他用户（默认只读 viewer，需要时显式给 editor；已是成员会改成请求的角色，每个用户单独给结果）、取消共享 |
 | `trash_assets`、`restore_assets`                                       | 移入回收站 / 从回收站恢复。服务端关了回收站（删除会变成永久删除）时直接拒绝。**没有永久删除工具**            |
 | `import_local`、`import_status`、`cancel_import`                       | 从本机导入，见下节                                                                                           |
 | `create_shared_link`、`list_shared_links`、`delete_shared_link`        | 公开链接（默认关闭）。默认 7 天过期、不允许上传、不允许下载、隐藏 EXIF；列表里不显示链接地址和密码           |
@@ -116,7 +116,11 @@ Hermes 如果跑在另一台机器（比如 NAS 上的容器）里，把 `imemor
   每 500 个文件算一次 SHA‑1 并向服务端批量查重 → 新文件 2 个并发上传（带同名 `.xmp` 附属文件）→ 加入相册。
 - **重复导入是安全的**：库里已有的内容（包括外部库里的同一文件）不会再传，但会补进目标相册。
   所以中途失败、被取消、电脑重启后，原样再跑一次就能补齐。
-- 回收站里已有的同一张照片不会重新上传，也不会加进相册，结果里会单独列出，需要的话用 `restore_assets` 恢复。
+- 回收站里已有的同一张照片不会重新上传，也不会加进相册；结果的 `trashedMatches` 列出「本地文件 → 回收站里的资产 ID」，
+  需要的话用 `restore_assets` 恢复后再重跑一次，就会补进相册。
+- 有文件失败或没能加入相册时，状态是 `done_with_errors`，结果里列出具体文件 / 资产和原因；修好后原样重跑即可。
+- 同名 `.xmp` 存在但读不到（或指向导入根目录之外）时，这张照片不会上传、记为失败：
+  否则主文件入库后会被查重跳过，修好 `.xmp` 再重跑也补不回元数据。
 - 拍摄时间、地点由服务端从 EXIF 读取；Live Photo 的照片和视频分别上传，由服务端自动配对。
 - `albumName` 只会匹配**你自己的、没有共享出去的**同名相册，找不到就新建；想放进已共享的相册必须给 `albumId`。
 - `dryRun: true` 只扫描和查重，告诉你会上传多少、会不会新建相册，不做任何修改。

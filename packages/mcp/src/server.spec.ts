@@ -54,6 +54,8 @@ describe('tool registration', () => {
   });
 });
 
+const DEFAULT_SCOPE = { trashedAt: { eq: null }, visibility: { in: ['timeline', 'archive'] } };
+
 describe('search', () => {
   it('search_smart always sends a structured filter (never the deprecated flat fields) and says it is top-N', async () => {
     const fake = new FakeImmich().on('POST', /^\/search\/smart$/, () => ({
@@ -62,7 +64,7 @@ describe('search', () => {
     const { call, close } = await connect(testConfig(), fake);
     const { json } = await call('search_smart', { query: '海边的烟花', limit: 10 });
     const [request] = fake.callsTo('POST', /search\/smart/);
-    expect(request.body).toEqual({ query: '海边的烟花', size: 10, withExif: true, filter: {} });
+    expect(request.body).toEqual({ query: '海边的烟花', size: 10, withExif: true, filter: DEFAULT_SCOPE });
     expect(json.kind).toBe('top-n');
     expect(json.items[0]).toMatchObject({
       id: UUID(1),
@@ -71,6 +73,31 @@ describe('search', () => {
       url: `http://nas.test:2283/photos/${UUID(1)}`,
     });
     expect(json.items[0]).not.toHaveProperty('latitude');
+    await close();
+  });
+
+  it('excludes trashed and hidden assets by default (the structured filter would otherwise return them)', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: { items: [], count: 0, nextCursor: null },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    await call('search_metadata', {});
+    await call('search_metadata', { inTrash: true, visibility: 'archive' });
+    const [plain, trash] = fake.callsTo('POST', /search\/metadata/).map((request) => (request.body as any).filter);
+    expect(plain).toEqual(DEFAULT_SCOPE);
+    expect(trash).toEqual({ trashedAt: { ne: null }, visibility: { eq: 'archive' } });
+    await close();
+  });
+
+  it('escapes % and _ so "contains" never turns into a wildcard that matches unrelated photos', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: { items: [], count: 0, nextCursor: null },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    await call('search_metadata', { fileName: 'IMG_1%', description: String.raw`a\b` });
+    const { filter } = fake.callsTo('POST', /search\/metadata/)[0].body as any;
+    expect(filter.originalFileName).toEqual({ like: String.raw`IMG\_1\%` });
+    expect(filter.description).toEqual({ like: String.raw`a\\b` });
     await close();
   });
 
@@ -101,20 +128,47 @@ describe('search', () => {
     await close();
   });
 
-  it('truncates oversized results instead of flooding the agent context', async () => {
-    const big = Array.from({ length: 200 }, (_, index) =>
-      asset(UUID(index + 1), { originalFileName: `${'x'.repeat(400)}.jpg` }),
-    );
-    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
-      assets: { items: big, count: 200, nextCursor: null },
+  const bigPage = (nextCursor: string | null) => ({
+    assets: {
+      items: Array.from({ length: 200 }, (_, index) =>
+        asset(UUID(index + 1), { originalFileName: `${'x'.repeat(400)}.jpg` }),
+      ),
+      count: 200,
+      nextCursor,
+    },
+  });
+
+  it.each([
+    ['the last page', null],
+    ['a middle page', 'next'],
+  ])(
+    'never drops items from %s of a paginated result (the cursor would skip them forever); asks for a smaller limit instead',
+    async (_, nextCursor) => {
+      const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => bigPage(nextCursor));
+      const { call, close } = await connect(testConfig(), fake);
+      const { json, isError } = await call('search_metadata', { limit: 200, cursor: 'page-3' });
+      expect(isError).toBe(true);
+      expect(json).not.toHaveProperty('items');
+      expect(json).not.toHaveProperty('complete');
+      expect(json.error.suggestedLimit).toBeGreaterThan(0);
+      expect(json.error.suggestedLimit).toBeLessThan(200);
+      expect(json.error.message).toMatch(/same cursor/);
+      await close();
+    },
+  );
+
+  it('truncates oversized non-paginated lists instead of flooding the agent context', async () => {
+    const tags = Array.from({ length: 2000 }, (_, index) => ({
+      id: UUID(index + 1),
+      value: `tag-${'y'.repeat(50)}-${index}`,
     }));
+    const fake = new FakeImmich().on('GET', /^\/tags$/, () => tags);
     const { call, close } = await connect(testConfig(), fake);
-    const { json, result } = await call('search_metadata', { limit: 200 });
+    const { json, result } = await call('list_tags');
     const [text] = result.content;
-    expect(text.type).toBe('text');
     expect(text.type === 'text' ? text.text.length : Infinity).toBeLessThanOrEqual(60_000);
     expect(json.truncated).toBe(true);
-    expect(json.items.length).toBeLessThan(200);
+    expect(json.tags.length).toBeLessThan(2000);
     await close();
   });
 });
@@ -192,6 +246,19 @@ describe('trash', () => {
       await close();
     },
   );
+
+  it.each([
+    ['days missing', { enabled: true }],
+    ['days as a string', { enabled: true, days: '30' }],
+    ['enabled as a string', { enabled: 'true', days: 30 }],
+    ['no trash section at all', undefined],
+  ])('refuses (and deletes nothing) when the trash settings are malformed: %s', async (_, trash) => {
+    const fake = new FakeImmich().on('GET', /^\/config$/, () => ({ trash })).on('DELETE', /^\/assets$/, () => {});
+    const { call, close } = await connect(testConfig(), fake);
+    expect((await call('trash_assets', { ids: [UUID(1)] })).isError).toBe(true);
+    expect(fake.callsTo('DELETE', /^\/assets$/)).toHaveLength(0);
+    await close();
+  });
 
   it('refuses when the trash settings cannot be read', async () => {
     const fake = new FakeImmich()
@@ -296,14 +363,60 @@ describe('albums and sharing', () => {
     ],
   };
 
+  const ownerOnly = { ...album, shared: false, albumUsers: [album.albumUsers[0]] };
+
   it('shares as viewer unless editor is requested explicitly', async () => {
+    let current = ownerOnly;
     const fake = new FakeImmich()
-      .on('PUT', /^\/albums\/[^/]+\/users$/, () => album)
+      .on('GET', /^\/albums\/[^/]+$/, () => current)
+      .on('PUT', /^\/albums\/[^/]+\/users$/, () => {
+        current = album;
+        return album;
+      })
       .on('GET', /^\/users\/me$/, () => ({ id: UUID(7) }));
     const { call, close } = await connect(testConfig(), fake);
     const { json } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: UUID(8) }] });
     expect(fake.callsTo('PUT', /users$/)[0].body).toEqual({ albumUsers: [{ userId: UUID(8), role: 'viewer' }] });
+    expect(json.results).toEqual([{ userId: UUID(8), role: 'viewer', result: 'added' }]);
     expect(json.album).toMatchObject({ owner: 'Me', ownedByMe: true, members: [{ name: 'Mom', role: 'viewer' }] });
+    await close();
+  });
+
+  it('changes the role of an existing member (the server add call would silently keep the old role)', async () => {
+    const asEditor = {
+      ...album,
+      albumUsers: [album.albumUsers[0], { ...album.albumUsers[1], role: 'editor' }],
+    };
+    const fake = new FakeImmich()
+      .on('GET', /^\/albums\/[^/]+$/, () => asEditor)
+      .on('PUT', /^\/albums\/[^/]+\/user\/[^/]+$/, () => {})
+      .on('PUT', /^\/albums\/[^/]+\/users$/, () => asEditor);
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('album_share_users', {
+      albumId: UUID(5),
+      users: [{ userId: UUID(8), role: 'viewer' }],
+    });
+    expect(fake.callsTo('PUT', /\/users$/)).toHaveLength(0);
+    expect(fake.callsTo('PUT', /\/user\//)[0].body).toEqual({ role: 'viewer' });
+    expect(json.results[0].result).toMatch(/roleChanged \(was editor\)/);
+    await close();
+  });
+
+  it('reports per-user results when only some users can be added', async () => {
+    const fake = new FakeImmich()
+      .on('GET', /^\/albums\/[^/]+$/, () => ownerOnly)
+      .on('PUT', /^\/albums\/[^/]+\/users$/, ({ body }) =>
+        (body as any).albumUsers[0].userId === UUID(9) ? { status: 400, body: { message: 'Invalid user' } } : album,
+      );
+    const { call, close } = await connect(testConfig(), fake);
+    const { json, isError } = await call('album_share_users', {
+      albumId: UUID(5),
+      users: [{ userId: UUID(8) }, { userId: UUID(9) }],
+    });
+    expect(isError).toBe(false);
+    expect(json.failed).toBe(1);
+    expect(json.results.map((item: any) => item.result)).toEqual(['added', 'failed']);
+    expect(json.results[1].error).toMatch(/Invalid user/);
     await close();
   });
 
@@ -316,6 +429,54 @@ describe('albums and sharing', () => {
     const { call, close } = await connect(testConfig(), fake);
     const { json } = await call('album_add_assets', { albumId: UUID(5), ids: [UUID(1), UUID(2), UUID(3)] });
     expect(json).toEqual({ added: 1, alreadyInAlbum: 1, failed: { no_permission: [UUID(3)] } });
+    await close();
+  });
+});
+
+describe('tags', () => {
+  it('reports per tag how many photos were newly tagged, already tagged, or refused', async () => {
+    const fake = new FakeImmich()
+      .on('PUT', /^\/tags$/, () => [
+        { id: UUID(41), value: 'Travel' },
+        { id: UUID(42), value: 'Travel/Japan' },
+      ])
+      .on('PUT', /^\/tags\/[^/]+\/assets$/, ({ path: requestPath }) =>
+        requestPath.includes(UUID(41))
+          ? [
+              { id: UUID(1), success: true },
+              { id: UUID(2), success: false, error: 'duplicate' },
+            ]
+          : [
+              { id: UUID(1), success: true },
+              { id: UUID(2), success: false, error: 'no_permission' },
+            ],
+      );
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('tag_assets', { ids: [UUID(1), UUID(2)], tags: ['Travel', 'Travel/Japan'] });
+    expect(json.tags).toEqual([
+      { id: UUID(41), name: 'Travel', tagged: 1, alreadyTagged: 1 },
+      { id: UUID(42), name: 'Travel/Japan', tagged: 1, alreadyTagged: 0, failed: { no_permission: [UUID(2)] } },
+    ]);
+    await close();
+  });
+});
+
+describe('view', () => {
+  it('stops adding images before the whole message gets too large for the client, and lists what was not sent', async () => {
+    const jpeg = new Uint8Array(2.5 * 1024 * 1024);
+    const fake = new FakeImmich().on('GET', /^\/assets\/[^/]+\/thumbnail$/, () => ({
+      raw: jpeg,
+      headers: { 'content-type': 'image/jpeg' },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    const { result } = await call('view_assets', { ids: [UUID(1), UUID(2), UUID(3)], size: 'preview' });
+    const images = result.content.filter((item) => item.type === 'image');
+    const encoded = images.reduce((sum, item) => sum + (item.type === 'image' ? item.data.length : 0), 0);
+    expect(images.length).toBeGreaterThanOrEqual(1);
+    expect(images.length).toBeLessThan(3);
+    expect(encoded).toBeLessThanOrEqual(6 * 1024 * 1024);
+    const note = result.content.at(-1);
+    expect(note?.type === 'text' && note.text).toMatch(new RegExp(`Not sent.*${UUID(3)}`));
     await close();
   });
 });

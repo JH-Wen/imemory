@@ -1,5 +1,5 @@
-import { existsSync, type Stats } from 'node:fs';
-import { opendir, realpath, stat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isInsideRoots } from 'src/config.js';
 
@@ -63,7 +63,8 @@ export const resolveInputPath = async (input: string, roots: string[]) => {
 不跟随指向目录的符号链接 / junction（避免环路和越界）；指向文件的链接解析后仍须在根目录内。
 */
 export async function* scanFiles(inputs: string[], options: ScanOptions, stats: ScanStats): AsyncGenerator<string> {
-  const seen = new Set<string>();
+  // 只有多个输入路径时才可能重叠，单个目录不必为每个文件保留一份路径（几万张照片时省内存）
+  const seen = inputs.length > 1 ? new Set<string>() : undefined;
 
   const isAccepted = (file: string) => {
     const ext = extensionOf(file);
@@ -132,33 +133,40 @@ export async function* scanFiles(inputs: string[], options: ScanOptions, stats: 
           }
         })();
     for await (const file of files) {
-      // 同一文件可能经由多个输入路径到达，只处理一次
-      const key = process.platform === 'win32' ? file.toLowerCase() : file;
-      if (seen.has(key)) {
+      // 同一文件可能经由多个输入路径到达，只处理一次（路径都是 realpath 后的规范形式，逐字比较即可）
+      if (seen?.has(file)) {
         continue;
       }
-
-      seen.add(key);
+      seen?.add(file);
       yield file;
     }
   }
 }
 
-/** 与服务端的优先级一致：photo.jpg.xmp 优先，其次 photo.xmp；附属文件也必须在根目录内 */
-export const findSidecar = async (file: string, roots: string[]) => {
+export type SidecarResult = { path?: string; error?: string };
+
+/**
+与服务端的优先级一致：photo.jpg.xmp 优先，其次 photo.xmp；附属文件也必须在根目录内。
+「没有 sidecar」和「有目录项但读不到 / 指向根目录外」要分开：后者若当成没有，主文件照传之后
+就会被查重跳过，修好 sidecar 再重跑也补不回元数据，所以返回 error 让调用方把这张照片记为失败、留到重跑。
+*/
+export const findSidecar = async (file: string, roots: string[]): Promise<SidecarResult> => {
   const parsed = path.parse(file);
   for (const candidate of [`${file}.xmp`, path.join(parsed.dir, `${parsed.name}.xmp`)]) {
-    if (!existsSync(candidate)) {
+    try {
+      await lstat(candidate);
+    } catch {
       continue;
     }
+    let resolved: string;
     try {
-      const resolved = await realpathNative(candidate);
-      if (isInsideRoots(resolved, roots)) {
-        return resolved;
-      }
+      resolved = await realpathNative(candidate);
     } catch {
-      // 读不到就当没有
+      return { error: `sidecar ${path.basename(candidate)} exists but cannot be read` };
     }
+    return isInsideRoots(resolved, roots)
+      ? { path: resolved }
+      : { error: `sidecar ${path.basename(candidate)} points outside the import roots` };
   }
-  return;
+  return {};
 };

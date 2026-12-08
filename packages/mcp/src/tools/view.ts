@@ -4,7 +4,9 @@ import { defineTool, READ, type ToolContext } from 'src/tools/context.js';
 import { z } from 'zod';
 
 // 单张图片的字节上限：缩略图约几十 KB、预览图通常 < 1 MB；超过就拒绝，免得撑爆 agent 上下文
-const MAX_IMAGE_BYTES = { thumbnail: 1024 * 1024, preview: 4 * 1024 * 1024 };
+const MAX_IMAGE_BYTES = { thumbnail: 1024 * 1024, preview: 3 * 1024 * 1024 };
+// 一次调用里所有图片 base64 后的总字节预算，留足余量低于 MCP 客户端单条消息的默认上限
+const MAX_TOTAL_ENCODED_BYTES = 6 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/webp', 'image/png']);
 
 /** 读响应体时就限制字节数，而不是全部读进内存后再检查 */
@@ -90,14 +92,32 @@ export const registerViewTools = (ctx: ToolContext) => {
     async ({ ids, size }, api): Promise<CallToolResult> => {
       const content: CallToolResult['content'] = [];
       let failures = 0;
+      let encodedBytes = 0;
+      const notSent: string[] = [];
       for (const id of ids) {
+        // 整条 stdio 消息有上限（MCP 客户端默认约 10 MiB）；到预算就停，剩下的让 agent 另行请求，而不是让连接断掉
+        if (encodedBytes >= MAX_TOTAL_ENCODED_BYTES) {
+          notSent.push(id);
+          continue;
+        }
         try {
           const image = await fetchImage(api, id, size);
+          if (encodedBytes + image.data.length > MAX_TOTAL_ENCODED_BYTES && content.length > 0) {
+            notSent.push(id);
+            continue;
+          }
+          encodedBytes += image.data.length;
           content.push({ type: 'text', text: `${id} (${api.assetUrl(id)})` }, { type: 'image', ...image });
         } catch (error) {
           failures++;
           content.push({ type: 'text', text: `${id}: ${describeError(error).message}` });
         }
+      }
+      if (notSent.length > 0) {
+        content.push({
+          type: 'text',
+          text: `Not sent to stay within the message size limit: ${notSent.join(', ')}. Request them in another call (or use size=thumbnail).`,
+        });
       }
       return { content, isError: failures === ids.length ? true : undefined };
     },

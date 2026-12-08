@@ -71,6 +71,10 @@ describe('isInsideRoots', () => {
     expect(isInsideRoots(path.join(photos, 'a', 'b.jpg'), [photos])).toBe(true);
   });
 
+  it('compares real paths exactly: a sibling that differs only in case is not inside (case-sensitive folders on Windows)', () => {
+    expect(isInsideRoots(path.join(root, 'photos', 'a.jpg'), [photos])).toBe(false);
+  });
+
   it('rejects a sibling sharing the same prefix (Photos2 is not inside Photos)', () => {
     expect(isInsideRoots(`${photos}2${path.sep}x.jpg`, [photos])).toBe(false);
     expect(isInsideRoots(root, [photos])).toBe(false);

@@ -74,7 +74,10 @@ export interface ImportJob {
   scan: ScanStats;
   album?: AlbumTarget;
   failures: Array<{ file: string; reason: string }>;
-  warnings: string[];
+  /** 与回收站里的照片内容相同的本地文件（有上限的样本），给 agent 用 restore_assets 恢复 */
+  trashedMatches: Array<{ file: string; assetId: string }>;
+  /** 没能加入相册的资产（有上限的样本） */
+  albumFailures: Array<{ assetId: string; reason: string }>;
   error?: string;
   abort: AbortController;
   done: Promise<void>;
@@ -116,6 +119,8 @@ const runPool = async <T>(items: T[], concurrency: number, worker: (item: T) => 
 
 export class ImportManager {
   private jobs = new Map<string, ImportJob>();
+  // start 的预检是异步的；串行化，保证「检查有没有正在跑的任务」与「登记新任务」之间不会插进另一个 start
+  private startChain: Promise<void> = Promise.resolve();
 
   constructor(private readonly roots: string[]) {}
 
@@ -140,6 +145,18 @@ export class ImportManager {
 
   /** 校验参数、解析相册，然后在后台启动任务；同样的请求正在运行时直接返回那个任务 */
   async start(api: Api, request: ImportRequest): Promise<{ job: ImportJob; reused: boolean }> {
+    const previous = this.startChain;
+    let release!: () => void;
+    this.startChain = new Promise<void>((resolve) => (release = resolve));
+    try {
+      await previous;
+      return await this.startExclusive(api, request);
+    } finally {
+      release();
+    }
+  }
+
+  private async startExclusive(api: Api, request: ImportRequest): Promise<{ job: ImportJob; reused: boolean }> {
     this.prune();
 
     if (request.albumId && request.albumName) {
@@ -160,7 +177,7 @@ export class ImportManager {
     }
 
     const key = JSON.stringify({
-      paths: resolved.map((value) => (process.platform === 'win32' ? value.toLowerCase() : value)).toSorted(),
+      paths: resolved.toSorted(),
       recursive: request.recursive,
       includeHidden: request.includeHidden,
       albumId: request.albumId,
@@ -192,7 +209,8 @@ export class ImportManager {
       scan: { ignored: 0, outsideRoots: 0, unreadable: 0 },
       album,
       failures: [],
-      warnings: [],
+      trashedMatches: [],
+      albumFailures: [],
       abort: new AbortController(),
       done: Promise.resolve(),
     };
@@ -348,6 +366,9 @@ export class ImportManager {
       } else if (result.reason === AssetRejectReason.Duplicate && result.assetId) {
         if (result.isTrashed) {
           job.counts.inTrash++;
+          if (job.trashedMatches.length < MAX_FAILURE_SAMPLES) {
+            job.trashedMatches.push({ file: item.file, assetId: result.assetId });
+          }
         } else {
           job.counts.alreadyInLibrary++;
           albumCandidates.push(result.assetId);
@@ -378,10 +399,15 @@ export class ImportManager {
         this.recordFailure(job, item.file, 'file changed or disappeared during import; run the import again');
         return;
       }
+      // sidecar 存在却读不到时不上传主文件：否则主文件入库后会被查重跳过，修好 sidecar 再重跑也补不回元数据
       const sidecar = await findSidecar(item.file, this.roots);
+      if (sidecar.error) {
+        this.recordFailure(job, item.file, `${sidecar.error}; fix it and run the import again`);
+        return;
+      }
       for (let attempt = 0; ; attempt++) {
         try {
-          const response = await uploadFile(api, { file: item.file, stats: info, sidecar, signal });
+          const response = await uploadFile(api, { file: item.file, stats: info, sidecar: sidecar.path, signal });
           if (response.status === AssetMediaStatus.Duplicate) {
             job.counts.alreadyInLibrary++;
           } else {
@@ -449,8 +475,10 @@ export class ImportManager {
     try {
       albumId = await this.ensureAlbum(api, target, signal);
     } catch (error) {
-      job.counts.albumFailed += assetIds.length;
-      this.warnOnce(job, `Could not create album "${target.name}": ${describeError(error).message}`);
+      const reason = `could not create album "${target.name}": ${describeError(error).message}`;
+      for (const assetId of assetIds) {
+        this.recordAlbumFailure(job, assetId, reason);
+      }
       return;
     }
     for (let start = 0; start < assetIds.length; start += ALBUM_CHUNK) {
@@ -463,20 +491,22 @@ export class ImportManager {
           } else if (result.error === 'duplicate') {
             job.counts.alreadyInAlbum++;
           } else {
-            job.counts.albumFailed++;
-            this.warnOnce(job, `Some photos could not be added to the album (${result.error ?? 'unknown'})`);
+            this.recordAlbumFailure(job, result.id, result.error ?? 'unknown');
           }
         }
       } catch (error) {
-        job.counts.albumFailed += chunk.length;
-        this.warnOnce(job, `Adding photos to the album failed: ${describeError(error).message}`);
+        const reason = describeError(error).message;
+        for (const assetId of chunk) {
+          this.recordAlbumFailure(job, assetId, reason);
+        }
       }
     }
   }
 
-  private warnOnce(job: ImportJob, message: string) {
-    if (!job.warnings.includes(message) && job.warnings.length < MAX_FAILURE_SAMPLES) {
-      job.warnings.push(message);
+  private recordAlbumFailure(job: ImportJob, assetId: string, reason: string) {
+    job.counts.albumFailed++;
+    if (job.albumFailures.length < MAX_FAILURE_SAMPLES) {
+      job.albumFailures.push({ assetId, reason });
     }
   }
 }
@@ -485,9 +515,18 @@ export class ImportManager {
 export const describeJob = (job: ImportJob, api?: Api) => {
   const { counts, scan, album } = job;
   const isFinished = job.phase !== 'scanning';
+  const hasErrors = counts.failed > 0 || counts.albumFailed > 0;
+  let status: string = job.phase;
+  if (job.phase === 'scanning') {
+    status = 'running';
+  } else if (job.phase === 'done' && hasErrors) {
+    status = 'done_with_errors';
+  }
+  // dryRun 时只有确实有照片要入册才会建相册（全在回收站、空目录都不会建）
+  const albumCandidates = counts.wouldUpload + counts.alreadyInLibrary;
   return {
     jobId: job.id,
-    status: job.phase === 'scanning' ? 'running' : job.phase,
+    status,
     dryRun: job.request.dryRun || undefined,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
@@ -507,24 +546,31 @@ export const describeJob = (job: ImportJob, api?: Api) => {
           id: album.id,
           name: album.name,
           created: album.created || undefined,
-          willBeCreated: job.request.dryRun && album.pendingCreate ? true : undefined,
+          willBeCreated: job.request.dryRun && album.pendingCreate && albumCandidates > 0 ? true : undefined,
           url: album.id && api ? api.albumUrl(album.id) : undefined,
           added: counts.addedToAlbum,
           alreadyInAlbum: counts.alreadyInAlbum,
           failed: counts.albumFailed || undefined,
+          failures: job.albumFailures.length > 0 ? job.albumFailures : undefined,
         }
       : undefined,
     failures: job.failures.length > 0 ? job.failures : undefined,
     moreFailures: counts.failed > job.failures.length ? counts.failed - job.failures.length : undefined,
-    warnings: job.warnings.length > 0 ? job.warnings : undefined,
+    trashedMatches: job.trashedMatches.length > 0 ? job.trashedMatches : undefined,
     error: job.error,
     notes: [
       ...(counts.inTrash > 0
         ? [
-            'Some files match photos that are in the trash; they were not re-uploaded or added to the album. Restore them with restore_assets if wanted.',
+            'Some files match photos that are in the trash; they were not re-uploaded or added to the album. ' +
+              'trashedMatches lists their asset IDs: restore them with restore_assets, then run the same import again to add them to the album.',
           ]
         : []),
-      ...(isFinished && (counts.failed > 0 || job.phase !== 'done')
+      ...(counts.albumFailed > 0
+        ? [
+            'Some photos are in the library but could not be added to the album (see album.failures). Fix the cause (e.g. album permission), then run the same import again.',
+          ]
+        : []),
+      ...(isFinished && (hasErrors || job.phase !== 'done')
         ? [
             'Running the same import again is safe: files already in the library are skipped and album membership is completed.',
           ]

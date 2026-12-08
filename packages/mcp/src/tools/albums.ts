@@ -3,12 +3,14 @@ import {
   addUsersToAlbum,
   AlbumUserRole,
   createAlbum,
+  getAlbumInfo,
   removeAssetFromAlbum,
   removeUserFromAlbum,
   searchUsers,
   updateAlbumInfo,
+  updateAlbumUser,
 } from '@immich/sdk';
-import { ToolError } from 'src/api.js';
+import { describeError, ToolError } from 'src/api.js';
 import { summarizeAlbum } from 'src/format.js';
 import {
   defineTool,
@@ -144,8 +146,9 @@ export const registerShareTools = (ctx: ToolContext) => {
     {
       title: 'Share album with users',
       description:
-        'Give other users access to one of your albums. Role viewer can only look; editor can also add photos. ' +
-        'Use explicit user IDs from search_users; if several users match a name, ask which one is meant.',
+        'Give other users access to one of your albums, or change their role. Role viewer can only look; editor can also add photos. ' +
+        'Use explicit user IDs from search_users; if several users match a name, ask which one is meant. ' +
+        'Each user gets their own result (added / roleChanged / unchanged / failed), so a partial failure tells you exactly who has access.',
       input: {
         albumId: z.uuid(),
         users: z.array(shareTarget).min(1).max(20),
@@ -153,11 +156,32 @@ export const registerShareTools = (ctx: ToolContext) => {
       annotations: WRITE,
     },
     async ({ albumId, users }, api) => {
-      const album = await addUsersToAlbum(
-        { id: albumId, addUsersDto: { albumUsers: users.map(({ userId, role }) => ({ userId, role })) } },
-        api.opts,
-      );
-      return { album: summarizeAlbum(album, api, await currentUserId(api)) };
+      // 服务端的批量添加会跳过已是成员的用户（角色不变），中途遇到无效用户又会整体报错但前面的已生效；
+      // 所以逐个处理：已是成员且角色不同就改角色，并给每个用户单独的结果
+      const before = await getAlbumInfo({ id: albumId }, api.opts);
+      const results: Array<{ userId: string; role: string; result: string; error?: string }> = [];
+      for (const { userId, role } of users) {
+        const existing = before.albumUsers.find((member) => member.user.id === userId);
+        try {
+          if (existing?.role === role) {
+            results.push({ userId, role, result: 'unchanged' });
+          } else if (existing) {
+            await updateAlbumUser({ id: albumId, userId, updateAlbumUserDto: { role } }, api.opts);
+            results.push({ userId, role, result: `roleChanged (was ${existing.role})` });
+          } else {
+            await addUsersToAlbum({ id: albumId, addUsersDto: { albumUsers: [{ userId, role }] } }, api.opts);
+            results.push({ userId, role, result: 'added' });
+          }
+        } catch (error) {
+          results.push({ userId, role, result: 'failed', error: describeError(error).message });
+        }
+      }
+      const album = await getAlbumInfo({ id: albumId }, api.opts);
+      return {
+        results,
+        failed: results.filter((item) => item.result === 'failed').length,
+        album: summarizeAlbum(album, api, await currentUserId(api)),
+      };
     },
   );
 

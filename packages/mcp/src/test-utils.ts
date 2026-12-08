@@ -20,6 +20,7 @@ const isReply = (value: unknown): value is { status?: number; body?: unknown; ra
   !!value && typeof value === 'object' && ('status' in value || 'raw' in value);
 
 export class FakeImmich {
+  static readonly NEXT = Symbol('next route');
   readonly calls: FakeRequest[] = [];
   private routes: Array<{ method: string; pattern: RegExp; handler: Handler }> = [];
 
@@ -47,11 +48,20 @@ export class FakeImmich {
     const request: FakeRequest = { method, path, query: url.searchParams, body, form };
     this.calls.push(request);
 
-    const route = this.routes.find((item) => item.method === method && item.pattern.test(path));
-    if (!route) {
+    // 匹配的路由按注册的反序依次尝试；返回 FakeImmich.NEXT 表示交给下一个（用来只在前几次注入故障）
+    let reply: unknown = FakeImmich.NEXT;
+    for (const route of this.routes) {
+      if (route.method !== method || !route.pattern.test(path)) {
+        continue;
+      }
+      reply = await route.handler(request);
+      if (reply !== FakeImmich.NEXT) {
+        break;
+      }
+    }
+    if (reply === FakeImmich.NEXT) {
       return Response.json({ message: `No fake route for ${method} ${path}`, statusCode: 404 }, { status: 404 });
     }
-    const reply = await route.handler(request);
     if (isReply(reply)) {
       if (reply.raw !== undefined) {
         return new Response(reply.raw, {

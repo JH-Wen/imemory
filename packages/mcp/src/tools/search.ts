@@ -45,6 +45,12 @@ export const filterInput = {
   minRating: z.number().int().min(1).max(5).optional(),
   cameraMake: z.string().min(1).optional(),
   cameraModel: z.string().min(1).optional(),
+  inTrash: z
+    .boolean()
+    .default(false)
+    .describe(
+      'false (default) = photos not in the trash; true = only photos in the trash, e.g. to find IDs for restore_assets',
+    ),
 };
 
 type FilterArgs = Partial<{
@@ -64,7 +70,11 @@ type FilterArgs = Partial<{
   fileName: string;
   description: string;
   text: string;
+  inTrash: boolean;
 }>;
+
+/** 服务端把 like 的值直接拼进 ILIKE '%…%'，用户输入里的 % 和 _ 会变成通配符，必须转义（反斜杠是 PostgreSQL 的默认转义符） */
+export const escapeLike = (value: string) => value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);
 
 export const toIsoDateTime = (value: string) => {
   const input = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
@@ -77,7 +87,14 @@ export const toIsoDateTime = (value: string) => {
 
 /** 把工具参数翻译成服务端的结构化 SearchFilter（v3.2 起的新形态，不混用已弃用的平铺字段） */
 export const buildFilter = (args: FilterArgs): SearchFilter => {
-  const filter: SearchFilter = {};
+  // 结构化搜索默认不排除回收站、只排除锁定项，所以这里显式给出与网页时间线一致的默认范围：
+  // 不在回收站、可见性为时间线或归档（排除 Live Photo 的隐藏视频部分）
+  const filter: SearchFilter = {
+    // 服务端的可空日期过滤用 null 表示「没有删除时间」，这里不能换成 undefined
+    // eslint-disable-next-line unicorn/no-null
+    trashedAt: args.inTrash ? { ne: null } : { eq: null },
+    visibility: args.visibility ? { eq: args.visibility } : { in: [AssetVisibility.Timeline, AssetVisibility.Archive] },
+  };
   if (args.takenAfter || args.takenBefore) {
     filter.takenAt = {
       ...(args.takenAfter && { gte: toIsoDateTime(args.takenAfter) }),
@@ -105,9 +122,6 @@ export const buildFilter = (args: FilterArgs): SearchFilter => {
   if (args.favorite !== undefined) {
     filter.isFavorite = { eq: args.favorite };
   }
-  if (args.visibility) {
-    filter.visibility = { eq: args.visibility };
-  }
   if (args.minRating) {
     filter.rating = { gte: args.minRating };
   }
@@ -118,10 +132,10 @@ export const buildFilter = (args: FilterArgs): SearchFilter => {
     filter.model = { eq: args.cameraModel };
   }
   if (args.fileName) {
-    filter.originalFileName = { like: args.fileName };
+    filter.originalFileName = { like: escapeLike(args.fileName) };
   }
   if (args.description) {
-    filter.description = { like: args.description };
+    filter.description = { like: escapeLike(args.description) };
   }
   if (args.text) {
     filter.ocr = { matches: args.text };
@@ -182,6 +196,7 @@ export const registerSearchTools = (ctx: ToolContext) => {
       },
       annotations: READ,
       listKey: 'items',
+      paginated: true,
     },
     async ({ order, limit, cursor, ...filters }, api) => {
       const { assets } = await searchAssets(
@@ -357,6 +372,7 @@ export const registerSearchTools = (ctx: ToolContext) => {
       },
       annotations: READ,
       listKey: 'items',
+      paginated: true,
     },
     async ({ id, limit, cursor }, api) => {
       const album = await getAlbumInfo({ id }, api.opts);
@@ -365,12 +381,14 @@ export const registerSearchTools = (ctx: ToolContext) => {
         album: { ...summarizeAlbum(album, api, userId), createdAt: localTime(album.createdAt) },
       };
       if (limit > 0) {
+        // 与相册的 assetCount 同一口径：不含回收站与隐藏资源
         const { assets } = await searchAssets(
-          { metadataSearchDto: { filter: { albumIds: { any: [id] } }, size: limit, cursor, withExif: true } },
+          { metadataSearchDto: { filter: buildFilter({ albumIds: [id] }), size: limit, cursor, withExif: true } },
           api.opts,
         );
         result.items = assets.items.map((asset) => summarizeAsset(asset, api));
         result.nextCursor = assets.nextCursor ?? undefined;
+        result.complete = !assets.nextCursor;
       }
       return result;
     },

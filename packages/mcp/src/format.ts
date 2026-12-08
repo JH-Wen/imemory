@@ -59,14 +59,39 @@ export const textResult = (text: string): CallToolResult => ({ content: [{ type:
 /**
 把结果序列化成 JSON 文本。若 payload 里有 listKey 指定的数组且超出上限，就从尾部丢弃元素，
 并写明 truncated / returned，让 agent 知道还有没给出来的部分。
+分页结果（paginated）不能截断：服务端的 nextCursor 指向整页之后，丢掉的尾部条目再也翻不到，
+所以改为返回错误，让 agent 用同一个 cursor、更小的 limit 重取这一页。
 */
-export const jsonResult = (payload: Record<string, unknown>, listKey?: string): CallToolResult => {
+export const jsonResult = (
+  payload: Record<string, unknown>,
+  listKey?: string,
+  { paginated = false }: { paginated?: boolean } = {},
+): CallToolResult => {
   let text = JSON.stringify(payload);
   if (text.length <= MAX_TEXT_CHARS || !listKey || !Array.isArray(payload[listKey])) {
     return textResult(text);
   }
 
   const items = payload[listKey] as unknown[];
+  if (paginated) {
+    const suggested = Math.max(1, Math.floor((items.length * MAX_TEXT_CHARS) / text.length / 1.25));
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            error: {
+              message: `This page (${items.length} items) is too large to return without dropping items. Call again with the same cursor and limit=${suggested}.`,
+              retryable: true,
+              suggestedLimit: suggested,
+            },
+          }),
+        },
+      ],
+    };
+  }
+
   let keep = items.length;
   while (keep > 0) {
     keep = Math.floor(keep * 0.8);

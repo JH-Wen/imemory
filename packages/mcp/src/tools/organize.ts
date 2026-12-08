@@ -1,4 +1,4 @@
-import { AssetVisibility, bulkTagAssets, untagAssets, updateAssets, upsertTags } from '@immich/sdk';
+import { AssetVisibility, tagAssets, untagAssets, updateAssets, upsertTags } from '@immich/sdk';
 import { ToolError } from 'src/api.js';
 import { defineTool, idList, summarizeBulk, type ToolContext, WRITE_IDEMPOTENT } from 'src/tools/context.js';
 import { z } from 'zod';
@@ -91,11 +91,22 @@ export const registerOrganizeTools = (ctx: ToolContext) => {
     },
     async ({ ids, tags }, api) => {
       const upserted = await upsertTags({ tagUpsertDto: { tags } }, api.opts);
-      const { count } = await bulkTagAssets(
-        { tagBulkAssetsDto: { assetIds: ids, tagIds: upserted.map((tag) => tag.id) } },
-        api.opts,
-      );
-      return { tags: upserted.map((tag) => ({ id: tag.id, name: tag.value })), newlyTagged: count };
+      // 逐个标签调用，拿到每张照片的结果：区分「新打上」「本来就有」和「无权限」，
+      // 批量接口只返回关联数，无法区分后两者
+      const results = [];
+      for (const tag of upserted) {
+        const items = await tagAssets({ id: tag.id, bulkIdsDto: { ids } }, api.opts);
+        const { succeeded, failed } = summarizeBulk(items);
+        const { duplicate: alreadyTagged = [], ...otherFailures } = failed;
+        results.push({
+          id: tag.id,
+          name: tag.value,
+          tagged: succeeded,
+          alreadyTagged: alreadyTagged.length,
+          failed: Object.keys(otherFailures).length > 0 ? otherFailures : undefined,
+        });
+      }
+      return { tags: results };
     },
   );
 

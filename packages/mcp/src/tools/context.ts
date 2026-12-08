@@ -40,6 +40,8 @@ export interface ToolSpec<S extends Shape> {
   annotations: ToolAnnotations;
   /** 返回值若是普通对象，会用 jsonResult 序列化；listKey 指定可以被截断的数组字段 */
   listKey?: string;
+  /** listKey 是服务端分页的一页：超限时不能截断（否则会漏掉条目），改为让 agent 用更小的 limit 重取 */
+  paginated?: boolean;
 }
 
 const isCallToolResult = (value: HandlerResult): value is CallToolResult =>
@@ -65,7 +67,7 @@ export const defineTool = <S extends Shape>(
     (async (args: z.infer<z.ZodObject<S>>, extra: Extra) => {
       try {
         const result = await handler(args, requireApi(ctx), extra);
-        return isCallToolResult(result) ? result : jsonResult(result, spec.listKey);
+        return isCallToolResult(result) ? result : jsonResult(result, spec.listKey, { paginated: spec.paginated });
       } catch (error) {
         return errorResult(name, error);
       }

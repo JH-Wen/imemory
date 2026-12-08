@@ -124,13 +124,13 @@ export const loadConfig = (env: Env = process.env): Config => {
   return config;
 };
 
-/** 真实路径是否位于某个导入根目录之内（大小写按平台处理，防止同前缀目录如 D:\Photos2 越界） */
-const normalizeCase = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value);
-
-export const isInsideRoots = (realPath: string, roots: string[]) => {
-  const target = normalizeCase(realPath);
-  return roots.some((root) => {
-    const base = normalizeCase(root);
+/**
+真实路径是否位于某个导入根目录之内（防止同前缀目录如 D:\Photos2 越界）。
+两边都是 realpath.native 的结果（Windows 上已是磁盘上的规范大小写），所以按原样逐字比较：
+不做大小写折叠，Windows 开了「区分大小写」的目录里，仅大小写不同的兄弟目录也不会被当成根目录。
+*/
+export const isInsideRoots = (target: string, roots: string[]) => {
+  return roots.some((base) => {
     if (target === base) {
       return true;
     }
