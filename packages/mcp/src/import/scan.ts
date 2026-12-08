@@ -1,5 +1,5 @@
 import type { Stats } from 'node:fs';
-import { lstat, opendir, realpath, stat } from 'node:fs/promises';
+import { lstat, open, opendir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isInsideRoots } from 'src/config.js';
 
@@ -184,9 +184,25 @@ export const findSidecar = async (file: string, roots: string[]): Promise<Sideca
     } catch {
       return { error: `sidecar ${path.basename(candidate)} exists but cannot be read` };
     }
-    return isInsideRoots(resolved, roots)
-      ? { path: resolved }
-      : { error: `sidecar ${path.basename(candidate)} points outside the import roots` };
+    if (!isInsideRoots(resolved, roots)) {
+      return { error: `sidecar ${path.basename(candidate)} points outside the import roots` };
+    }
+    // 路径能解析不代表能读（ACL 可以只拒绝读内容）：真打开一次，预演和正式上传才会得出同样的结论
+    try {
+      const handle = await open(resolved, 'r');
+      let info;
+      try {
+        info = await handle.stat();
+      } finally {
+        await handle.close();
+      }
+      if (!info.isFile()) {
+        return { error: `sidecar ${path.basename(candidate)} is not a regular file` };
+      }
+    } catch (error) {
+      return { error: `sidecar ${path.basename(candidate)} cannot be read (${errorCode(error)})` };
+    }
+    return { path: resolved };
   }
   return {};
 };

@@ -112,7 +112,9 @@ export const registerOrganizeTools = (ctx: ToolContext) => {
           results.push({ id: tag.id, name: tag.value, error: message, retryable });
         }
       }
-      return { tags: results, tagsWithErrors: results.filter((item) => 'error' in item).length || undefined };
+      // 请求本身失败的标签，以及有逐项失败（duplicate 以外）的标签，都算「有问题」
+      const tagsWithErrors = results.filter((item) => 'error' in item || item.failed).length;
+      return { tags: results, tagsWithErrors: tagsWithErrors || undefined };
     },
   );
 

@@ -26,8 +26,9 @@ import { z } from 'zod';
 
 const MAX_IDS = 1000;
 
+// UUID 统一成小写：去重、写前查成员、写后核对都按字符串比较，大小写不一致会把已授权的用户报成失败
 const shareTarget = z.object({
-  userId: z.uuid(),
+  userId: z.uuid().transform((value) => value.toLowerCase()),
   role: z.enum([AlbumUserRole.Viewer, AlbumUserRole.Editor]).default(AlbumUserRole.Viewer),
 });
 
@@ -167,7 +168,7 @@ export const registerShareTools = (ctx: ToolContext) => {
       const before = await getAlbumInfo({ id: albumId }, api.opts);
       const results: Array<{ userId: string; role: string; result: string; error?: string }> = [];
       for (const { userId, role } of users) {
-        const existing = before.albumUsers.find((member) => member.user.id === userId);
+        const existing = before.albumUsers.find((member) => member.user.id.toLowerCase() === userId);
         try {
           if (existing?.role === role) {
             results.push({ userId, role, result: 'unchanged' });
@@ -195,7 +196,7 @@ export const registerShareTools = (ctx: ToolContext) => {
         };
       }
       for (const item of results) {
-        const actual = album.albumUsers.find((member) => member.user.id === item.userId)?.role;
+        const actual = album.albumUsers.find((member) => member.user.id.toLowerCase() === item.userId)?.role;
         if (item.result === 'failed' && actual === item.role) {
           item.result = 'applied (confirmed after the request reported an error)';
           delete item.error;

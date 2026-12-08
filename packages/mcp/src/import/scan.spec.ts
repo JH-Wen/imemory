@@ -2,10 +2,17 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describeJob, type ImportJob } from 'src/import/manager.js';
+import { createApi } from 'src/api.js';
+import { describeJob, type ImportJob, ImportManager } from 'src/import/manager.js';
 import { findSidecar, scanFiles, type ScanStats } from 'src/import/scan.js';
+import { FakeImmich, testConfig } from 'src/test-utils.js';
 
-const failures = vi.hoisted(() => ({ lstat: new Set<string>(), opendir: new Set<string>() }));
+const failures = vi.hoisted(() => ({
+  lstat: new Set<string>(),
+  opendir: new Set<string>(),
+  open: new Set<string>(),
+  onStat: undefined as undefined | ((target: string) => void),
+}));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -17,6 +24,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       failures.lstat.has(target) ? Promise.reject(fail(target)) : actual.lstat(target, ...rest),
     opendir: (target: string, ...rest: never[]) =>
       failures.opendir.has(target) ? Promise.reject(fail(target)) : actual.opendir(target, ...rest),
+    open: (target: string, ...rest: never[]) =>
+      failures.open.has(target) ? Promise.reject(fail(target)) : actual.open(target, ...rest),
+    stat: (target: string, ...rest: never[]) => {
+      failures.onStat?.(target);
+      return actual.stat(target, ...rest);
+    },
   };
 });
 
@@ -32,6 +45,23 @@ describe('findSidecar', () => {
     expect(await findSidecar(photo, [root])).toEqual({
       error: expect.stringMatching(/a\.jpg\.xmp cannot be checked \(EACCES\)/),
     });
+  });
+
+  it('reports a sidecar whose path resolves but whose content cannot be opened (ACL denies read)', async () => {
+    const root = makeRoot();
+    const photo = path.join(root, 'c.jpg');
+    writeFileSync(photo, 'x');
+    writeFileSync(`${photo}.xmp`, '<xmp/>');
+    failures.open.add(`${photo}.xmp`);
+    expect(await findSidecar(photo, [root])).toEqual({ error: expect.stringMatching(/cannot be read \(EACCES\)/) });
+  });
+
+  it('reports a sidecar that is a folder rather than a file', async () => {
+    const root = makeRoot();
+    const photo = path.join(root, 'd.jpg');
+    writeFileSync(photo, 'x');
+    mkdirSync(`${photo}.xmp`);
+    expect(await findSidecar(photo, [root])).toEqual({ error: expect.stringMatching(/not a regular file/) });
   });
 
   it('treats a sidecar that does not exist as no sidecar', async () => {
@@ -55,6 +85,41 @@ describe('scanFiles', () => {
     );
     expect(files).toEqual([path.join(root, 'ok.jpg')]);
     expect(stats.unreadablePaths).toEqual([{ path: locked, reason: 'EACCES' }]);
+  });
+});
+
+describe('dry run cancellation', () => {
+  it('stops checking (and counting) the rest of the batch as soon as it is cancelled', async () => {
+    const root = makeRoot();
+    for (let index = 0; index < 5; index++) {
+      writeFileSync(path.join(root, `p${index}.jpg`), `photo-${index}`);
+    }
+    const fake = new FakeImmich()
+      .on('GET', /^\/server\/media-types$/, () => ({ image: ['.jpg'], video: [], sidecar: ['.xmp'] }))
+      .on('POST', /^\/assets\/bulk-upload-check$/, ({ body }) => ({
+        results: (body as { assets: Array<{ id: string }> }).assets.map(({ id }) => ({ id, action: 'accept' })),
+      }));
+    const api = createApi(testConfig(), fake.fetch)!;
+    const manager = new ImportManager([root]);
+    // 第一次 stat 是 hash 前，第二次是预演里的本地检查：在第一个文件的本地检查时取消
+    const seen = new Map<string, number>();
+    let jobId = '';
+    failures.onStat = (target) => {
+      const count = (seen.get(target) ?? 0) + 1;
+      seen.set(target, count);
+      if (count === 2 && jobId) {
+        manager.cancel(jobId);
+      }
+    };
+    try {
+      const { job } = await manager.start(api, { paths: [root], recursive: true, includeHidden: false, dryRun: true });
+      jobId = job.id;
+      await job.done;
+      expect(job.phase).toBe('cancelled');
+      expect(job.counts.wouldUpload).toBeLessThan(5);
+    } finally {
+      failures.onStat = undefined;
+    }
   });
 });
 

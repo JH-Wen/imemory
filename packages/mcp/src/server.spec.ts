@@ -101,16 +101,43 @@ describe('search', () => {
     await close();
   });
 
-  it('folds full-width wildcards (＿ ％ ＼ ﹪) to half-width before escaping, because the server unaccents both sides', async () => {
+  it('escapes the 6 characters the server unaccents into LIKE metacharacters (＿ ％ ＼ ﹪ ﹨ ∖)', async () => {
     const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
       assets: { items: [], count: 0, nextCursor: null },
     }));
     const { call, close } = await connect(testConfig(), fake);
-    await call('search_metadata', { fileName: '＿％＼﹪' });
+    await call('search_metadata', { fileName: '＿％＼﹪﹨∖' });
     const { filter } = fake.callsTo('POST', /search\/metadata/)[0].body as any;
-    expect(filter.originalFileName).toEqual({ like: String.raw`\_\%\\\%` });
+    expect(filter.originalFileName).toEqual({ like: String.raw`\_\%\\\%\\\\` });
     await close();
   });
+
+  it('leaves every other character untouched, so a literal match such as ① is still found', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: { items: [], count: 0, nextCursor: null },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    await call('search_metadata', { fileName: 'IMG_①ｶ' });
+    const { filter } = fake.callsTo('POST', /search\/metadata/)[0].body as any;
+    expect(filter.originalFileName).toEqual({ like: String.raw`IMG\_①ｶ` });
+    await close();
+  });
+
+  it.each([
+    ['fileName', '́'],
+    ['description', '⃝̀'],
+  ])(
+    'refuses a %s made only of combining marks (the server deletes them and would match the whole library)',
+    async (field, value) => {
+      const fake = new FakeImmich();
+      const { call, close } = await connect(testConfig(), fake);
+      const { isError, json } = await call('search_metadata', { [field]: value });
+      expect(isError).toBe(true);
+      expect(json.error.message).toMatch(/no searchable characters/);
+      expect(fake.calls).toHaveLength(0);
+      await close();
+    },
+  );
 
   it('drops results that do not literally contain the text (defense in depth against other folded wildcards)', async () => {
     const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
@@ -461,6 +488,34 @@ describe('albums and sharing', () => {
     await close();
   });
 
+  it('treats the same UUID in different letter case as the same user', async () => {
+    const fake = new FakeImmich().on('GET', /^\/albums\/[^/]+$/, () => ownerOnly);
+    const { call, close } = await connect(testConfig(), fake);
+    const upper = UUID(8).toUpperCase();
+    const { isError } = await call('album_share_users', {
+      albumId: UUID(5),
+      users: [{ userId: upper, role: 'editor' }, { userId: UUID(8) }],
+    });
+    expect(isError).toBe(true);
+    expect(fake.calls).toHaveLength(0);
+    await close();
+  });
+
+  it('does not report an upper-case user ID as failed when the server lists the member in lower case', async () => {
+    let current: any = ownerOnly;
+    const fake = new FakeImmich()
+      .on('GET', /^\/albums\/[^/]+$/, () => current)
+      .on('PUT', /^\/albums\/[^/]+\/users$/, () => {
+        current = album;
+        return album;
+      });
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: UUID(8).toUpperCase() }] });
+    expect(json.failed).toBe(0);
+    expect(json.results[0]).toMatchObject({ userId: UUID(8), result: 'added' });
+    await close();
+  });
+
   it('trusts the actual membership when a write reports an error but was applied (lost response)', async () => {
     let current: any = ownerOnly;
     const fake = new FakeImmich()
@@ -567,6 +622,8 @@ describe('tags', () => {
         failed: { no_permission: { count: 1, ids: [UUID(2)] } },
       },
     ]);
+    // 逐资产失败（no_permission）也要反映到汇总里，already-tagged（duplicate）不算
+    expect(json.tagsWithErrors).toBe(1);
     await close();
   });
 

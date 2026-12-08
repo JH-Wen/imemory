@@ -386,7 +386,11 @@ export class ImportManager {
     if (job.request.dryRun) {
       // 预演也做与正式上传相同的本地检查（文件未变、sidecar 可读且在根目录内），预测才与实际一致
       for (const item of toUpload) {
-        if (await this.checkLocal(job, item)) {
+        if (signal.aborted) {
+          return;
+        }
+        const checked = await this.checkLocal(job, item);
+        if (checked && !signal.aborted) {
           job.counts.wouldUpload++;
         }
       }

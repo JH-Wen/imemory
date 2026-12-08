@@ -74,9 +74,28 @@ type FilterArgs = Partial<{
 }>;
 
 /** 服务端把 like 的值直接拼进 ILIKE '%…%'，用户输入里的 % 和 _ 会变成通配符，必须转义（反斜杠是 PostgreSQL 的默认转义符） */
-// 服务端还会先对两边做 f_unaccent()，它会把全角的 ＿ ％ ＼（以及 ﹪ ﹨ 等）折叠成半角，
-// 所以先做 NFKC 归一化把这些字符变成半角，再转义；只转义半角会漏掉全角通配符。
-export const escapeLike = (value: string) => value.normalize('NFKC').replaceAll(/[\\%_]/g, (char) => `\\${char}`);
+// 服务端还会先对两边做 f_unaccent()。按数据库里的 unaccent 规则逐字核对过（v3.4.2 的 postgres 镜像，
+// 全部 Unicode 码位），会被折叠成 LIKE 元字符的只有下面 6 个；只改写它们，其他字符原样保留
+// （整段 NFKC 会把 ① 改成 1，反而搜不到字面完全匹配的文件名）。
+const FOLDS_TO_LIKE_META: Record<string, string> = {
+  '∖': '\\',
+  '﹨': '\\',
+  '﹪': '%',
+  '％': '%',
+  '＼': '\\',
+  '＿': '_',
+};
+export const escapeLike = (value: string) =>
+  value.replaceAll(/[\\%_∖﹨﹪％＼＿]/g, (char) => `\\${FOLDS_TO_LIKE_META[char] ?? char}`);
+
+// f_unaccent 会把组合附加符号（U+0300–0362、U+20DD–20E4，同样逐字核对过）删成空串；
+// 只由这类字符组成的查询到了服务端就是空的「包含」，会匹配整库，必须在发请求前拒绝
+const requireSearchableText = (field: string, value: string) => {
+  if (value.replaceAll(/\p{M}/gu, '').length === 0) {
+    throw new ToolError(`${field} contains no searchable characters (only combining marks); nothing was searched`);
+  }
+  return value;
+};
 
 /** 宽松的「包含」判断：NFKC + 去掉附加符号 + 小写，近似服务端 f_unaccent + ILIKE 的语义 */
 const looseText = (value: string) => value.normalize('NFKC').normalize('NFD').replaceAll(/\p{M}/gu, '').toLowerCase();
@@ -139,10 +158,10 @@ export const buildFilter = (args: FilterArgs): SearchFilter => {
     filter.model = { eq: args.cameraModel };
   }
   if (args.fileName) {
-    filter.originalFileName = { like: escapeLike(args.fileName) };
+    filter.originalFileName = { like: escapeLike(requireSearchableText('fileName', args.fileName)) };
   }
   if (args.description) {
-    filter.description = { like: escapeLike(args.description) };
+    filter.description = { like: escapeLike(requireSearchableText('description', args.description)) };
   }
   if (args.text) {
     filter.ocr = { matches: args.text };
