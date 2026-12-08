@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { lstat, open, opendir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isInsideRoots } from 'src/config.js';
@@ -187,9 +187,18 @@ export const findSidecar = async (file: string, roots: string[]): Promise<Sideca
     if (!isInsideRoots(resolved, roots)) {
       return { error: `sidecar ${path.basename(candidate)} points outside the import roots` };
     }
-    // 路径能解析不代表能读（ACL 可以只拒绝读内容）：真打开一次，预演和正式上传才会得出同样的结论
+    // 路径能解析不代表能读（ACL 可以只拒绝读内容）：真打开一次，预演和正式上传才会得出同样的结论。
+    // 打开前先确认是普通文件：Linux 上没有写端的命名管道（FIFO）会让 open 永远等下去，导入就卡死、取消也没用；
+    // POSIX 上再加 O_NONBLOCK 兜底（检查与打开之间被换成 FIFO 也不会阻塞），打开后用句柄再核对一次类型。
     try {
-      const handle = await open(resolved, 'r');
+      const before = await stat(resolved);
+      if (!before.isFile()) {
+        return { error: `sidecar ${path.basename(candidate)} is not a regular file` };
+      }
+      const handle = await open(
+        resolved,
+        process.platform === 'win32' ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NONBLOCK,
+      );
       let info;
       try {
         info = await handle.stat();

@@ -123,6 +123,17 @@ describe('search', () => {
     await close();
   });
 
+  it('still searches for a combining mark the server keeps (e.g. the Japanese voiced sound mark U+3099)', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: { items: [], count: 0, nextCursor: null },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    const { isError } = await call('search_metadata', { fileName: '゙' });
+    expect(isError).toBe(false);
+    expect((fake.callsTo('POST', /search\/metadata/)[0].body as any).filter.originalFileName).toEqual({ like: '゙' });
+    await close();
+  });
+
   it.each([
     ['fileName', '́'],
     ['description', '⃝̀'],
@@ -488,13 +499,15 @@ describe('albums and sharing', () => {
     await close();
   });
 
+  // 这两条必须用含 a–f 的 UUID：UUID(n) 全是数字，转大写后不变，测不到大小写处理
+  const LETTER_ID = 'abcdef12-3456-4abc-8def-0123456789ab';
+
   it('treats the same UUID in different letter case as the same user', async () => {
     const fake = new FakeImmich().on('GET', /^\/albums\/[^/]+$/, () => ownerOnly);
     const { call, close } = await connect(testConfig(), fake);
-    const upper = UUID(8).toUpperCase();
     const { isError } = await call('album_share_users', {
       albumId: UUID(5),
-      users: [{ userId: upper, role: 'editor' }, { userId: UUID(8) }],
+      users: [{ userId: LETTER_ID.toUpperCase(), role: 'editor' }, { userId: LETTER_ID }],
     });
     expect(isError).toBe(true);
     expect(fake.calls).toHaveLength(0);
@@ -502,17 +515,24 @@ describe('albums and sharing', () => {
   });
 
   it('does not report an upper-case user ID as failed when the server lists the member in lower case', async () => {
+    const withLetterMember = {
+      ...album,
+      albumUsers: [album.albumUsers[0], { role: 'viewer', user: { id: LETTER_ID, name: 'Dad', email: 'dad@test' } }],
+    };
     let current: any = ownerOnly;
     const fake = new FakeImmich()
       .on('GET', /^\/albums\/[^/]+$/, () => current)
       .on('PUT', /^\/albums\/[^/]+\/users$/, () => {
-        current = album;
-        return album;
+        current = withLetterMember;
+        return withLetterMember;
       });
     const { call, close } = await connect(testConfig(), fake);
-    const { json } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: UUID(8).toUpperCase() }] });
+    const upper = LETTER_ID.toUpperCase();
+    expect(upper).not.toBe(LETTER_ID);
+    const { json } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: upper }] });
+    expect(fake.callsTo('PUT', /users$/)[0].body).toEqual({ albumUsers: [{ userId: LETTER_ID, role: 'viewer' }] });
     expect(json.failed).toBe(0);
-    expect(json.results[0]).toMatchObject({ userId: UUID(8), result: 'added' });
+    expect(json.results[0]).toMatchObject({ userId: LETTER_ID, result: 'added' });
     await close();
   });
 

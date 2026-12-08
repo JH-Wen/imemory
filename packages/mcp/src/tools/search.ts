@@ -88,10 +88,12 @@ const FOLDS_TO_LIKE_META: Record<string, string> = {
 export const escapeLike = (value: string) =>
   value.replaceAll(/[\\%_∖﹨﹪％＼＿]/g, (char) => `\\${FOLDS_TO_LIKE_META[char] ?? char}`);
 
-// f_unaccent 会把组合附加符号（U+0300–0362、U+20DD–20E4，同样逐字核对过）删成空串；
-// 只由这类字符组成的查询到了服务端就是空的「包含」，会匹配整库，必须在发请求前拒绝
+// f_unaccent 会把这 106 个码位删成空串（U+0300–0362、U+20DD–20E0、U+20E2–20E4，同样逐字核对过，
+// 补充平面没有）；只由它们组成的查询到了服务端就是空的「包含」，会匹配整库，必须在发请求前拒绝。
+// 只认这张精确的表：其他附加符号（如日文的组合浊点 U+3099）服务端能按字面匹配，不能误拒。
+const DELETED_BY_UNACCENT = /[̀-͢⃝-⃠⃢-⃤]/g;
 const requireSearchableText = (field: string, value: string) => {
-  if (value.replaceAll(/\p{M}/gu, '').length === 0) {
+  if (value.replaceAll(DELETED_BY_UNACCENT, '').length === 0) {
     throw new ToolError(`${field} contains no searchable characters (only combining marks); nothing was searched`);
   }
   return value;

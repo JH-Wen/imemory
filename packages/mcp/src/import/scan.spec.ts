@@ -11,6 +11,8 @@ const failures = vi.hoisted(() => ({
   lstat: new Set<string>(),
   opendir: new Set<string>(),
   open: new Set<string>(),
+  notFile: new Set<string>(),
+  opened: [] as string[],
   onStat: undefined as undefined | ((target: string) => void),
 }));
 
@@ -24,11 +26,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       failures.lstat.has(target) ? Promise.reject(fail(target)) : actual.lstat(target, ...rest),
     opendir: (target: string, ...rest: never[]) =>
       failures.opendir.has(target) ? Promise.reject(fail(target)) : actual.opendir(target, ...rest),
-    open: (target: string, ...rest: never[]) =>
-      failures.open.has(target) ? Promise.reject(fail(target)) : actual.open(target, ...rest),
-    stat: (target: string, ...rest: never[]) => {
+    open: (target: string, ...rest: never[]) => {
+      failures.opened.push(target);
+      return failures.open.has(target) ? Promise.reject(fail(target)) : actual.open(target, ...rest);
+    },
+    stat: async (target: string, ...rest: never[]) => {
       failures.onStat?.(target);
-      return actual.stat(target, ...rest);
+      const info = await actual.stat(target, ...rest);
+      // 模拟 Linux 上的命名管道（FIFO）等非普通文件：Windows 上建不出 FIFO
+      return failures.notFile.has(target) ? Object.assign(info, { isFile: () => false }) : info;
     },
   };
 });
@@ -62,6 +68,16 @@ describe('findSidecar', () => {
     writeFileSync(photo, 'x');
     mkdirSync(`${photo}.xmp`);
     expect(await findSidecar(photo, [root])).toEqual({ error: expect.stringMatching(/not a regular file/) });
+  });
+
+  it('never opens a sidecar that is not a regular file (a FIFO without a writer would block open forever)', async () => {
+    const root = makeRoot();
+    const photo = path.join(root, 'e.jpg');
+    writeFileSync(photo, 'x');
+    writeFileSync(`${photo}.xmp`, '<xmp/>');
+    failures.notFile.add(`${photo}.xmp`);
+    expect(await findSidecar(photo, [root])).toEqual({ error: expect.stringMatching(/not a regular file/) });
+    expect(failures.opened).not.toContain(`${photo}.xmp`);
   });
 
   it('treats a sidecar that does not exist as no sidecar', async () => {
@@ -116,7 +132,14 @@ describe('dry run cancellation', () => {
       jobId = job.id;
       await job.done;
       expect(job.phase).toBe('cancelled');
-      expect(job.counts.wouldUpload).toBeLessThan(5);
+      // 取消发生在第一张的本地检查中：这一张不能再计入，其余四张也不能再做本地检查
+      expect(job.counts.wouldUpload).toBe(0);
+      expect(
+        seen
+          .values()
+          .filter((count) => count >= 2)
+          .toArray(),
+      ).toHaveLength(1);
     } finally {
       failures.onStat = undefined;
     }
