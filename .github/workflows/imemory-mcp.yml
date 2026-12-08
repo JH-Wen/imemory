@@ -1,0 +1,76 @@
+# imemory 自己的 MCP server（packages/mcp）的检查：lint、类型、单测、打包与产物冒烟测试。
+# 上游的 test.yml 只按路径筛选上游的包，新包不会自动被测，所以单独建这份，不动上游文件。
+# packages/sdk 或锁文件变化时也要跑：MCP 直接依赖 SDK 生成的类型与接口路径，合并上游后最先在这里暴露不兼容。
+# Windows 也跑一遍：导入时的路径边界、junction、大小写都是 Windows 特有的。
+name: imemory mcp
+
+on:
+  pull_request:
+    paths:
+      - 'packages/mcp/**'
+      - 'packages/sdk/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/imemory-mcp.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/mcp/**'
+      - 'packages/sdk/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/imemory-mcp.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  test:
+    name: MCP (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise
+        uses: immich-app/devtools/actions/use-mise@caac7f7e4298458a14238959504f411fc6cc7f06 # use-mise-action-v3.2.3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @imemory/mcp...
+
+      - name: Build @immich/sdk
+        run: pnpm --filter @immich/sdk build
+
+      - name: Lint & format
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: packages/mcp
+        run: |
+          pnpm lint
+          pnpm format
+
+      - name: Type check
+        working-directory: packages/mcp
+        run: pnpm check
+
+      - name: Unit tests
+        working-directory: packages/mcp
+        run: pnpm test --run
+
+      - name: Build & smoke test the standalone bundle
+        working-directory: packages/mcp
+        run: |
+          pnpm build
+          pnpm smoke
