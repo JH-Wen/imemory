@@ -101,8 +101,10 @@ const SAME_ROW_PENALTY = 3;
 const TARGET_WEIGHT = 4;
 /** 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。 */
 const EXTRA_ROW_COST = 2;
-// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹五六百步就够，只是给最坏情况（很多城市叠在一点）兜底。
-const SEARCH_BUDGET = 4000;
+// 搜索步数：每试一种行数最多走 ROW_BUDGET 步，一次布局总共最多 SEARCH_BUDGET 步。正常的足迹五六百步就够；
+// 每种行数各有份额，是为了不让一种注定排不下的行数把预算用光、连后面排得下的行数都试不了。
+const ROW_BUDGET = 1500;
+const SEARCH_BUDGET = 12_000;
 
 type Frame = { width: number; top: number; bottom: number; rows: number };
 
@@ -251,22 +253,31 @@ const targetsOf = (cities: FootprintCity[], w: number[], width: number) => {
 function solve(cities: FootprintCity[], w: number[], width: number, base: number) {
   const { tx, ty } = targetsOf(cities, w, width);
   const baseRows = frameOf(width, base).rows;
-  const budget = { steps: SEARCH_BUDGET };
+  let left = SEARCH_BUDGET;
   // 一行最多放得下几座：最窄的几个标签挨着排。行数 × 这个数都装不下所有城市的，不用搜就知道无解。
   const perRow = Math.max(1, fitInRow(w, width));
-  const hopeless = (rows: number) => rows * perRow < cities.length;
+  const attempt = (rows: number) => {
+    if (rows * perRow < cities.length || left <= 0) {
+      return null;
+    }
+    const budget = { steps: Math.min(ROW_BUDGET, left) };
+    const start = budget.steps;
+    const result = planRows(cities, w, tx, ty, width, rows, budget);
+    left -= start - Math.max(0, budget.steps);
+    return result;
+  };
   let first = baseRows;
-  let found = hopeless(first) ? null : planRows(cities, w, tx, ty, width, first, budget);
+  let found = attempt(first);
   while (!found && first < cities.length) {
     first++;
-    found = hopeless(first) ? null : planRows(cities, w, tx, ty, width, first, budget);
+    found = attempt(first);
   }
   let best = { rows: first, plan: found?.plan ?? stair(cities), total: Infinity };
   if (found) {
     best.total = found.cost + EXTRA_ROW_COST * (first - baseRows);
   }
   for (let rows = first + 1; rows <= Math.min(cities.length, first + 2); rows++) {
-    const option = hopeless(rows) ? null : planRows(cities, w, tx, ty, width, rows, budget);
+    const option = attempt(rows);
     const total = option ? option.cost + EXTRA_ROW_COST * (rows - baseRows) : Infinity;
     if (total < best.total) {
       best = { rows, plan: option!.plan, total };
@@ -308,16 +319,17 @@ export function footprintPlan(
   width: number,
   base: number,
   widths?: number[],
-): { height: number; positions: Point[] } {
+): { height: number; positions: Point[]; widths: number[] } {
   if (cities.length === 0) {
-    return { height: base, positions: [] };
+    return { height: base, positions: [], widths: [] };
   }
-  const w = widths ?? cities.map(() => NODE.width);
+  // 比画布（减去两侧留白）还宽的标签收窄到画布宽：布局和渲染都用这个宽度（返回的 widths），名字过长时由渲染截断
+  const w = (widths ?? cities.map(() => NODE.width)).map((value) => Math.min(value, Math.max(1, width - 12)));
   const { rows, plan, tx } = solve(cities, w, width, base);
   const height = rows <= frameOf(width, base).rows ? base : rows * NODE.height + 6;
   const frame = frameOf(width, height);
   const step = rows === 1 ? 0 : (frame.bottom - frame.top) / (rows - 1);
-  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里，至少不出错
+  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里（标签已收窄到放得下）
   const xs =
     placeColumns(
       cities,
@@ -329,6 +341,7 @@ export function footprintPlan(
     ) ?? tx.map((x, i) => Math.min(Math.max(w[i] / 2 + 6, width - w[i] / 2 - 6), Math.max(w[i] / 2 + 6, x)));
   return {
     height,
+    widths: w,
     positions: cities.map((_, i) => ({
       x: xs[i],
       y: rows === 1 ? (frame.top + frame.bottom) / 2 : frame.top + plan[i] * step,

@@ -81,6 +81,7 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
   try {
     final dto = await ref.read(apiServiceProvider).mapApi.getFootprint(language: language);
     if (dto != null) {
+      final labels = imPlaceLabelsOf(dto);
       return ImFootprintData(
         regions: [
           for (final region in dto.regions)
@@ -97,8 +98,8 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
               ],
             ),
         ],
-        placeNames: {for (final place in dto.places) place.city: place.name},
-        placeRegions: imPlaceRegionsOf(dto),
+        placeNames: labels.names,
+        placeRegions: labels.regions,
       );
     }
   } catch (_) {
@@ -107,29 +108,36 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
   return ImFootprintData(regions: local);
 });
 
-/// 地点墙每个城市归哪个区域。地点墙只放本人的照片，所以先按足迹（只算本人）里各区域的成员定，同一原名落在
-/// 几个区域时取张数最多的；不能用 places[] 的区域——它把时间线伙伴的照片也算进去了，伙伴在和歌山拍的 50 张
-/// Minato 会把本人东京的 Minato 拉到和歌山。足迹里没有的城市才退回 places[] 的区域；旧服务端不给区域时为空。
+/// 地点墙每个城市的显示名和所属区域。地点墙只放本人的照片，所以先按足迹（只算本人）里各区域的成员定：
+/// 同一原名落在几个区域时取张数最多的（平票取区域 key 小的，与服务端、网页端一致），名字也用那个成员的译名。
+/// 不能直接用 places[]——它把时间线伙伴的照片也算进去了，伙伴在和歌山拍的 50 张 Minato 会把本人东京的
+/// Minato 拉到和歌山、名字也变成「湊」。足迹里没有的城市才退回 places[]；旧服务端不给区域时 regions 为空。
 @visibleForTesting
-Map<String, ImPlaceRegion> imPlaceRegionsOf(ImemoryFootprintResponseDto dto) {
-  final result = <String, ImPlaceRegion>{};
+({Map<String, String> names, Map<String, ImPlaceRegion> regions}) imPlaceLabelsOf(ImemoryFootprintResponseDto dto) {
+  final names = <String, String>{};
+  final regions = <String, ImPlaceRegion>{};
   for (final place in dto.places) {
+    names[place.city] = place.name;
     final key = place.regionKey.orElse(null);
     final name = place.regionName.orElse(null);
     if (key != null && name != null) {
-      result[place.city] = ImPlaceRegion(key: key, name: name);
+      regions[place.city] = ImPlaceRegion(key: key, name: name);
     }
   }
-  final most = <String, int>{};
+  final best = <String, (int, String)>{};
   for (final region in dto.regions) {
     for (final member in region.places) {
-      if (member.count > (most[member.city] ?? -1)) {
-        most[member.city] = member.count;
-        result[member.city] = ImPlaceRegion(key: region.key, name: region.name);
+      final current = best[member.city];
+      if (current != null &&
+          !(member.count > current.$1 || (member.count == current.$1 && region.key.compareTo(current.$2) < 0))) {
+        continue;
       }
+      best[member.city] = (member.count, region.key);
+      names[member.city] = member.name;
+      regions[member.city] = ImPlaceRegion(key: region.key, name: region.name);
     }
   }
-  return result;
+  return (names: names, regions: regions);
 }
 
 final _localFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>>((ref) {

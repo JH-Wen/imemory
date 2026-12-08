@@ -75,11 +75,13 @@
   };
 
   const stops = $derived(footprintStops(cities));
-  const widths = $derived(stops.map((stop) => nodeWidth(stop.name, stop.count, measure)));
+  const measured = $derived(stops.map((stop) => nodeWidth(stop.name, stop.count, measure)));
   // 高度与位置一起算：窄屏上要多分几行才能把南北关系摆对时，画布会加高。
-  const plan = $derived(width > 0 ? footprintPlan(stops, width, BASE_HEIGHT, widths) : undefined);
+  const plan = $derived(width > 0 ? footprintPlan(stops, width, BASE_HEIGHT, measured) : undefined);
   const canvasHeight = $derived(plan?.height ?? BASE_HEIGHT);
   const positions = $derived(plan?.positions ?? []);
+  // 画布比名字还窄时布局会把标签收窄，渲染用同一个宽度
+  const widths = $derived(plan?.widths ?? measured);
   const selectedRegion = $derived(stops.find((stop) => stop.key === selected));
   const total = $derived(cities.reduce((sum, city) => sum + city.count, 0));
 

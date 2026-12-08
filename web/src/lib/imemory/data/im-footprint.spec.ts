@@ -139,15 +139,28 @@ describe('footprintPlan', () => {
     expect(Math.abs(a.x - b.x) >= NODE.width - 1 || Math.abs(a.y - b.y) >= NODE.height - 1).toBe(true);
   });
 
-  it('回归：画布比两个标签还窄时不抛错，节点仍在画布里', () => {
-    // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，跨行的东西先后也放不下，曾在读横坐标时抛错。
+  it('回归：画布比两个标签还窄时不抛错，标签（必要时收窄）不出画布', () => {
+    // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，跨行的东西先后也放不下，曾在读横坐标时抛错；
+    // 142 宽时标签比可用宽度还宽，曾越出右边界 4px。
     const cities = [city('A', 35, 139), city('B', 35.5, 140)];
-    const { positions } = footprintPlan(cities, 152, 196, [140, 140]);
-    for (const p of positions) {
-      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
-      expect(p.x - 70).toBeGreaterThanOrEqual(5.5);
-      expect(p.x + 70).toBeLessThanOrEqual(152 - 5.5);
+    for (const width of [152, 142, 100]) {
+      const { positions, widths } = footprintPlan(cities, width, 196, [140, 140]);
+      for (const [i, p] of positions.entries()) {
+        expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+        expect(p.x - widths[i] / 2, String(width)).toBeGreaterThanOrEqual(5.5);
+        expect(p.x + widths[i] / 2, String(width)).toBeLessThanOrEqual(width - 5.5);
+      }
     }
+  });
+
+  it('回归：注定排不下的行数不会用光预算，后面排得下的行数照样找得到', () => {
+    // 350×196、十个 100 宽标签：4 行搜满预算后，曾连 5 行的可行方案都没机会试，退成一城一行（466 高）。
+    const cities = Array.from({ length: FOOTPRINT_MAX_CITIES }, (_, i) =>
+      city(`c${i}`, 35 + 0.025 * i, 139 + 0.22 * i),
+    );
+    const widths = cities.map(() => 100);
+    const { height } = expectSound(cities, 350, 196, widths);
+    expect(height).toBeLessThanOrEqual(196 + NODE.height);
   });
 
   it('回归：一行明显只放得下一个时不白搜，很快算完', () => {

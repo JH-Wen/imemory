@@ -192,19 +192,25 @@ void main() {
       expect(watch.elapsedMilliseconds, lessThan(1000));
     });
 
-    test('回归：画布比两个标签还窄时不抛错，节点仍在画布里', () {
-      // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，跨行的东西先后也放不下，曾在取横坐标时强制解包抛错。
-      final positions = imFootprintPlan(
-        [city('A', 35, 139), city('B', 35.5, 140)],
-        152,
-        196,
-        widths: [140, 140],
-      ).positions;
-      for (final p in positions) {
-        expect(p.dx.isFinite && p.dy.isFinite, isTrue);
-        expect(p.dx - 70, greaterThanOrEqualTo(5.5));
-        expect(p.dx + 70, lessThanOrEqualTo(152 - 5.5));
+    test('回归：画布比两个标签还窄时不抛错，标签（必要时收窄）不出画布', () {
+      // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，曾在取横坐标时强制解包抛错；
+      // 142 宽时标签比可用宽度还宽，曾越出右边界 4px。
+      for (final width in [152.0, 142.0, 100.0]) {
+        final plan = imFootprintPlan([city('A', 35, 139), city('B', 35.5, 140)], width, 196, widths: [140, 140]);
+        for (var i = 0; i < plan.positions.length; i++) {
+          final p = plan.positions[i];
+          expect(p.dx.isFinite && p.dy.isFinite, isTrue);
+          expect(p.dx - plan.widths[i] / 2, greaterThanOrEqualTo(5.5), reason: '$width');
+          expect(p.dx + plan.widths[i] / 2, lessThanOrEqualTo(width - 5.5), reason: '$width');
+        }
       }
+    });
+
+    test('回归：注定排不下的行数不会用光预算，后面排得下的行数照样找得到', () {
+      // 350×196、十个 100 宽标签：4 行搜满预算后，曾连 5 行的可行方案都没机会试，退成一城一行（466 高）。
+      final cities = [for (var i = 0; i < imFootprintMaxCities; i++) city('c$i', 35 + 0.025 * i, 139 + 0.22 * i)];
+      final plan = expectSound(cities, 350, 196, List<double>.filled(cities.length, 100));
+      expect(plan.height, lessThanOrEqualTo(196 + 46));
     });
 
     test('回归：一行明显只放得下一个时不白搜，很快算完', () {

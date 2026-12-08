@@ -122,10 +122,12 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final scaler = MediaQuery.textScalerOf(context);
-                final widths = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
+                final measured = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
                 // 高度与位置一起算：窄屏上要多分几行才能把南北关系摆对时，画布会加高。
-                final plan = imFootprintPlan(stops, constraints.maxWidth, _canvasHeight, widths: widths);
+                final plan = imFootprintPlan(stops, constraints.maxWidth, _canvasHeight, widths: measured);
                 final positions = plan.positions;
+                // 画布比名字还窄时布局会把标签收窄，渲染用同一个宽度
+                final widths = plan.widths;
                 return SizedBox(
                   height: plan.height,
                   child: GestureDetector(
@@ -196,11 +198,13 @@ const double _targetWeight = 4;
 /// 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。
 const double _extraRowCost = 2;
 
-/// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹五六百步就够，只是给最坏情况（很多城市叠在一点）兜底。
-const int _searchBudget = 4000;
+/// 搜索步数：每试一种行数最多走 [_rowBudget] 步，一次布局总共最多 [_searchBudget] 步。正常的足迹五六百步就够；
+/// 每种行数各有份额，是为了不让一种注定排不下的行数把预算用光、连后面排得下的行数都试不了。
+const int _rowBudget = 1500;
+const int _searchBudget = 12000;
 
 /// 星图的高度与每座城市邮戳的圆心。
-typedef ImFootprintPlan = ({double height, List<Offset> positions});
+typedef ImFootprintPlan = ({double height, List<Offset> positions, List<double> widths});
 
 /// 星图的高度与每座城市邮戳的圆心（与 [cities] 一一对应）。[base] 是默认高度。
 ///
@@ -212,15 +216,19 @@ typedef ImFootprintPlan = ({double height, List<Offset> positions});
 /// [widths] 是每个节点的实际宽度（按名字量出来的，见 [imFootprintNodeWidth]）；不传时都按默认宽度。
 ImFootprintPlan imFootprintPlan(List<ImFootprintCity> cities, double width, double base, {List<double>? widths}) {
   if (cities.isEmpty) {
-    return (height: base, positions: const <Offset>[]);
+    return (height: base, positions: const <Offset>[], widths: const <double>[]);
   }
-  final w = widths ?? List<double>.filled(cities.length, _node.width);
+  // 比画布（减去两侧留白）还宽的标签收窄到画布宽：布局和渲染都用这个宽度（返回的 widths），名字过长时由渲染截断。
+  final w = [
+    for (final value in widths ?? List<double>.filled(cities.length, _node.width))
+      math.min(value, math.max(1.0, width - 12)),
+  ];
   final solved = _solve(cities, w, width, base);
   final rows = solved.rows;
   final height = rows <= _Frame.of(base).rows ? base : rows * _node.height + 6;
   final frame = _Frame.of(height);
   final step = rows == 1 ? 0.0 : (frame.bottom - frame.top) / (rows - 1);
-  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里，至少不出错
+  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里（标签已收窄到放得下）
   final xs =
       _placeColumns(cities, w, solved.plan, [for (var i = 0; i < cities.length; i++) i], solved.tx, width) ??
       [
@@ -229,6 +237,7 @@ ImFootprintPlan imFootprintPlan(List<ImFootprintCity> cities, double width, doub
       ];
   return (
     height: height,
+    widths: w,
     positions: [
       for (var i = 0; i < cities.length; i++)
         Offset(xs[i]!, rows == 1 ? (frame.top + frame.bottom) / 2 : frame.top + solved.plan[i] * step),
@@ -362,7 +371,9 @@ double _sameRowCost(ImFootprintCity a, ImFootprintCity b) {
 }
 
 class _Budget {
-  int steps = _searchBudget;
+  _Budget(this.steps);
+
+  int steps;
 }
 
 /// 在 [rows] 行里给每座城市挑一行：明显偏北的城市不能在更低的行，每行排得下（[_placeColumns]），
@@ -482,21 +493,31 @@ List<int> _stair(List<ImFootprintCity> cities) {
   ];
   final ty = _blend([for (final c in cities) -c.latitude]);
   final baseRows = _Frame.of(base).rows;
-  final budget = _Budget();
+  var remaining = _searchBudget;
   // 一行最多放得下几座：最窄的几个标签挨着排。行数 × 这个数都装不下所有城市的，不用搜就知道无解。
   final perRow = math.max(1, _fitInRow(w, width));
-  bool hopeless(int rows) => rows * perRow < cities.length;
+  ({List<int> plan, double cost})? attempt(int rows) {
+    if (rows * perRow < cities.length || remaining <= 0) {
+      return null;
+    }
+    final budget = _Budget(math.min(_rowBudget, remaining));
+    final start = budget.steps;
+    final result = _planRows(cities, w, tx, ty, width, rows, budget);
+    remaining -= start - math.max(0, budget.steps);
+    return result;
+  }
+
   var first = baseRows;
-  var found = hopeless(first) ? null : _planRows(cities, w, tx, ty, width, first, budget);
+  var found = attempt(first);
   while (found == null && first < cities.length) {
     first++;
-    found = hopeless(first) ? null : _planRows(cities, w, tx, ty, width, first, budget);
+    found = attempt(first);
   }
   var bestRows = first;
   var bestPlan = found?.plan ?? _stair(cities);
   var bestTotal = found == null ? double.infinity : found.cost + _extraRowCost * (first - baseRows);
   for (var rows = first + 1; rows <= math.min(cities.length, first + 2); rows++) {
-    final option = hopeless(rows) ? null : _planRows(cities, w, tx, ty, width, rows, budget);
+    final option = attempt(rows);
     if (option == null) {
       continue;
     }

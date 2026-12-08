@@ -46,7 +46,7 @@ void main() {
     expect(imGroupPlaces(const []).single.places, isEmpty);
   });
 
-  test('回归：地点墙的区域按本人的足迹定，不被伙伴的同名地点带走；旧服务端没有区域时为空', () {
+  test('回归：地点墙的区域和名字按本人的足迹定，不被伙伴的同名地点带走；旧服务端没有区域时为空', () {
     // 本人在东京有 3 张 Minato，伙伴在和歌山有 50 张：places[] 合计后给的是和歌山，地点墙要用东京。
     ImemoryFootprintRegionDto region(String key, String name, Map<String, int> members) => ImemoryFootprintRegionDto(
       count: members.values.fold(0, (a, b) => a + b),
@@ -55,7 +55,9 @@ void main() {
       latitude: 0,
       longitude: 0,
       name: name,
-      places: [for (final e in members.entries) ImemoryFootprintPlaceDto(city: e.key, name: e.key, count: e.value)],
+      places: [
+        for (final e in members.entries) ImemoryFootprintPlaceDto(city: e.key, name: '$name·${e.key}', count: e.value),
+      ],
     );
     final dto = ImemoryFootprintResponseDto(
       regions: [
@@ -78,11 +80,29 @@ void main() {
       ],
     );
 
-    final regions = imPlaceRegionsOf(dto);
+    final labels = imPlaceLabelsOf(dto);
 
-    expect(regions['Minato']?.name, '东京都');
-    expect(regions['Kanda']?.key, 'JP.40');
-    expect(regions['Paris']?.key, 'place:1');
-    expect(regions.containsKey('Old'), isFalse, reason: '旧服务端不给区域时不分组，也不报错');
+    expect(labels.regions['Minato']?.name, '东京都');
+    expect(labels.names['Minato'], '东京都·Minato', reason: '名字也要用本人东京那一处的译名，不是伙伴和歌山的「湊」');
+    expect(labels.regions['Kanda']?.key, 'JP.40');
+    expect(labels.regions['Paris']?.key, 'place:1');
+    expect(labels.names['Paris'], '巴黎');
+    expect(labels.regions.containsKey('Old'), isFalse, reason: '旧服务端不给区域时不分组，也不报错');
+    expect(labels.names['Old'], 'Old');
+  });
+
+  test('本人同名地点张数相同时，和服务端一样取区域 key 小的', () {
+    // 回归：曾取响应里先出现（先去过）的区域，网页端（服务端规则）取的是 key 小的，两端分到不同的组。
+    ImemoryFootprintRegionDto region(String key) => ImemoryFootprintRegionDto(
+      count: 3,
+      firstSeen: DateTime(2024),
+      key: key,
+      latitude: 0,
+      longitude: 0,
+      name: key,
+      places: [ImemoryFootprintPlaceDto(city: 'Same', name: key, count: 3)],
+    );
+    final dto = ImemoryFootprintResponseDto(regions: [region('JP.43'), region('JP.40')], places: []);
+    expect(imPlaceLabelsOf(dto).regions['Same']?.key, 'JP.40');
   });
 }
