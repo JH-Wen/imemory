@@ -86,16 +86,27 @@ export const WRITE: ToolAnnotations = { readOnlyHint: false, destructiveHint: fa
 export const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
 
 /** 统计批量接口逐项结果，区分成功 / 已存在 / 无权限等 */
+// 每个失败原因只列出有限个 ID 样本（附总数），批量操作上千张时结果也不会撑爆上下文
+const MAX_ID_SAMPLES = 20;
+
+export interface BulkFailure {
+  count: number;
+  ids: string[];
+}
+
 export const summarizeBulk = (results: Array<{ id: string; success: boolean; error?: string }>) => {
-  const succeeded: string[] = [];
-  const failed: Record<string, string[]> = {};
+  let succeeded = 0;
+  const failed: Record<string, BulkFailure> = {};
   for (const item of results) {
     if (item.success) {
-      succeeded.push(item.id);
-    } else {
-      const reason = item.error ?? 'unknown';
-      (failed[reason] ??= []).push(item.id);
+      succeeded++;
+      continue;
+    }
+    const entry = (failed[item.error ?? 'unknown'] ??= { count: 0, ids: [] });
+    entry.count++;
+    if (entry.ids.length < MAX_ID_SAMPLES) {
+      entry.ids.push(item.id);
     }
   }
-  return { succeeded: succeeded.length, failed };
+  return { succeeded, failed };
 };

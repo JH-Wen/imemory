@@ -101,6 +101,32 @@ describe('search', () => {
     await close();
   });
 
+  it('folds full-width wildcards (＿ ％ ＼ ﹪) to half-width before escaping, because the server unaccents both sides', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: { items: [], count: 0, nextCursor: null },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    await call('search_metadata', { fileName: '＿％＼﹪' });
+    const { filter } = fake.callsTo('POST', /search\/metadata/)[0].body as any;
+    expect(filter.originalFileName).toEqual({ like: String.raw`\_\%\\\%` });
+    await close();
+  });
+
+  it('drops results that do not literally contain the text (defense in depth against other folded wildcards)', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: {
+        items: [asset(UUID(1), { originalFileName: 'IMG_0001.JPG' }), asset(UUID(2), { originalFileName: 'café.jpg' })],
+        count: 2,
+        nextCursor: 'more',
+      },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('search_metadata', { fileName: 'CAFE' });
+    expect(json.items.map((item: any) => item.id)).toEqual([UUID(2)]);
+    expect(json).toMatchObject({ droppedNonMatching: 1, nextCursor: 'more', complete: false });
+    await close();
+  });
+
   it('search_metadata maps filters, passes the cursor through and reports completeness', async () => {
     const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
       assets: { items: [asset(UUID(2))], count: 1, nextCursor: 'next-page', total: 1 },
@@ -156,6 +182,21 @@ describe('search', () => {
       await close();
     },
   );
+
+  it('gives a terminal (non-retryable) error when even one item per page is too large', async () => {
+    const fake = new FakeImmich().on('POST', /^\/search\/metadata$/, () => ({
+      assets: {
+        items: [asset(UUID(1), { originalFileName: `${'z'.repeat(70_000)}.jpg` })],
+        count: 1,
+        nextCursor: null,
+      },
+    }));
+    const { call, close } = await connect(testConfig(), fake);
+    const { json, isError } = await call('search_metadata', { limit: 1 });
+    expect(isError).toBe(true);
+    expect(json.error.retryable).toBe(false);
+    await close();
+  });
 
   it('truncates oversized non-paginated lists instead of flooding the agent context', async () => {
     const tags = Array.from({ length: 2000 }, (_, index) => ({
@@ -387,9 +428,12 @@ describe('albums and sharing', () => {
       ...album,
       albumUsers: [album.albumUsers[0], { ...album.albumUsers[1], role: 'editor' }],
     };
+    let current: any = asEditor;
     const fake = new FakeImmich()
-      .on('GET', /^\/albums\/[^/]+$/, () => asEditor)
-      .on('PUT', /^\/albums\/[^/]+\/user\/[^/]+$/, () => {})
+      .on('GET', /^\/albums\/[^/]+$/, () => current)
+      .on('PUT', /^\/albums\/[^/]+\/user\/[^/]+$/, () => {
+        current = album;
+      })
       .on('PUT', /^\/albums\/[^/]+\/users$/, () => asEditor);
     const { call, close } = await connect(testConfig(), fake);
     const { json } = await call('album_share_users', {
@@ -402,12 +446,60 @@ describe('albums and sharing', () => {
     await close();
   });
 
-  it('reports per-user results when only some users can be added', async () => {
+  it('rejects the same user twice in one call before changing anything', async () => {
+    const fake = new FakeImmich().on('GET', /^\/albums\/[^/]+$/, () => ownerOnly);
+    const { call, close } = await connect(testConfig(), fake);
+    const { isError } = await call('album_share_users', {
+      albumId: UUID(5),
+      users: [
+        { userId: UUID(8), role: 'editor' },
+        { userId: UUID(8), role: 'viewer' },
+      ],
+    });
+    expect(isError).toBe(true);
+    expect(fake.calls).toHaveLength(0);
+    await close();
+  });
+
+  it('trusts the actual membership when a write reports an error but was applied (lost response)', async () => {
+    let current: any = ownerOnly;
     const fake = new FakeImmich()
-      .on('GET', /^\/albums\/[^/]+$/, () => ownerOnly)
-      .on('PUT', /^\/albums\/[^/]+\/users$/, ({ body }) =>
-        (body as any).albumUsers[0].userId === UUID(9) ? { status: 400, body: { message: 'Invalid user' } } : album,
-      );
+      .on('GET', /^\/albums\/[^/]+$/, () => current)
+      .on('PUT', /^\/albums\/[^/]+\/users$/, () => {
+        current = album;
+        return { status: 502, body: { message: 'bad gateway' } };
+      });
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: UUID(8) }] });
+    expect(json.failed).toBe(0);
+    expect(json.results[0].result).toMatch(/applied/);
+    await close();
+  });
+
+  it('keeps the per-user results and says they are unverified when the final re-read fails', async () => {
+    let reads = 0;
+    const fake = new FakeImmich()
+      .on('GET', /^\/albums\/[^/]+$/, () => (reads++ === 0 ? ownerOnly : { status: 503, body: { message: 'busy' } }))
+      .on('PUT', /^\/albums\/[^/]+\/users$/, () => album);
+    const { call, close } = await connect(testConfig(), fake);
+    const { json, isError } = await call('album_share_users', { albumId: UUID(5), users: [{ userId: UUID(8) }] });
+    expect(isError).toBe(false);
+    expect(json.results).toEqual([{ userId: UUID(8), role: 'viewer', result: 'added' }]);
+    expect(json.unverified).toMatch(/get_album/);
+    await close();
+  });
+
+  it('reports per-user results when only some users can be added', async () => {
+    let current: any = ownerOnly;
+    const fake = new FakeImmich()
+      .on('GET', /^\/albums\/[^/]+$/, () => current)
+      .on('PUT', /^\/albums\/[^/]+\/users$/, ({ body }) => {
+        if ((body as any).albumUsers[0].userId === UUID(9)) {
+          return { status: 400, body: { message: 'Invalid user' } };
+        }
+        current = album;
+        return album;
+      });
     const { call, close } = await connect(testConfig(), fake);
     const { json, isError } = await call('album_share_users', {
       albumId: UUID(5),
@@ -428,7 +520,19 @@ describe('albums and sharing', () => {
     ]);
     const { call, close } = await connect(testConfig(), fake);
     const { json } = await call('album_add_assets', { albumId: UUID(5), ids: [UUID(1), UUID(2), UUID(3)] });
-    expect(json).toEqual({ added: 1, alreadyInAlbum: 1, failed: { no_permission: [UUID(3)] } });
+    expect(json).toEqual({ added: 1, alreadyInAlbum: 1, failed: { no_permission: { count: 1, ids: [UUID(3)] } } });
+    await close();
+  });
+
+  it('lists only a bounded sample of failed IDs (with the full count) for large batches', async () => {
+    const ids = Array.from({ length: 300 }, (_, index) => UUID(index + 1));
+    const fake = new FakeImmich().on('PUT', /^\/albums\/[^/]+\/assets$/, () =>
+      ids.map((id) => ({ id, success: false, error: 'no_permission' })),
+    );
+    const { call, close } = await connect(testConfig(), fake);
+    const { json } = await call('album_add_assets', { albumId: UUID(5), ids });
+    expect(json.failed.no_permission.count).toBe(300);
+    expect(json.failed.no_permission.ids).toHaveLength(20);
     await close();
   });
 });
@@ -455,8 +559,33 @@ describe('tags', () => {
     const { json } = await call('tag_assets', { ids: [UUID(1), UUID(2)], tags: ['Travel', 'Travel/Japan'] });
     expect(json.tags).toEqual([
       { id: UUID(41), name: 'Travel', tagged: 1, alreadyTagged: 1 },
-      { id: UUID(42), name: 'Travel/Japan', tagged: 1, alreadyTagged: 0, failed: { no_permission: [UUID(2)] } },
+      {
+        id: UUID(42),
+        name: 'Travel/Japan',
+        tagged: 1,
+        alreadyTagged: 0,
+        failed: { no_permission: { count: 1, ids: [UUID(2)] } },
+      },
     ]);
+    await close();
+  });
+
+  it('keeps going after one tag fails, so the results of the tags that were applied are not lost', async () => {
+    const fake = new FakeImmich()
+      .on('PUT', /^\/tags$/, () => [
+        { id: UUID(41), value: 'A' },
+        { id: UUID(42), value: 'B' },
+        { id: UUID(43), value: 'C' },
+      ])
+      .on('PUT', /^\/tags\/[^/]+\/assets$/, ({ path: requestPath }) =>
+        requestPath.includes(UUID(42)) ? { status: 503, body: { message: 'busy' } } : [{ id: UUID(1), success: true }],
+      );
+    const { call, close } = await connect(testConfig(), fake);
+    const { json, isError } = await call('tag_assets', { ids: [UUID(1)], tags: ['A', 'B', 'C'] });
+    expect(isError).toBe(false);
+    expect(json.tagsWithErrors).toBe(1);
+    expect(json.tags.map((tag: any) => tag.tagged ?? tag.error)).toEqual([1, expect.stringMatching(/503/), 1]);
+    expect(json.tags[1].retryable).toBe(true);
     await close();
   });
 });

@@ -6,6 +6,7 @@ import type { Api } from 'src/api.js';
 
 // 单个文件上传的超时：大视频走局域网也可能要几分钟
 const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
+const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export const sha1File = (file: string, signal?: AbortSignal) =>
   new Promise<string>((resolve, reject) => {
@@ -54,9 +55,10 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     form.append('sidecarData', await openAsBlob(sidecar), path.basename(sidecar));
   }
 
-  // 响应头到达后读响应体时断流也算网络错误：上传可能已经成功，重试时服务端会按内容查重回 duplicate，不会重复入库
+  // 先拿到状态码，再读响应体。响应体读到一半断流时，按状态码分类：
+  // 成功状态（上传可能已入库）→ 可重试，服务端会按内容查重回 duplicate，不会重复入库；
+  // 失败状态保持原本的类别（401/403 仍要停下整个任务，415 仍是这个文件的问题），不能都变成「网络错误」
   let response: Response;
-  let text: string;
   try {
     response = await api.fetch(`${api.apiBase}/assets`, {
       method: 'POST',
@@ -64,7 +66,6 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
       body: form,
       signal: AbortSignal.any([signal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]),
     });
-    text = await response.text();
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -73,7 +74,21 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     throw new UploadError(`network error${cause ? ` (${cause})` : ''}`, 'retryable');
   }
 
-  if (response.status !== 200 && response.status !== 201) {
+  const isSuccess = response.status === 200 || response.status === 201;
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
+    if (isSuccess) {
+      throw new UploadError('connection dropped before the upload receipt arrived', 'retryable');
+    }
+    throw new UploadError(`HTTP ${response.status} (response body lost)`, classify(response.status, ''));
+  }
+
+  if (!isSuccess) {
     let message = text.slice(0, 300);
     try {
       const parsed = JSON.parse(text) as { message?: string | string[] };
@@ -84,7 +99,7 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     throw new UploadError(`HTTP ${response.status}: ${message}`, classify(response.status, message));
   }
 
-  // 没有有效回执（id + 已知状态）就不能算成功：记为可重试，重跑时靠查重对账
+  // 没有有效回执（UUID 形式的 id + 已知状态）就不能算成功：记为可重试，重跑时靠查重对账
   let body: { id?: unknown; status?: unknown } | undefined;
   try {
     body = JSON.parse(text) as typeof body;
@@ -92,7 +107,7 @@ export const uploadFile = async (api: Api, { file, stats, sidecar, signal }: Upl
     body = undefined;
   }
   const isKnownStatus = body?.status === AssetMediaStatus.Created || body?.status === AssetMediaStatus.Duplicate;
-  if (typeof body?.id !== 'string' || !body.id || !isKnownStatus) {
+  if (typeof body?.id !== 'string' || !UUID_PATTERN.test(body.id) || !isKnownStatus) {
     throw new UploadError(
       `server accepted the upload but returned no valid receipt: ${text.slice(0, 200)}`,
       'retryable',

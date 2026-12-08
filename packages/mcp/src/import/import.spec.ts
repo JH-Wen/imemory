@@ -99,12 +99,14 @@ const waitDone = async (
   call: (name: string, args?: Record<string, unknown>) => Promise<{ json: any }>,
   jobId: string,
 ) => {
-  for (let index = 0; index < 100; index++) {
+  // 期限要盖过上传重试的退避（1s + 4s）：按时间而不是按次数等，慢机器上也不会提前放弃
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
     const { json } = await call('import_status', { jobId });
     if (json.status !== 'running') {
       return json;
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error('import did not finish');
 };
@@ -259,6 +261,55 @@ describe('import_local', () => {
     expect(library.uploadedNames).toEqual(['b.jpg']);
     await close();
   }, 10_000);
+
+  it('does not count a receipt whose id is not an asset UUID as success', async () => {
+    const { trip, fake, run, close } = await setup();
+    fake.on('POST', /^\/assets$/, () => ({ status: 201, body: { id: 'not-an-asset-id', status: 'created' } }));
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.counts).toMatchObject({ uploaded: 0, failed: 1 });
+    await close();
+  }, 15_000);
+
+  // 响应体断流时要保留状态码的分类：401 仍要停下整个任务，415 仍只是这个文件的问题，都不应变成「网络错误」去重试
+  const brokenBody = (status: number) => () => ({
+    raw: new ReadableStream({ start: (controller) => controller.error(new Error('socket hang up')) }),
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+  it('keeps 401 fatal even when the error body is lost', async () => {
+    const { trip, fake, run, close } = await setup();
+    fake.on('POST', /^\/assets$/, brokenBody(401));
+    const { json } = await run({ paths: [trip] });
+    expect(json.status).toBe('failed');
+    expect(fake.callsTo('POST', /^\/assets$/).length).toBeLessThanOrEqual(2);
+    await close();
+  });
+
+  it('keeps 415 a per-file failure (no retry) even when the error body is lost', async () => {
+    const { trip, fake, run, close } = await setup();
+    fake.on('POST', /^\/assets$/, brokenBody(415));
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.status).toBe('done_with_errors');
+    expect(fake.callsTo('POST', /^\/assets$/)).toHaveLength(1);
+    await close();
+  });
+
+  it('dryRun applies the same local checks as a real run (bad sidecar → not counted, no album promised)', async () => {
+    const { trip, run, close } = await setup();
+    const outside = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'imemory-sidecar-')));
+    try {
+      symlinkSync(outside, path.join(trip, 'day2', 'b.jpg.xmp'), 'junction');
+    } catch {
+      await close();
+      return;
+    }
+    const { json } = await run({ paths: [path.join(trip, 'day2')], albumName: 'New', dryRun: true });
+    expect(json.counts).toMatchObject({ wouldUpload: 0, failed: 1 });
+    expect(json.status).toBe('done_with_errors');
+    expect(json.album).not.toHaveProperty('willBeCreated');
+    await close();
+  });
 
   it('does not count an upload without a valid receipt as success', async () => {
     const { trip, fake, library, run, close } = await setup();

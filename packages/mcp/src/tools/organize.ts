@@ -1,5 +1,5 @@
 import { AssetVisibility, tagAssets, untagAssets, updateAssets, upsertTags } from '@immich/sdk';
-import { ToolError } from 'src/api.js';
+import { describeError, ToolError } from 'src/api.js';
 import { defineTool, idList, summarizeBulk, type ToolContext, WRITE_IDEMPOTENT } from 'src/tools/context.js';
 import { z } from 'zod';
 
@@ -93,20 +93,26 @@ export const registerOrganizeTools = (ctx: ToolContext) => {
       const upserted = await upsertTags({ tagUpsertDto: { tags } }, api.opts);
       // 逐个标签调用，拿到每张照片的结果：区分「新打上」「本来就有」和「无权限」，
       // 批量接口只返回关联数，无法区分后两者
+      // 一个标签失败不影响其他标签：打标签是幂等的，agent 可以只对失败的标签重试
       const results = [];
       for (const tag of upserted) {
-        const items = await tagAssets({ id: tag.id, bulkIdsDto: { ids } }, api.opts);
-        const { succeeded, failed } = summarizeBulk(items);
-        const { duplicate: alreadyTagged = [], ...otherFailures } = failed;
-        results.push({
-          id: tag.id,
-          name: tag.value,
-          tagged: succeeded,
-          alreadyTagged: alreadyTagged.length,
-          failed: Object.keys(otherFailures).length > 0 ? otherFailures : undefined,
-        });
+        try {
+          const items = await tagAssets({ id: tag.id, bulkIdsDto: { ids } }, api.opts);
+          const { succeeded, failed } = summarizeBulk(items);
+          const { duplicate, ...otherFailures } = failed;
+          results.push({
+            id: tag.id,
+            name: tag.value,
+            tagged: succeeded,
+            alreadyTagged: duplicate?.count ?? 0,
+            failed: Object.keys(otherFailures).length > 0 ? otherFailures : undefined,
+          });
+        } catch (error) {
+          const { message, retryable } = describeError(error);
+          results.push({ id: tag.id, name: tag.value, error: message, retryable });
+        }
       }
-      return { tags: results };
+      return { tags: results, tagsWithErrors: results.filter((item) => 'error' in item).length || undefined };
     },
   );
 

@@ -90,8 +90,8 @@ export const registerAlbumTools = (ctx: ToolContext) => {
     async ({ albumId, ids }, api) => {
       const results = await addAssetsToAlbum({ id: albumId, bulkIdsDto: { ids } }, api.opts);
       const { succeeded, failed } = summarizeBulk(results);
-      const { duplicate: alreadyInAlbum = [], ...otherFailures } = failed;
-      return { added: succeeded, alreadyInAlbum: alreadyInAlbum.length, failed: otherFailures };
+      const { duplicate, ...otherFailures } = failed;
+      return { added: succeeded, alreadyInAlbum: duplicate?.count ?? 0, failed: otherFailures };
     },
   );
 
@@ -156,6 +156,12 @@ export const registerShareTools = (ctx: ToolContext) => {
       annotations: WRITE,
     },
     async ({ albumId, users }, api) => {
+      // 同一用户出现两次时，第二次会按调用开始时的成员表判断，可能留下更高的权限；直接拒绝
+      const userIds = users.map((user) => user.userId);
+      if (new Set(userIds).size !== userIds.length) {
+        throw new ToolError('Each user may appear only once per call; nothing was changed');
+      }
+
       // 服务端的批量添加会跳过已是成员的用户（角色不变），中途遇到无效用户又会整体报错但前面的已生效；
       // 所以逐个处理：已是成员且角色不同就改角色，并给每个用户单独的结果
       const before = await getAlbumInfo({ id: albumId }, api.opts);
@@ -176,7 +182,28 @@ export const registerShareTools = (ctx: ToolContext) => {
           results.push({ userId, role, result: 'failed', error: describeError(error).message });
         }
       }
-      const album = await getAlbumInfo({ id: albumId }, api.opts);
+
+      // 最后读一次实际成员核对：写请求报错但其实已生效（响应丢失）时以实际为准；读不到就明说哪些待确认
+      let album;
+      try {
+        album = await getAlbumInfo({ id: albumId }, api.opts);
+      } catch (error) {
+        return {
+          results,
+          failed: results.filter((item) => item.result === 'failed').length,
+          unverified: `Could not re-read the album to confirm (${describeError(error).message}); call get_album to check the members.`,
+        };
+      }
+      for (const item of results) {
+        const actual = album.albumUsers.find((member) => member.user.id === item.userId)?.role;
+        if (item.result === 'failed' && actual === item.role) {
+          item.result = 'applied (confirmed after the request reported an error)';
+          delete item.error;
+        } else if (item.result !== 'failed' && actual !== item.role) {
+          item.result = 'failed';
+          item.error = `server reports role ${actual ?? 'none'} after the change`;
+        }
+      }
       return {
         results,
         failed: results.filter((item) => item.result === 'failed').length,

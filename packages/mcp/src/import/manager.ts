@@ -206,7 +206,7 @@ export class ImportManager {
       phase: 'scanning',
       startedAt: new Date().toISOString(),
       counts: emptyCounts(),
-      scan: { ignored: 0, outsideRoots: 0, unreadable: 0 },
+      scan: { ignored: 0, outsideRoots: 0, unreadable: 0, unreadablePaths: [] },
       album,
       failures: [],
       trashedMatches: [],
@@ -384,7 +384,12 @@ export class ImportManager {
     }
 
     if (job.request.dryRun) {
-      job.counts.wouldUpload += toUpload.length;
+      // 预演也做与正式上传相同的本地检查（文件未变、sidecar 可读且在根目录内），预测才与实际一致
+      for (const item of toUpload) {
+        if (await this.checkLocal(job, item)) {
+          job.counts.wouldUpload++;
+        }
+      }
       return;
     }
 
@@ -394,20 +399,13 @@ export class ImportManager {
       if (signal.aborted || fatal) {
         return;
       }
-      const info = await statOrUndefined(item.file);
-      if (!info || info.size !== item.size || info.mtimeMs !== item.mtimeMs) {
-        this.recordFailure(job, item.file, 'file changed or disappeared during import; run the import again');
-        return;
-      }
-      // sidecar 存在却读不到时不上传主文件：否则主文件入库后会被查重跳过，修好 sidecar 再重跑也补不回元数据
-      const sidecar = await findSidecar(item.file, this.roots);
-      if (sidecar.error) {
-        this.recordFailure(job, item.file, `${sidecar.error}; fix it and run the import again`);
+      const checked = await this.checkLocal(job, item);
+      if (!checked) {
         return;
       }
       for (let attempt = 0; ; attempt++) {
         try {
-          const response = await uploadFile(api, { file: item.file, stats: info, sidecar: sidecar.path, signal });
+          const response = await uploadFile(api, { file: item.file, ...checked, signal });
           if (response.status === AssetMediaStatus.Duplicate) {
             job.counts.alreadyInLibrary++;
           } else {
@@ -440,6 +438,25 @@ export class ImportManager {
     if (fatal) {
       throw fatal;
     }
+  }
+
+  /**
+  上传前的本地检查，预演与正式上传共用。不通过时记为失败并返回 undefined。
+  - 文件在 hash 之后变了或不见了：内容与查重结果对不上，留给重跑
+  - sidecar 存在却读不到 / 越界：不上传主文件，否则主文件入库后会被查重跳过，修好 sidecar 再重跑也补不回元数据
+  */
+  private async checkLocal(job: ImportJob, item: { file: string; size: number; mtimeMs: number }) {
+    const info = await statOrUndefined(item.file);
+    if (!info || info.size !== item.size || info.mtimeMs !== item.mtimeMs) {
+      this.recordFailure(job, item.file, 'file changed or disappeared during import; run the import again');
+      return;
+    }
+    const sidecar = await findSidecar(item.file, this.roots);
+    if (sidecar.error) {
+      this.recordFailure(job, item.file, `${sidecar.error}; fix it and run the import again`);
+      return;
+    }
+    return { stats: info, sidecar: sidecar.path };
   }
 
   private async ensureAlbum(api: Api, target: AlbumTarget, signal: AbortSignal): Promise<string> {
@@ -515,7 +532,7 @@ export class ImportManager {
 export const describeJob = (job: ImportJob, api?: Api) => {
   const { counts, scan, album } = job;
   const isFinished = job.phase !== 'scanning';
-  const hasErrors = counts.failed > 0 || counts.albumFailed > 0;
+  const hasErrors = counts.failed > 0 || counts.albumFailed > 0 || scan.unreadable > 0;
   let status: string = job.phase;
   if (job.phase === 'scanning') {
     status = 'running';
@@ -540,6 +557,7 @@ export const describeJob = (job: ImportJob, api?: Api) => {
       ignoredNonMedia: scan.ignored || undefined,
       skippedOutsideRoots: scan.outsideRoots || undefined,
       unreadable: scan.unreadable || undefined,
+      unreadablePaths: scan.unreadablePaths.length > 0 ? scan.unreadablePaths : undefined,
     },
     album: album
       ? {

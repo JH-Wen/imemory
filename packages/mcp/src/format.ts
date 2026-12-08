@@ -73,6 +73,20 @@ export const jsonResult = (
   }
 
   const items = payload[listKey] as unknown[];
+  if (paginated && items.length <= 1) {
+    // 页大小已经是 1 仍超限（例如相册描述 / 成员本身就很大），原样重试不会有进展，返回终止错误
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            error: { message: 'The result is too large to return even with limit=1.', retryable: false },
+          }),
+        },
+      ],
+    };
+  }
   if (paginated) {
     const suggested = Math.max(1, Math.floor((items.length * MAX_TEXT_CHARS) / text.length / 1.25));
     return {

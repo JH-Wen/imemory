@@ -22,7 +22,20 @@ export interface ScanStats {
   outsideRoots: number;
   /** 没有读取权限等原因无法访问的目录 / 文件 */
   unreadable: number;
+  /** unreadable 的路径与原因样本（有上限），让 agent 知道该去修哪里 */
+  unreadablePaths: Array<{ path: string; reason: string }>;
 }
+
+const MAX_UNREADABLE_SAMPLES = 20;
+
+const errorCode = (error: unknown) => (error as { code?: string } | undefined)?.code ?? String(error);
+
+export const recordUnreadable = (stats: ScanStats, target: string, error: unknown) => {
+  stats.unreadable++;
+  if (stats.unreadablePaths.length < MAX_UNREADABLE_SAMPLES) {
+    stats.unreadablePaths.push({ path: target, reason: errorCode(error) });
+  }
+};
 
 const realpathNative = (value: string) => realpath(value);
 
@@ -81,8 +94,8 @@ export async function* scanFiles(inputs: string[], options: ScanOptions, stats: 
     let handle;
     try {
       handle = await opendir(dir);
-    } catch {
-      stats.unreadable++;
+    } catch (error) {
+      recordUnreadable(stats, dir, error);
       return;
     }
     for await (const entry of handle) {
@@ -101,8 +114,8 @@ export async function* scanFiles(inputs: string[], options: ScanOptions, stats: 
         let target: string;
         try {
           target = await realpathNative(full);
-        } catch {
-          stats.unreadable++;
+        } catch (error) {
+          recordUnreadable(stats, full, error);
           continue;
         }
         if (!isInsideRoots(target, options.roots)) {
@@ -120,9 +133,11 @@ export async function* scanFiles(inputs: string[], options: ScanOptions, stats: 
   }
 
   for (const input of inputs) {
-    const info = await statOrUndefined(input);
-    if (!info) {
-      stats.unreadable++;
+    let info: Stats;
+    try {
+      info = await stat(input);
+    } catch (error) {
+      recordUnreadable(stats, input, error);
       continue;
     }
     const files = info.isDirectory()
@@ -153,10 +168,15 @@ export type SidecarResult = { path?: string; error?: string };
 export const findSidecar = async (file: string, roots: string[]): Promise<SidecarResult> => {
   const parsed = path.parse(file);
   for (const candidate of [`${file}.xmp`, path.join(parsed.dir, `${parsed.name}.xmp`)]) {
+    // 只有「确实不存在」才试下一个候选；权限、I/O 错误说明目录项可能在，必须报出来
     try {
       await lstat(candidate);
-    } catch {
-      continue;
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        continue;
+      }
+      return { error: `sidecar ${path.basename(candidate)} cannot be checked (${code})` };
     }
     let resolved: string;
     try {

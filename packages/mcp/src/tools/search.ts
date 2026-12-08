@@ -74,7 +74,14 @@ type FilterArgs = Partial<{
 }>;
 
 /** 服务端把 like 的值直接拼进 ILIKE '%…%'，用户输入里的 % 和 _ 会变成通配符，必须转义（反斜杠是 PostgreSQL 的默认转义符） */
-export const escapeLike = (value: string) => value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);
+// 服务端还会先对两边做 f_unaccent()，它会把全角的 ＿ ％ ＼（以及 ﹪ ﹨ 等）折叠成半角，
+// 所以先做 NFKC 归一化把这些字符变成半角，再转义；只转义半角会漏掉全角通配符。
+export const escapeLike = (value: string) => value.normalize('NFKC').replaceAll(/[\\%_]/g, (char) => `\\${char}`);
+
+/** 宽松的「包含」判断：NFKC + 去掉附加符号 + 小写，近似服务端 f_unaccent + ILIKE 的语义 */
+const looseText = (value: string) => value.normalize('NFKC').normalize('NFD').replaceAll(/\p{M}/gu, '').toLowerCase();
+export const doesContainLoosely = (haystack: string | null | undefined, needle: string) =>
+  !!haystack && looseText(haystack).includes(looseText(needle));
 
 export const toIsoDateTime = (value: string) => {
   const input = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
@@ -214,9 +221,18 @@ export const registerSearchTools = (ctx: ToolContext) => {
         },
         api.opts,
       );
+      // 纵深防御：服务端的 unaccent 若把别的字符也折叠成了通配符，结果里会混进不含这段文字的照片；
+      // 这里再按字面核对一遍，宁可少给也不让批量操作扩大到无关照片
+      const items = assets.items.filter(
+        (asset) =>
+          (!filters.fileName || doesContainLoosely(asset.originalFileName, filters.fileName)) &&
+          (!filters.description || doesContainLoosely(asset.exifInfo?.description, filters.description)),
+      );
+      const dropped = assets.items.length - items.length;
       return {
-        count: assets.items.length,
-        items: assets.items.map((asset) => summarizeAsset(asset, api)),
+        count: items.length,
+        items: items.map((asset) => summarizeAsset(asset, api)),
+        droppedNonMatching: dropped > 0 ? dropped : undefined,
         nextCursor: assets.nextCursor ?? undefined,
         complete: !assets.nextCursor,
       };
