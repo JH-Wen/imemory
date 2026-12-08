@@ -7,6 +7,7 @@ immich 本身的用户 / 开发文档在 `docs/docs/`（即 https://docs.immich.
 | --------------------------------------------- | --------------------------------------------------------------- |
 | [workflow.md](workflow.md)                    | 开发 → 测试 → 发布的完整流程、架构速览、上游 CI、同步上游       |
 | [android.md](android.md)                      | 自建安卓 APK：构建、签名、安装与已知限制                        |
+| [mcp.md](mcp.md)                              | MCP server：让 Claude Code / Hermes 等 agent 检索、导入、整理照片 |
 | [nas-deploy.md](nas-deploy.md)                | 部署到 UGREEN NAS：一次性准备、发布、回滚、备份、硬件加速、排错 |
 | [design/README.md](design/README.md)          | **移动端 UI 设计体系**：定位、原则、文档索引、截图              |
 | [design/visual-language.md](design/visual-language.md) | 色彩、字体、间距、圆角、阴影、纸张质感、动效、无障碍   |
@@ -44,6 +45,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `mobile/android/app/build.gradle`                   | `defaultConfig` 里 `applicationId` 改为 `com.jhwen.imemory`、`app_name` 改为 `iMemory`；`namespace` 与签名配置不动  | 自建 APK 要和官方 Immich App 共存，显示名也要能区分（见 [android.md](android.md)）                                      | 保留这两处取值；上游若重排 `defaultConfig`，在新位置设成同样的值 |
 | `.github/workflows/test.yml`                        | `Lint Web` 的 runner 从 `mich` 改为 `ubuntu-latest`；删除 `e2e-tests-ml` job 及 `success-check-e2e` 对它的依赖      | 上游自托管 runner / GPU 服务器在本仓库不存在，会一直排队                                                                | 保留我们的改动；上游若新增指定自托管 runner 的 job 也照此处理  |
 | `.github/workflows/static_analysis.yml`             | `mise //mobile:analyze --full` 改为 `mise //mobile:analyze:dart`                                                    | 去掉需要付费授权的 DCM，只用 Dart 官方分析器                                                                            | 保留我们的改动                                                 |
+| `pnpm-lock.yaml` | 新增 `packages/mcp` 一节及 `@modelcontextprotocol/sdk` 等依赖条目（`pnpm-workspace.yaml` 本来就包含 `packages/*`，不用改） | 新包 `@imemory/mcp` 的依赖 | 冲突时取上游版本，再 `pnpm install` 重新生成（会把 `packages/mcp` 加回来），提交前确认 `pnpm install --frozen-lockfile` 能过 |
 | `.github/workflows/` 下 23 个上游工作流             | 删除（列表见 workflow.md §7）                                                                                       | 只对 immich 官方仓库有意义，在本仓库失败或排队                                                                          | `just upstream-merge` 自动保持删除；上游新增的工作流需自行判断 |
 | `mobile/lib/main.dart`                              | 主题来源换成 `imemory/design/im_theme.dart`；`themeMode` 优先读进程内的即时预览；根节点用 `AnnotatedRegion` 翻转状态栏 / 导航栏图标；`ImmichThemeProvider` 的子树再包一层 `ImThemeScope`（它用 `copyWith(extensions:)` 整体替换扩展，会把 `ImColors` 挤掉，导致新 UI 永远是浅色）；App 名改为 `iMemory` | 新 UI 使用自己的 `ThemeExtension` 与字体；切换深浅色要立即生效，且上游页面也跟随                                      | 保留这几处；上游若重排 `MaterialApp` 参数，把同样的主题接回去  |
 | `mobile/lib/pages/common/tab_shell.page.dart`       | `TabShellPage.build` 直接返回 `ImemoryShellPage`（`@RoutePage` 保留）                                               | 登录后的落点换成新首页，所有既有跳转自动生效；路由表不动                                                                | 保留一行委托；上游若改了 `TabShellPage` 的职责，先确认落点仍正确 |
@@ -96,6 +98,8 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `README.zh-CN.md`                      | 中文版 README                                                                                                                                                  |
 | `justfile`                             | 常用指令                                                                                                                                                       |
 | `.github/workflows/imemory-images.yml` | 构建 NAS 用的镜像并推到 GHCR（上游不会有同名文件，不会冲突）                                                                                                   |
+| `.github/workflows/imemory-mcp.yml`    | `packages/mcp`、`packages/sdk` 或锁文件变化时，在 Ubuntu 与 Windows 上跑 MCP 的 lint、类型、单测、打包与产物冒烟测试 |
+| `packages/mcp/`                        | MCP server（`@imemory/mcp`，private），给 agent 检索 / 导入 / 整理照片、建相册、设置共享。见 [mcp.md](mcp.md) |
 | `.github/workflows/imemory-android.yml` | 手动触发、在 `ubuntu-latest` 上构建自建安卓 APK（artifact，可选挂 Release）。详见 [android.md](android.md)                                                     |
 | `nas/`                                 | NAS 编排文件、部署脚本、配置模板                                                                                                                               |
 | `.claude/skills/codex-review-loop/`    | Codex 循环外审的项目级 skill（从个人 skill 复制，末尾加了本项目的审查要点）                                                                                    |

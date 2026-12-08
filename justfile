@@ -199,6 +199,25 @@ android-apk ref="main":
     ls -lh mobile/build/imemory-apk
 
 # ---------------------------------------------------------------------------
+# MCP server（packages/mcp，给 Claude Code / Hermes 等 agent 管理照片用，见 docs/imemory/mcp.md）
+# ---------------------------------------------------------------------------
+
+# 打包成单文件 packages/mcp/dist/imemory-mcp.mjs（先构建它依赖的 @immich/sdk）
+mcp-build:
+    pnpm --filter @immich/sdk build
+    pnpm --filter @imemory/mcp build
+
+# MCP 单元测试，可带 vitest 参数只跑部分：just mcp-test src/import
+mcp-test *args:
+    pnpm --filter @imemory/mcp test --run {{ args }}
+
+# MCP 的 eslint + prettier + 类型检查
+mcp-lint:
+    pnpm --filter @imemory/mcp lint
+    pnpm --filter @imemory/mcp format
+    pnpm --filter @imemory/mcp check
+
+# ---------------------------------------------------------------------------
 # 跨模块
 # ---------------------------------------------------------------------------
 

@@ -29,6 +29,7 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 | `native/`                              | Rust 核心：图片解码、mobile 的 FFI、server 的 Node addon                                       |
 | `e2e/`                                 | 真实 docker 栈上的端到端测试：vitest（API）+ Playwright（浏览器）                              |
 | `packages/`                            | `@immich/sdk`（由 OpenAPI 生成的 TS 客户端）、`@immich/cli`、插件 SDK / 核心插件、发布脚本     |
+| `packages/mcp/`                        | **imemory 自有**：给 agent 用的 MCP server（检索 / 导入 / 整理 / 相册 / 共享），见 `docs/imemory/mcp.md` |
 | `open-api/`                            | OpenAPI spec 与 Dart 客户端生成                                                                |
 | `i18n/`                                | 翻译文件（`en.json` 为源）                                                                     |
 | `docs/`                                | 上游的 Docusaurus 文档站（`docs/docs/`）；`docs/imemory/` 是本分支自己的文档                   |
@@ -84,6 +85,14 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 - 设计说明与「功能 → 入口」对照见 `docs/imemory/design/web.md`；视觉基准截图在
   `docs/imemory/design/screenshots/web/`，改完跑 `just wlint`、`just wtest` 与
   `pnpm --filter @immich/web check:svelte`。
+
+### mcp（`packages/mcp`）
+
+- imemory 自有的 MCP server，本机 stdio 运行、用 API Key 调 iMemory 的现有 API，**不改服务端**。
+  打包成单文件 `dist/imemory-mcp.mjs`（`just mcp-build`），接入与权限说明在 `docs/imemory/mcp.md`。
+- 只用 `@immich/sdk` 调接口，每次调用显式传 `api.opts`，不碰 SDK 的全局 `defaults`；stdout 是协议通道，日志只写 stderr。
+- 工具按组注册（`src/tools/*.ts`），破坏性操作只到回收站为止，不加永久删除；公开链接组默认关闭。
+- 改完跑 `just mcp-lint`、`just mcp-test`；改了打包相关的再 `pnpm --filter @imemory/mcp smoke`。
 
 ### machine-learning
 
@@ -181,8 +190,8 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
    然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（http://wengreen.local:2283）。
    镜像 tag 是 `<版本>-<提交 sha>`，出问题 `just nas-rollback`；跨数据库迁移的回滚用 `just nas-restore-db`。
 
-CI：本分支只保留 6 个工作流——`imemory images`（构建镜像推 GHCR）、`imemory android`（手动构建安卓 APK）、
-`Test`、`Static Code Analysis`（只用 Dart 官方分析器，不用 DCM）、`Migration Order`，以及暂时禁用的
+CI：本分支只保留 7 个工作流——`imemory images`（构建镜像推 GHCR）、`imemory android`（手动构建安卓 APK）、
+`imemory mcp`（MCP server 的检查）、`Test`、`Static Code Analysis`（只用 Dart 官方分析器，不用 DCM）、`Migration Order`，以及暂时禁用的
 `Build Mobile`；其余上游工作流已删除。详见 `docs/imemory/workflow.md` 的 CI 一节。
 
 ## AI Agent 与用户交互须知
