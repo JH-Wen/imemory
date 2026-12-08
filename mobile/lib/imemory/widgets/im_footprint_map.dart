@@ -117,17 +117,17 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
               ],
             ),
           ),
-          SizedBox(
-            height: _canvasHeight,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: _labelMaxScale,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = Size(constraints.maxWidth, _canvasHeight);
-                  final scaler = MediaQuery.textScalerOf(context);
-                  final widths = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
-                  final positions = imFootprintLayout(stops, size, widths: widths);
-                  return GestureDetector(
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: _labelMaxScale,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scaler = MediaQuery.textScalerOf(context);
+                final widths = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
+                final size = Size(constraints.maxWidth, imFootprintHeight(widths, constraints.maxWidth, _canvasHeight));
+                final positions = imFootprintLayout(stops, size, widths: widths);
+                return SizedBox(
+                  height: size.height,
+                  child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onOpenMap,
                     child: Stack(
@@ -160,15 +160,27 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
                           ),
                       ],
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// 画布高度：默认 [base]；窄屏上长名字多、按最宽的名字排格位都排不下时加高（加到格位够为止），
+/// 保证 [imFootprintLayout] 的第 4 步一定能把邮戳摆开。
+double imFootprintHeight(List<double> widths, double width, double base) {
+  if (widths.isEmpty) {
+    return base;
+  }
+  final widest = widths.reduce(math.max);
+  final columns = math.max(1, ((width - 12) / widest).floor());
+  final rows = (widths.length / columns).ceil();
+  return math.max(base, rows * _node.height + 6);
 }
 
 /// 星图上摆哪几座：不超过 [imFootprintMaxCities] 时全摆；超了留照片多的，再按到访先后排回去。
@@ -295,11 +307,37 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size, {List<do
 
   // 4. 先放好的城市把空处切碎了（第三步按顺序贪心，前面的不会再挪）：整组改用不重叠的格位。
   //    格子间距不小于一块邮戳，所以只要格位够就一定不压；城市按投影位置从上到下、从左到右
-  //    依次落进离它最近的空格，方位关系大致保留。格位不够（画布窄到放不下）才维持现状。
+  //    依次落进离它最近的空格，方位关系大致保留。格位不够时见第 5 步。
   final columns = math.max(1, ((right - left) / widest).floor() + 1);
   final rows = math.max(1, ((bottom - top) / _node.height).floor() + 1);
+  final order = List<int>.generate(positions.length, (i) => i)
+    ..sort((a, b) {
+      final byY = projected[a].dy.compareTo(projected[b].dy);
+      return byY != 0 ? byY : projected[a].dx.compareTo(projected[b].dx);
+    });
   if (columns * rows < positions.length) {
-    return positions;
+    // 5. 按最宽的名字算格位不够时，按各自宽度一行一行排（从上到下、从左到右），每行居中。
+    //    只在调用方没有按 [imFootprintHeight] 加高画布时才会走到。
+    final flowed = List<Offset>.of(positions);
+    final lines = <List<int>>[[]];
+    var used = 0.0;
+    for (final i in order) {
+      if (lines.last.isNotEmpty && used + w[i] > size.width - 12) {
+        lines.add([]);
+        used = 0;
+      }
+      lines.last.add(i);
+      used += w[i];
+    }
+    for (var r = 0; r < lines.length; r++) {
+      final lineWidth = lines[r].fold(0.0, (sum, i) => sum + w[i]);
+      var x = math.max(6.0, (size.width - lineWidth) / 2);
+      for (final i in lines[r]) {
+        flowed[i] = Offset(x + w[i] / 2, top + r * _node.height);
+        x += w[i];
+      }
+    }
+    return flowed;
   }
   final slots = [
     for (var r = 0; r < rows; r++)
@@ -309,11 +347,6 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size, {List<do
           rows == 1 ? (top + bottom) / 2 : top + (bottom - top) * r / (rows - 1),
         ),
   ];
-  final order = List<int>.generate(positions.length, (i) => i)
-    ..sort((a, b) {
-      final byY = projected[a].dy.compareTo(projected[b].dy);
-      return byY != 0 ? byY : projected[a].dx.compareTo(projected[b].dx);
-    });
   final used = <int>{};
   final snapped = List<Offset>.of(positions);
   for (final i in order) {

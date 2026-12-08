@@ -102,14 +102,19 @@ final _localFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>
   return watchImFootprint(ref.watch(driftProvider), userId).distinct(imSameFootprint);
 });
 
-/// 两份本地足迹是否相同（城市与张数都一样）。
+/// 两份本地足迹是否相同：城市、张数、首次到访与平均坐标都一样。
+/// 坐标也要比——把照片的位置改到另一个同名地点时，城市名和张数可以不变，但服务端会把它归到别的区域。
 @visibleForTesting
 bool imSameFootprint(List<ImFootprintCity> a, List<ImFootprintCity> b) {
   if (a.length != b.length) {
     return false;
   }
   for (var i = 0; i < a.length; i++) {
-    if (a[i].key != b[i].key || a[i].count != b[i].count) {
+    if (a[i].key != b[i].key ||
+        a[i].count != b[i].count ||
+        a[i].firstSeen != b[i].firstSeen ||
+        (a[i].latitude - b[i].latitude).abs() > 1e-6 ||
+        (a[i].longitude - b[i].longitude).abs() > 1e-6) {
       return false;
     }
   }

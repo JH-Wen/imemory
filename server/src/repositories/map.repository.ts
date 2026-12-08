@@ -479,7 +479,14 @@ export class MapRepository {
       .where('asset_exif.latitude', 'is not', null)
       .where('asset_exif.longitude', 'is not', null)
       .where((eb) => eb.not(eb.and([eb('asset_exif.latitude', '=', 0), eb('asset_exif.longitude', '=', 0)])))
-      .groupBy(['asset.ownerId', 'asset_exif.city', 'asset_exif.state', 'asset_exif.country'])
+      .groupBy([
+        'asset.ownerId',
+        'asset_exif.city',
+        'asset_exif.state',
+        'asset_exif.country',
+        sql`floor(asset_exif.latitude * 2)`,
+        sql`floor(asset_exif.longitude * 2)`,
+      ])
       .select([
         'asset.ownerId',
         'asset_exif.state',
@@ -497,36 +504,38 @@ export class MapRepository {
     if (points.length === 0) {
       return [];
     }
-    const query = (indexes: number[], bounded: boolean) => {
-      const values = sql.join(
+    const valuesOf = (indexes: number[]) =>
+      sql.join(
         indexes.map((i) => {
           const point = points[i];
           return sql`(${i}::int, ${point.city}::text, ${point.state}::text, ${point.latitude}::float8, ${point.longitude}::float8)`;
         }),
       );
-      const box = bounded
-        ? sql`AND earth_box(ll_to_earth_public(v.lat, v.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)`
-        : sql``;
-      return sql<ImemoryMatchedPlace>`
-        SELECT v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
-        FROM (VALUES ${values}) AS v(i, city, state, lat, lon)
-        CROSS JOIN LATERAL (
-          SELECT * FROM geodata_places g
-          WHERE g.name = v.city ${box}
-          ORDER BY (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
-            earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))
-          LIMIT 1
-        ) g`.execute(this.db);
-    };
 
     const all = points.map((_, i) => i);
-    const { rows: near } = await query(all, true);
+    const { rows: near } = await sql<ImemoryMatchedPlace>`
+      SELECT v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      FROM (VALUES ${valuesOf(all)}) AS v(i, city, state, lat, lon)
+      CROSS JOIN LATERAL (
+        SELECT * FROM geodata_places g
+        WHERE g.name = v.city
+          AND earth_box(ll_to_earth_public(v.lat, v.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)
+          AND earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude)) <= 100000
+        ORDER BY (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
+          earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))
+        LIMIT 1
+      ) g`.execute(this.db);
     const found = new Set(near.map((row) => row.index));
     const missing = all.filter((i) => !found.has(i));
     if (missing.length === 0) {
       return near;
     }
-    const { rows: far } = await query(missing, false);
+    const { rows: far } = await sql<ImemoryMatchedPlace>`
+      SELECT DISTINCT ON (v.i) v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      FROM (VALUES ${valuesOf(missing)}) AS v(i, city, state, lat, lon)
+      INNER JOIN geodata_places g ON g.name = v.city
+      ORDER BY v.i, (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
+        earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))`.execute(this.db);
     return [...near, ...far];
   }
 

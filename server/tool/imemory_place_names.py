@@ -23,12 +23,24 @@ import json
 import sys
 from pathlib import Path
 
-# 每种界面语言按顺序找；中文找不到时用日文汉字（日本地名对中文读者大多可读），反之亦然。
+# 每种界面语言按顺序找。中文先找简体、再找繁体，都没有时借用日文名，但只借纯汉字的（「東京」可读，
+# 「パリ」这样的片假名对中文读者不可读，宁可保留原名）；日文找不到时借用中文名（同样是汉字）。
 LANGUAGES = {
-    "zh": ["zh-Hans", "zh-CN", "zh", "ja"],
+    "zh": ["zh-Hans", "zh-CN", "zh", "zh-SG", "zh-TW", "zh-Hant", "zh-HK", "ja"],
     "ja": ["ja", "zh-TW", "zh-Hant", "zh"],
 }
 WANTED = {code for chain in LANGUAGES.values() for code in chain}
+
+
+def has_kana(name: str) -> bool:
+    """平假名、片假名（含半角片假名与片假名音标扩展）。"""
+    return any("\u3040" <= ch <= "\u30ff" or "\u31f0" <= ch <= "\u31ff" or "\uff66" <= ch <= "\uff9f" for ch in name)
+
+
+def readable(lang: str, code: str, name: str) -> bool:
+    """借用别的语言的名字时，只借读者认得的字形。"""
+    return not (lang == "zh" and code == "ja" and has_kana(name))
+
 
 OUTPUT = Path(__file__).resolve().parent.parent / "imemory" / "place-names.json.gz"
 
@@ -76,14 +88,17 @@ def main(directory: Path) -> None:
             is_preferred, is_short, is_colloquial, is_historic = (fields[i] == "1" for i in (4, 5, 6, 7))
             if is_colloquial or is_historic or not fields[3].strip():
                 continue
-            found.setdefault(key, {}).setdefault(language, []).append((int(is_short), int(is_preferred), fields[3].strip()))
+            found.setdefault(key, {}).setdefault(language, []).append(
+                (int(is_short), int(is_preferred), fields[3].strip())
+            )
 
     output: dict[str, dict[str, str]] = {lang: {} for lang in LANGUAGES}
     for key, by_language in found.items():
         for lang, chain in LANGUAGES.items():
             for code in chain:
-                if code in by_language:
-                    output[lang][key] = pick(by_language[code])
+                candidates = [c for c in by_language.get(code, []) if readable(lang, code, c[2])]
+                if candidates:
+                    output[lang][key] = pick(candidates)
                     break
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

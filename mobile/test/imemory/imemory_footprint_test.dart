@@ -266,12 +266,50 @@ void main() {
     }
   });
 
-  test('本地足迹只有城市或张数变了才算变化', () {
+  test('窄屏上一排长名字时画布加高，邮戳仍互不重叠', () {
+    // 回归：格位按最宽的名字算不够时，曾直接返回仍然压着的位置（350×196 宽 120 有 4 对重叠）。
+    final cities = [
+      for (final (lat, lon) in [
+        (31.23, 121.47),
+        (35.68, 139.69),
+        (35.44, 139.64),
+        (35.61, 140.12),
+        (35.86, 139.65),
+        (37.75, 140.47),
+        (34.69, 135.5),
+        (29.27, 117.21),
+        (30.27, 120.15),
+        (34.98, 138.38),
+      ])
+        ImFootprintCity(name: '$lat', latitude: lat, longitude: lon, count: 10, firstSeen: DateTime(2024)),
+    ];
+    for (final (width, label) in [(350.0, 120.0), (275.0, 140.0), (240.0, 132.0)]) {
+      final widths = List<double>.filled(cities.length, label);
+      final size = Size(width, imFootprintHeight(widths, width, 196));
+      expect(size.height, greaterThan(196));
+      final positions = imFootprintLayout(cities, size, widths: widths);
+      for (var i = 0; i < positions.length; i++) {
+        expect(positions[i].dy - 12 + 46, lessThanOrEqualTo(size.height), reason: '$width: 超出画布底边');
+        for (var j = i + 1; j < positions.length; j++) {
+          final delta = positions[j] - positions[i];
+          final apart = delta.dx.abs() >= label - 1 || delta.dy.abs() >= 46 - 1;
+          expect(apart, isTrue, reason: '$width×$label: ${cities[i].name} 与 ${cities[j].name} 压在一起');
+        }
+      }
+    }
+    expect(imFootprintHeight(List.filled(4, 70), 350, 196), 196, reason: '放得下时保持默认高度');
+  });
+
+  test('本地足迹只有城市、张数、首次到访或坐标变了才算变化', () {
     // 同步期间 drift 会反复重跑查询；内容不变时不能触发对服务端的重新请求。
     ImFootprintCity c(String name, int n) =>
         ImFootprintCity(name: name, latitude: 0, longitude: 0, count: n, firstSeen: DateTime(2024));
     expect(imSameFootprint([c('a', 1), c('b', 2)], [c('a', 1), c('b', 2)]), isTrue);
     expect(imSameFootprint([c('a', 1)], [c('a', 2)]), isFalse);
     expect(imSameFootprint([c('a', 1)], [c('a', 1), c('b', 1)]), isFalse);
+    final moved = ImFootprintCity(name: 'a', latitude: 3, longitude: 0, count: 1, firstSeen: DateTime(2024));
+    expect(imSameFootprint([c('a', 1)], [moved]), isFalse, reason: '改到另一个同名地点时要重新取区域');
+    final earlier = ImFootprintCity(name: 'a', latitude: 0, longitude: 0, count: 1, firstSeen: DateTime(2023));
+    expect(imSameFootprint([c('a', 1)], [earlier]), isFalse);
   });
 }

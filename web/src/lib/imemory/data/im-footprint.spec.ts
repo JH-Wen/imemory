@@ -3,6 +3,7 @@ import {
   NODE,
   NODE_TOP,
   compactCount,
+  footprintHeight,
   footprintLayout,
   footprintStops,
   footprintWeight,
@@ -118,6 +119,46 @@ describe('节点宽度', () => {
         expect(apart, `${cities[i].name} 与 ${cities[j].name} 压在一起`).toBe(true);
       }
     }
+  });
+});
+
+describe('窄屏加高', () => {
+  it('一排长名字时画布加高，节点仍互不重叠', () => {
+    // 回归：格位按最宽的名字算不够时，曾直接返回仍然压着的位置（350×196、宽 120 时有 4 对重叠）。
+    const cities = (
+      [
+        [31.23, 121.47],
+        [35.68, 139.69],
+        [35.44, 139.64],
+        [35.61, 140.12],
+        [35.86, 139.65],
+        [37.75, 140.47],
+        [34.69, 135.5],
+        [29.27, 117.21],
+        [30.27, 120.15],
+        [34.98, 138.38],
+      ] as const
+    ).map(([lat, lon]) => city(String(lat), lat, lon, 10));
+    for (const [width, label] of [
+      [350, 120],
+      [275, 140],
+      [240, 132],
+    ]) {
+      const widths = cities.map(() => label);
+      const height = footprintHeight(widths, width, 196);
+      expect(height).toBeGreaterThan(196);
+      const positions = footprintLayout(cities, width, height, widths);
+      for (let i = 0; i < positions.length; i++) {
+        expect(positions[i].y - NODE_TOP + NODE.height).toBeLessThanOrEqual(height);
+        for (let j = i + 1; j < positions.length; j++) {
+          const apart =
+            Math.abs(positions[j].x - positions[i].x) >= label - 1 ||
+            Math.abs(positions[j].y - positions[i].y) >= NODE.height - 1;
+          expect(apart, `${width}×${label}: ${cities[i].name} 与 ${cities[j].name} 压在一起`).toBe(true);
+        }
+      }
+    }
+    expect(footprintHeight([70, 70, 70, 70], 350, 196)).toBe(196);
   });
 });
 

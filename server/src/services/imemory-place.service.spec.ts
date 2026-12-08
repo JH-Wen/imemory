@@ -116,6 +116,42 @@ describe('buildImemoryFootprint', () => {
     ]);
   });
 
+  it('splits same-named places of one province into their own prefecture-level cities', () => {
+    const names2 = { zh: { 'CN.30.4413': '惠州', 'CN.30.4452': '揭阳', '11': '龙潭', '12': '龙潭' }, ja: {} };
+    const clusters = [
+      cluster({ city: 'Longtan', state: 'Guangdong', country: 'China', count: 4, latitude: 23.1, longitude: 114.4 }),
+      cluster({ city: 'Longtan', state: 'Guangdong', country: 'China', count: 6, latitude: 23.5, longitude: 116.3 }),
+    ];
+    const matches = new Map([
+      [0, place({ index: 0, id: 11, countryCode: 'CN', admin1Code: '30', admin2Code: '4413' })],
+      [1, place({ index: 1, id: 12, countryCode: 'CN', admin1Code: '30', admin2Code: '4452' })],
+    ]);
+
+    const { regions } = buildImemoryFootprint('me', clusters, matches, names2, 'zh');
+
+    expect(regions.map((r) => [r.name, r.count])).toEqual([
+      ['惠州', 4],
+      ['揭阳', 6],
+    ]);
+  });
+
+  it('names region members by their own match, not by a same-named place of a partner', () => {
+    const clusters = [
+      cluster({ city: 'Minato', count: 3 }),
+      cluster({ ownerId: 'partner', city: 'Minato', state: 'Wakayama', count: 50 }),
+    ];
+    const zh = { zh: { ...names.zh, '21': '港区', '22': '湊' }, ja: {} };
+    const matches = new Map([
+      [0, place({ index: 0, id: 21 })],
+      [1, place({ index: 1, id: 22, admin1Code: '43', admin1Name: 'Wakayama' })],
+    ]);
+
+    const result = buildImemoryFootprint('me', clusters, matches, zh, 'zh');
+
+    expect(result.regions[0].places).toEqual([{ city: 'Minato', name: '港区', count: 3 }]);
+    expect(result.places).toEqual([{ city: 'Minato', name: '湊' }]);
+  });
+
   it('keeps original names for unsupported languages', () => {
     const result = buildImemoryFootprint('me', [cluster({})], new Map([[0, place({})]]), names, null);
     expect(result.regions[0].name).toBe('Tokyo');

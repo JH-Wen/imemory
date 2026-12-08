@@ -34,6 +34,15 @@ export function nodeWidth(
 }
 export const NODE_TOP = 12;
 
+/** 画布高度：默认 base；窄屏上长名字多、按最宽的名字排格位都排不下时加高（加到格位够为止），保证布局第 4 步能把节点摆开。 */
+export function footprintHeight(widths: number[], width: number, base: number): number {
+  if (widths.length === 0) {
+    return base;
+  }
+  const columns = Math.max(1, Math.floor((width - 12) / Math.max(...widths)));
+  return Math.max(base, Math.ceil(widths.length / columns) * NODE.height + 6);
+}
+
 /** 超过上限时保留照片多的城市，顺序仍按到访先后。 */
 export function footprintStops(cities: FootprintCity[]): FootprintCity[] {
   if (cities.length <= FOOTPRINT_MAX_CITIES) {
@@ -197,8 +206,31 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
   // 4. 空处被切碎时整组落进不重叠的格位（格距不小于一块邮戳），按投影位置从上到下依次找最近的空格。
   const columns = Math.max(1, Math.floor((right - left) / widest) + 1);
   const rows = Math.max(1, Math.floor((bottom - top) / NODE.height) + 1);
+  const order = positions
+    .map((_, i) => i)
+    .sort((a, b) => projected[a].y - projected[b].y || projected[a].x - projected[b].x);
   if (columns * rows < positions.length) {
-    return positions;
+    // 5. 格位不够（调用方没有按 footprintHeight 加高画布）时，按各自宽度一行一行排、每行居中，至少不压在一起。
+    const lines: number[][] = [[]];
+    let used = 0;
+    for (const i of order) {
+      if (lines.at(-1)!.length > 0 && used + w[i] > width - 12) {
+        lines.push([]);
+        used = 0;
+      }
+      lines.at(-1)!.push(i);
+      used += w[i];
+    }
+    const flowed = [...positions];
+    for (const [r, line] of lines.entries()) {
+      const lineWidth = line.reduce((sum, i) => sum + w[i], 0);
+      let x = Math.max(6, (width - lineWidth) / 2);
+      for (const i of line) {
+        flowed[i] = { x: x + w[i] / 2, y: top + r * NODE.height };
+        x += w[i];
+      }
+    }
+    return flowed;
   }
   const slots: Point[] = [];
   for (let r = 0; r < rows; r++) {
@@ -209,16 +241,13 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
       });
     }
   }
-  const order = positions
-    .map((_, i) => i)
-    .sort((a, b) => projected[a].y - projected[b].y || projected[a].x - projected[b].x);
-  const used = new Set<number>();
+  const usedSlots = new Set<number>();
   const snapped = [...positions];
   for (const i of order) {
     let bestSlot = -1;
     let best = Infinity;
     for (const [k, slot] of slots.entries()) {
-      if (used.has(k)) {
+      if (usedSlots.has(k)) {
         continue;
       }
       const distance = (slot.x - positions[i].x) ** 2 + (slot.y - positions[i].y) ** 2;
@@ -229,7 +258,7 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
       best = distance;
       bestSlot = k;
     }
-    used.add(bestSlot);
+    usedSlots.add(bestSlot);
     snapped[i] = slots[bestSlot];
   }
   return snapped;

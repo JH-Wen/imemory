@@ -6,6 +6,7 @@
   import {
     NODE_TOP,
     compactCount,
+    footprintHeight,
     footprintLayout,
     footprintStops,
     footprintWeight,
@@ -16,7 +17,7 @@
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { Route } from '#lib/route.ts';
-  import { locale } from '#lib/stores/preferences.store.ts';
+  import { lang, locale } from '#lib/stores/preferences.store.ts';
   import { getFootprint } from '@immich/sdk';
   import { t } from 'svelte-i18n';
 
@@ -31,7 +32,7 @@
   const configQuery = createPreloadedQuery(getUserConfigQuery);
   const mapEnabled = $derived(configQuery.data.map.enabled);
 
-  const HEIGHT = 240;
+  const BASE_HEIGHT = 240;
 
   let cities: FootprintCity[] = $state([]);
   let width = $state(0);
@@ -41,7 +42,7 @@
   // 同一次请求还带回地点列表里每个城市的显示名，写进 imPlaceNames 供列表与搜索使用。
   // 进入页面、切换界面语言时重新取；搜索时组件只是隐藏、不卸载，清空搜索不会重新请求。
   $effect(() => {
-    const language = $locale;
+    const language = $lang;
     let cancelled = false;
     getFootprint({ language })
       .then((footprint) => {
@@ -52,9 +53,10 @@
         imPlaceNames.set(footprint.places);
       })
       .catch(() => {
-        // 星图只是预览：取不到就不画星图，下面仍保留一行地图入口；地点列表显示原名。
+        // 星图只是预览：取不到就不画星图，下面仍保留一行地图入口；地点列表退回原名（不留上一次、可能是别的语言的译名）。
         if (!cancelled) {
           cities = [];
+          imPlaceNames.set([]);
         }
       });
     return () => {
@@ -75,7 +77,9 @@
 
   const stops = $derived(footprintStops(cities));
   const widths = $derived(stops.map((stop) => nodeWidth(stop.name, stop.count, measure)));
-  const positions = $derived(width > 0 ? footprintLayout(stops, width, HEIGHT, widths) : []);
+  // 窄屏上长名字多时画布加高，保证节点不压在一起。
+  const canvasHeight = $derived(width > 0 ? footprintHeight(widths, width, BASE_HEIGHT) : BASE_HEIGHT);
+  const positions = $derived(width > 0 ? footprintLayout(stops, width, canvasHeight, widths) : []);
   const selectedRegion = $derived(stops.find((stop) => stop.key === selected));
   const total = $derived(cities.reduce((sum, city) => sum + city.count, 0));
 
@@ -129,20 +133,20 @@
       {/if}
     </header>
 
-    <div class="canvas" style:height="{HEIGHT}px" bind:clientWidth={width}>
-      <svg class="chart" {width} height={HEIGHT} aria-hidden="true">
+    <div class="canvas" style:height="{canvasHeight}px" bind:clientWidth={width}>
+      <svg class="chart" {width} height={canvasHeight} aria-hidden="true">
         <defs>
           <pattern id="im-footprint-grid" width="7" height="28" patternUnits="userSpaceOnUse" y="20">
             <circle class="grid-dot" cx="1" cy="0.6" r="0.6" />
           </pattern>
         </defs>
-        <rect class="grid" {width} height={HEIGHT} fill="url(#im-footprint-grid)" />
+        <rect class="grid" {width} height={canvasHeight} fill="url(#im-footprint-grid)" />
         {#each arcs as d, i (i)}
           {#if d}
             <path class="arc" {d} style:animation-delay="{i * 160}ms" />
           {/if}
         {/each}
-        <g class="compass" transform="translate({width - 18} {HEIGHT - 22})">
+        <g class="compass" transform="translate({width - 18} {canvasHeight - 22})">
           <text y="-12" text-anchor="middle">N</text>
           <path d="M 0 -9 L 3 3 L 0 1 L -3 3 Z" />
         </g>
