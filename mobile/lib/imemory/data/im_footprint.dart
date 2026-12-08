@@ -47,15 +47,27 @@ class ImFootprintMember {
   final int count;
 }
 
+/// 地点列表里一个城市所属的区域（日本的都道府县、中国的地级市，其他国家是地点本身）。
+@immutable
+class ImPlaceRegion {
+  const ImPlaceRegion({required this.key, required this.name});
+
+  final String key;
+  final String name;
+}
+
 /// 足迹与地点显示名。
 @immutable
 class ImFootprintData {
-  const ImFootprintData({this.regions = const [], this.placeNames = const {}});
+  const ImFootprintData({this.regions = const [], this.placeNames = const {}, this.placeRegions = const {}});
 
   final List<ImFootprintCity> regions;
 
   /// 照片里记录的城市名 → 显示名（地点列表用）；离线时为空，列表显示原名。
   final Map<String, String> placeNames;
+
+  /// 照片里记录的城市名 → 所属区域（地点列表按它分组）；离线时为空，列表不分组。
+  final Map<String, ImPlaceRegion> placeRegions;
 }
 
 /// 足迹：优先用服务端按区域聚合、本地化过的结果；取不到（离线、旧服务端）时退回本机同步库，
@@ -85,6 +97,9 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
             ),
         ],
         placeNames: {for (final place in dto.places) place.city: place.name},
+        placeRegions: {
+          for (final place in dto.places) place.city: ImPlaceRegion(key: place.regionKey, name: place.regionName),
+        },
       );
     }
   } catch (_) {

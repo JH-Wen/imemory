@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -26,7 +27,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 /// 一个地点：城市名 + 一张代表照片。
 @immutable
 class ImPlace {
-  const ImPlace({required this.name, required this.cover, String? label}) : label = label ?? name;
+  const ImPlace({required this.name, required this.cover, String? label, this.region}) : label = label ?? name;
 
   /// 照片里记录的城市名（罗马字 / 拼音），打开地点详情、搜索都按它。
   final String name;
@@ -34,6 +35,59 @@ class ImPlace {
   /// 显示名：服务端按界面语言换成中 / 日文；取不到时就是 [name]。
   final String label;
   final ImPhotoRef cover;
+
+  /// 所属区域（日本的都道府县、中国的地级市），地点墙按它分组；离线取不到时为 null。
+  final ImPlaceRegion? region;
+}
+
+/// 地点墙的一节：[title] 是区域名，[others] 为真时是收尾的「其他地方」，两者都没有时整面墙不分组。
+@immutable
+class ImPlaceSection {
+  const ImPlaceSection({required this.places, this.title, this.others = false});
+
+  final String? title;
+  final bool others;
+  final List<ImPlace> places;
+}
+
+/// 地点墙分组：同一区域（东京都的各个区）的放在一节，节按地点数从多到少排；只有一个地点的区域
+/// 都收进最后的「其他地方」，免得满屏都是只有一张卡的小节。没有一个区域凑得出两个地点时（包括离线、
+/// 取不到区域时）不分组。节内保持原来的顺序。
+List<ImPlaceSection> imGroupPlaces(List<ImPlace> places) {
+  final groups = <String, List<ImPlace>>{};
+  final names = <String, String>{};
+  final rest = <ImPlace>[];
+  for (final place in places) {
+    final region = place.region;
+    if (region == null) {
+      rest.add(place);
+      continue;
+    }
+    groups.putIfAbsent(region.key, () => []).add(place);
+    names[region.key] = region.name;
+  }
+  final sections = <ImPlaceSection>[];
+  for (final entry in groups.entries) {
+    if (entry.value.length < 2) {
+      rest.addAll(entry.value);
+      continue;
+    }
+    sections.add(ImPlaceSection(title: names[entry.key], places: entry.value));
+  }
+  if (sections.isEmpty) {
+    return [ImPlaceSection(places: places)];
+  }
+  sections.sort((a, b) {
+    final bySize = b.places.length.compareTo(a.places.length);
+    return bySize != 0 ? bySize : a.title!.compareTo(b.title!);
+  });
+  if (rest.isNotEmpty) {
+    // 保持原来的先后：rest 里先是没有区域的、再是单张卡的区域，按原列表重新排一次。
+    final order = {for (var i = 0; i < places.length; i++) places[i]: i};
+    rest.sort((a, b) => order[a]!.compareTo(order[b]!));
+    sections.add(ImPlaceSection(places: rest, others: true));
+  }
+  return sections;
 }
 
 /// 生产环境的地点页：数据来自上游 `placesProvider`，点开进入上游地点详情（已换 iMemory 页头）。
@@ -72,12 +126,14 @@ class _ImPlacesPageState extends ConsumerState<ImPlacesPage> {
     final async = ref.watch(placesProvider);
     final footprint = ref.watch(imFootprintProvider(Localizations.localeOf(context).toLanguageTag())).valueOrNull;
     final labels = footprint?.placeNames ?? const <String, String>{};
+    final regions = footprint?.placeRegions ?? const <String, ImPlaceRegion>{};
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final places = async.valueOrNull
         ?.map(
           (place) => ImPlace(
             name: place.$1,
             label: labels[place.$1],
+            region: regions[place.$1],
             cover: ImPhotoRef(id: place.$2, remoteId: place.$2, createdAt: epoch),
           ),
         )
@@ -214,6 +270,8 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
         : widget.places
               .where((place) => place.name.toLowerCase().contains(query) || place.label.toLowerCase().contains(query))
               .toList(growable: false);
+    // 搜索结果不分组：要找的就是那一个地方。
+    final sections = query.isEmpty ? imGroupPlaces(filtered) : [ImPlaceSection(places: filtered)];
 
     return ImPage(
       title: strings('places.title'),
@@ -313,29 +371,75 @@ class _ImPlacesScreenState extends State<ImPlacesScreen> {
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, 120),
-                sliver: SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: ImSpace.md,
-                    crossAxisSpacing: ImSpace.md,
-                    childAspectRatio: 0.92,
+              for (final (s, section) in sections.indexed) ...[
+                if (section.title != null || section.others)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      ImSpace.page,
+                      s == 0 ? ImSpace.xs : ImSpace.xl,
+                      ImSpace.page,
+                      ImSpace.md,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: _RegionHeader(
+                        title: section.title ?? strings('places.others'),
+                        count: section.places.length,
+                      ),
+                    ),
                   ),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final place = filtered[index];
-                    return ImReveal(
-                      index: index < 8 ? index : 8,
-                      child: _PlaceCard(place: place, onTap: () => widget.onOpenPlace?.call(place)),
-                    );
-                  },
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(ImSpace.page, 0, ImSpace.page, s == sections.length - 1 ? 120 : 0),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: ImSpace.md,
+                      crossAxisSpacing: ImSpace.md,
+                      childAspectRatio: 0.92,
+                    ),
+                    itemCount: section.places.length,
+                    itemBuilder: (context, index) {
+                      final place = section.places[index];
+                      return ImReveal(
+                        index: math.min(index + s, 8),
+                        child: _PlaceCard(place: place, onTap: () => widget.onOpenPlace?.call(place)),
+                      );
+                    },
+                  ),
                 ),
-              ),
+              ],
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 地点墙里一节的小标题：区域名 + 地点数，比「去过的地方」那一级轻一档、不带分隔线。
+class _RegionHeader extends StatelessWidget {
+  const _RegionHeader({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.im;
+    return Row(
+      children: [
+        ImIcon(ImGlyph.pin, size: 13, color: colors.terracotta),
+        const SizedBox(width: ImSpace.xs),
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: ImType.headline.copyWith(color: colors.inkSoft, fontSize: 13.5),
+          ),
+        ),
+        const SizedBox(width: ImSpace.sm),
+        Text('$count', style: ImType.caption.copyWith(color: colors.inkFaint)),
+      ],
     );
   }
 }
