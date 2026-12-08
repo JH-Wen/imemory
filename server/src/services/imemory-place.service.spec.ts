@@ -152,6 +152,25 @@ describe('buildImemoryFootprint', () => {
     expect(result.places).toEqual([{ city: 'Minato', name: '湊' }]);
   });
 
+  it('names a place in the list by the translation with the most photos in total', () => {
+    const zh = { zh: { '31': '甲', '32': '乙' }, ja: {} };
+    const clusters = [
+      cluster({ city: 'Same', count: 6 }),
+      cluster({ city: 'Same', count: 6, latitude: 36 }),
+      cluster({ ownerId: 'partner', city: 'Same', count: 10, state: 'Other' }),
+    ];
+    const matches = new Map([
+      [0, place({ index: 0, id: 31 })],
+      [1, place({ index: 1, id: 31 })],
+      [2, place({ index: 2, id: 32, admin1Code: '01' })],
+    ]);
+
+    const result = buildImemoryFootprint('me', clusters, matches, zh, 'zh');
+
+    expect(result.places).toEqual([{ city: 'Same', name: '甲' }]);
+    expect(result.regions[0].places).toEqual([{ city: 'Same', name: '甲', count: 12 }]);
+  });
+
   it('keeps original names for unsupported languages', () => {
     const result = buildImemoryFootprint('me', [cluster({})], new Map([[0, place({})]]), names, null);
     expect(result.regions[0].name).toBe('Tokyo');
@@ -184,13 +203,15 @@ describe(ImemoryPlaceService.name, () => {
     const auth = AuthFactory.create();
     const partner = PartnerFactory.create({ sharedWithId: auth.user.id });
     mocks.partner.getAll.mockResolvedValue([getForPartner(partner)]);
-    mocks.map.getImemoryCityClusters.mockResolvedValue([cluster({ ownerId: auth.user.id })]);
-    mocks.map.matchImemoryPlaces.mockResolvedValue([place({ index: 0 })]);
+    mocks.map.getImemoryPlaceClusters.mockResolvedValue({
+      clusters: [cluster({ ownerId: auth.user.id })],
+      matches: [place({ index: 0 })],
+    });
     mocks.map.getImemoryPlaceNames.mockReturnValue(names);
 
     const result = await sut.getFootprint(auth, { language: 'ja' });
 
-    expect(mocks.map.getImemoryCityClusters).toHaveBeenCalledWith([auth.user.id, partner.sharedById]);
+    expect(mocks.map.getImemoryPlaceClusters).toHaveBeenCalledWith([auth.user.id, partner.sharedById]);
     expect(result.regions[0]).toMatchObject({ key: 'JP.40', name: '東京都', count: 10 });
     expect(result.places).toEqual([{ city: 'Tokyo', name: '東京' }]);
   });

@@ -8,10 +8,10 @@
 // - 把足迹聚合到「城市」一级：日本按都道府县（admin1），中国按地级市（admin2，直辖市在 admin2 下只有自己），
 //   其他国家保持原来的地点。
 //
-// 城市名 → geodata 地点：同名地点很多（四川、浙江各有一个 Nanxi），按这组照片的平均坐标找最近、且一级行政区
-// 与照片记录一致的那一条（MapRepository.matchImemoryPlaces，先在 100 km 内找，找不到再放宽到全表）。
-// 照片在汇总时除了按城市名，还按半度经纬格分组，同省里两个同名地点（广东的两个 Longtan）各自匹配、各归各的地级市。
-// 找不到对应地点时退回原名、不做聚合。
+// 城市名 → geodata 地点：同名地点很多（四川、浙江各有一个 Nanxi，广东佛山、江门各有一个 Hecheng），
+// 所以照片先按约 5 km 的小格分组，每格按自己的平均坐标找 100 km 内同名、且一级行政区与照片记录一致的最近地点，
+// 再按匹配到的地点汇总（MapRepository.getImemoryPlaceClusters；100 km 内找不到时放宽到全表）。
+// 一个城市名因此可能对应几组（各自匹配到不同地点）。找不到对应地点时退回原名、不做聚合。
 import { Injectable } from '@nestjs/common';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
@@ -65,6 +65,30 @@ export const imemoryRegionOf = (
 const cityName = (city: string, place: ImemoryMatchedPlace | undefined, names: Record<string, string> | null) =>
   (place && names?.[String(place.id)]) || city;
 
+// 一个原名下各译名的照片数（同名的几个地点译名可能不同），显示时取总数最多的那个。
+type NameTally = { count: number; names: Map<string, number> };
+
+const tally = (into: Map<string, NameTally>, city: string, name: string, count: number) => {
+  const entry = into.get(city) ?? { count: 0, names: new Map<string, number>() };
+  entry.count += count;
+  entry.names.set(name, (entry.names.get(name) ?? 0) + count);
+  into.set(city, entry);
+};
+
+const topName = ({ names }: NameTally) => {
+  let best = '';
+  let most = -1;
+  for (const [name, count] of names) {
+    if (!(count > most || (count === most && name < best))) {
+      continue;
+    }
+
+    best = name;
+    most = count;
+  }
+  return best;
+};
+
 // 把「本人的」城市汇总聚合成足迹区域，再给地点列表里的每个城市（含时间线伙伴的）一个显示名。
 // 纯函数，便于单元测试。
 export const buildImemoryFootprint = (
@@ -83,20 +107,17 @@ export const buildImemoryFootprint = (
       lonSum: number;
       count: number;
       firstSeen: Date;
-      places: Map<string, { name: string; count: number; best: number }>;
+      places: Map<string, NameTally>;
     }
   >();
-  // 同一个城市名可能对应多个地点（港区的 Minato 与和歌山的 Minato）。地点列表按原名分组，用张数最多的那个译名；
+  // 同一个城市名可能对应多个地点（港区的 Minato 与和歌山的 Minato）。地点列表按原名分组，用照片总数最多的那个译名；
   // 足迹区域里的成员各用自己匹配到的译名（区域本身已经按匹配结果分开）。
-  const listNames = new Map<string, { name: string; count: number }>();
+  const listNames = new Map<string, NameTally>();
 
   for (const [index, cluster] of clusters.entries()) {
     const place = matches.get(index);
     const display = cityName(cluster.city, place, names);
-    const known = listNames.get(cluster.city);
-    if (!known || cluster.count > known.count) {
-      listNames.set(cluster.city, { name: display, count: cluster.count });
-    }
+    tally(listNames, cluster.city, display, cluster.count);
     if (cluster.ownerId !== ownerId) {
       continue;
     }
@@ -108,7 +129,7 @@ export const buildImemoryFootprint = (
       lonSum: 0,
       count: 0,
       firstSeen: cluster.firstSeen,
-      places: new Map<string, { name: string; count: number; best: number }>(),
+      places: new Map<string, NameTally>(),
     };
     entry.latSum += cluster.latitude * cluster.count;
     entry.lonSum += cluster.longitude * cluster.count;
@@ -116,14 +137,7 @@ export const buildImemoryFootprint = (
     if (cluster.firstSeen < entry.firstSeen) {
       entry.firstSeen = cluster.firstSeen;
     }
-    // 同一地点的照片可能按坐标分成几组（见 getImemoryCityClusters），合并时取张数最多那组的译名。
-    const member = entry.places.get(cluster.city) ?? { name: display, count: 0, best: 0 };
-    member.count += cluster.count;
-    if (cluster.count > member.best) {
-      member.best = cluster.count;
-      member.name = display;
-    }
-    entry.places.set(cluster.city, member);
+    tally(entry.places, cluster.city, display, cluster.count);
     regions.set(region.key, entry);
   }
 
@@ -136,13 +150,13 @@ export const buildImemoryFootprint = (
       count: entry.count,
       firstSeen: new Date(entry.firstSeen).toISOString(),
       places: [...entry.places]
-        .map(([city, member]) => ({ city, name: member.name, count: member.count }))
+        .map(([city, member]) => ({ city, name: topName(member), count: member.count }))
         .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city)),
     }))
     .sort((a, b) => a.firstSeen.localeCompare(b.firstSeen) || a.key.localeCompare(b.key));
 
   const places: ImemoryPlaceNameDto[] = [...listNames]
-    .map(([city, { name }]) => ({ city, name }))
+    .map(([city, tallied]) => ({ city, name: topName(tallied) }))
     .sort((a, b) => a.city.localeCompare(b.city));
 
   return { regions: result, places };
@@ -157,8 +171,10 @@ export class ImemoryPlaceService extends BaseService {
       repository: this.partnerRepository,
       timelineEnabled: true,
     });
-    const clusters = await this.mapRepository.getImemoryCityClusters([auth.user.id, ...partnerIds]);
-    const matched = await this.mapRepository.matchImemoryPlaces(clusters);
+    const { clusters, matches: matched } = await this.mapRepository.getImemoryPlaceClusters([
+      auth.user.id,
+      ...partnerIds,
+    ]);
     const matches = new Map(matched.map((place) => [place.index, place]));
     return buildImemoryFootprint(
       auth.user.id,

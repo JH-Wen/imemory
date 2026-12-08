@@ -71,7 +71,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/routes/admin/+page.ts`、`admin/+page.svelte` | `+page.ts` 不再重定向到系统设置；`+page.svelte` 渲染 `ImAdminOverview` | 新增管理总览页 | 保留；上游若给 `/admin` 加内容，合并进总览 |
 | `web/src/routes/(user)/places/+page.svelte` | 地点列表上方渲染 `ImFootprint`（足迹星图，兼作地图入口；搜索时隐藏但不卸载） | 与移动端地点页一致：一眼看到去过哪些地方、大致方位与照片规模，点进地图看细节 | 保留这一处挂载；上游重排页面时放回列表上方 |
 | `web/src/routes/(user)/places/PlacesCardGroup.svelte`、`PlacesList.svelte` | 卡片上的城市名改用 `imPlaceNames.label(city)`；地点搜索同时匹配原名与本地化名 | 照片里存的是 GeoNames 罗马字 / 拼音，界面显示中 / 日文名（数据来自 `/imemory/places/footprint`） | 保留这两处；上游改卡片结构时在新位置换回 `imPlaceNames.label` |
-| `server/src/repositories/map.repository.ts` | 末尾追加 `getImemoryCityClusters` / `matchImemoryPlaces` / `getImemoryPlaceNames` 及对应类型，顶部多两个 node 导入 | 足迹按区域聚合与地名本地化（`services/imemory-place.service.ts`）；放在 MapRepository 里是为了不改 BaseService 的依赖注册 | 保留追加的方法；上游改这个文件时冲突只会在末尾 |
+| `server/src/repositories/map.repository.ts` | 末尾追加 `getImemoryPlaceClusters` / `getImemoryPlaceNames` 及对应类型，顶部多两个 node 导入 | 足迹按区域聚合与地名本地化（`services/imemory-place.service.ts`）；放在 MapRepository 里是为了不改 BaseService 的依赖注册 | 保留追加的方法；上游改这个文件时冲突只会在末尾 |
 | `server/src/controllers/index.ts`、`server/src/services/index.ts` | 各登记一行 `ImemoryPlaceController` / `ImemoryPlaceService` | 新端点 `GET /imemory/places/footprint`（官方 App 不调用，兼容无影响） | 保留这两行 |
 | `server/package.json` | `files` 增加 `imemory` | 让中 / 日文地名对照表 `server/imemory/place-names.json.gz` 随服务端打进镜像 | 保留这一项 |
 | `web/src/routes/(user)/photos/.../+page.svelte`、`search/.../+page.svelte`、`people/+page.svelte`、`albums/[albumId]/.../+page.svelte` | 页头、搜索顶栏、人物卡、相册 hero 的接入点，其余仍用上游组件 | 关键页面的「皮」 | 按行保留；上游重排这些区块时在新位置补同样的类 |

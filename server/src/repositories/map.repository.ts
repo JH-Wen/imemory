@@ -465,78 +465,85 @@ export class MapRepository {
     ]);
   }
 
-  getImemoryCityClusters(ownerIds: string[]): Promise<ImemoryCityCluster[]> {
+  async getImemoryPlaceClusters(
+    ownerIds: string[],
+  ): Promise<{ clusters: ImemoryCityCluster[]; matches: ImemoryMatchedPlace[] }> {
     if (ownerIds.length === 0) {
-      return Promise.resolve([]);
+      return { clusters: [], matches: [] };
     }
-    return this.db
-      .selectFrom('asset')
-      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
-      .where('asset.ownerId', 'in', ownerIds)
-      .where('asset.deletedAt', 'is', null)
-      .where('asset.visibility', '=', AssetVisibility.Timeline)
-      .where('asset_exif.city', 'is not', null)
-      .where('asset_exif.latitude', 'is not', null)
-      .where('asset_exif.longitude', 'is not', null)
-      .where((eb) => eb.not(eb.and([eb('asset_exif.latitude', '=', 0), eb('asset_exif.longitude', '=', 0)])))
-      .groupBy([
-        'asset.ownerId',
-        'asset_exif.city',
-        'asset_exif.state',
-        'asset_exif.country',
-        sql`floor(asset_exif.latitude * 2)`,
-        sql`floor(asset_exif.longitude * 2)`,
-      ])
-      .select([
-        'asset.ownerId',
-        'asset_exif.state',
-        'asset_exif.country',
-        sql<string>`asset_exif.city`.as('city'),
-        sql<number>`avg(asset_exif.latitude)::float8`.as('latitude'),
-        sql<number>`avg(asset_exif.longitude)::float8`.as('longitude'),
-        sql<number>`count(*)::int`.as('count'),
-        sql<Date>`min(asset."fileCreatedAt")`.as('firstSeen'),
-      ])
-      .execute();
-  }
-
-  async matchImemoryPlaces(points: Array<{ city: string; state: string | null; latitude: number; longitude: number }>) {
-    if (points.length === 0) {
-      return [];
-    }
-    const valuesOf = (indexes: number[]) =>
-      sql.join(
-        indexes.map((i) => {
-          const point = points[i];
-          return sql`(${i}::int, ${point.city}::text, ${point.state}::text, ${point.latitude}::float8, ${point.longitude}::float8)`;
-        }),
-      );
-
-    const all = points.map((_, i) => i);
-    const { rows: near } = await sql<ImemoryMatchedPlace>`
-      SELECT v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
-      FROM (VALUES ${valuesOf(all)}) AS v(i, city, state, lat, lon)
-      CROSS JOIN LATERAL (
+    const { rows } = await sql<ImemoryCityCluster & Omit<ImemoryMatchedPlace, 'index' | 'id'> & { id: number | null }>`
+      WITH cell AS (
+        SELECT a."ownerId", e.city, e.state, e.country,
+          avg(e.latitude)::float8 AS lat, avg(e.longitude)::float8 AS lon,
+          count(*)::int AS n, min(a."fileCreatedAt") AS first
+        FROM asset a
+        INNER JOIN asset_exif e ON e."assetId" = a.id
+        WHERE a."ownerId" = ANY(${ownerIds}::uuid[])
+          AND a."deletedAt" IS NULL
+          AND a.visibility = ${AssetVisibility.Timeline}
+          AND e.city IS NOT NULL
+          AND e.latitude IS NOT NULL
+          AND e.longitude IS NOT NULL
+          AND NOT (e.latitude = 0 AND e.longitude = 0)
+        GROUP BY a."ownerId", e.city, e.state, e.country, floor(e.latitude * 20), floor(e.longitude * 20)
+      )
+      SELECT c."ownerId", c.city, c.state, c.country,
+        (sum(c.lat * c.n) / sum(c.n))::float8 AS latitude,
+        (sum(c.lon * c.n) / sum(c.n))::float8 AS longitude,
+        sum(c.n)::int AS count,
+        min(c.first) AS "firstSeen",
+        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      FROM cell c
+      LEFT JOIN LATERAL (
         SELECT * FROM geodata_places g
-        WHERE g.name = v.city
-          AND earth_box(ll_to_earth_public(v.lat, v.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)
-          AND earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude)) <= 100000
-        ORDER BY (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
-          earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))
+        WHERE g.name = c.city
+          AND earth_box(ll_to_earth_public(c.lat, c.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)
+          AND earth_distance(ll_to_earth_public(c.lat, c.lon), ll_to_earth_public(g.latitude, g.longitude)) <= 100000
+        ORDER BY (g."admin1Name" IS NOT DISTINCT FROM c.state) DESC,
+          earth_distance(ll_to_earth_public(c.lat, c.lon), ll_to_earth_public(g.latitude, g.longitude))
         LIMIT 1
-      ) g`.execute(this.db);
-    const found = new Set(near.map((row) => row.index));
-    const missing = all.filter((i) => !found.has(i));
+      ) g ON true
+      GROUP BY c."ownerId", c.city, c.state, c.country,
+        g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+      ORDER BY c."ownerId", c.city, g.id`.execute(this.db);
+
+    const clusters: ImemoryCityCluster[] = rows.map(
+      ({ ownerId, city, state, country, latitude, longitude, count, firstSeen }) => ({
+        ownerId,
+        city,
+        state,
+        country,
+        latitude,
+        longitude,
+        count,
+        firstSeen,
+      }),
+    );
+    const matches: ImemoryMatchedPlace[] = [];
+    const missing: number[] = [];
+    for (const [index, row] of rows.entries()) {
+      if (row.id === null) {
+        missing.push(index);
+      } else {
+        matches.push({ ...row, index, id: row.id });
+      }
+    }
     if (missing.length === 0) {
-      return near;
+      return { clusters, matches };
     }
     const { rows: far } = await sql<ImemoryMatchedPlace>`
       SELECT DISTINCT ON (v.i) v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
-      FROM (VALUES ${valuesOf(missing)}) AS v(i, city, state, lat, lon)
+      FROM unnest(
+        ${missing}::int[],
+        ${missing.map((i) => clusters[i].city)}::text[],
+        ${missing.map((i) => clusters[i].state)}::text[],
+        ${missing.map((i) => clusters[i].latitude)}::float8[],
+        ${missing.map((i) => clusters[i].longitude)}::float8[]
+      ) AS v(i, city, state, lat, lon)
       INNER JOIN geodata_places g ON g.name = v.city
       ORDER BY v.i, (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
         earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))`.execute(this.db);
-    return [...near, ...far];
+    return { clusters, matches: [...matches, ...far] };
   }
 
   getImemoryPlaceNames(): ImemoryPlaceNames {
