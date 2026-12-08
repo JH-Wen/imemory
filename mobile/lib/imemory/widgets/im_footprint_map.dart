@@ -196,8 +196,8 @@ const double _targetWeight = 4;
 /// 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。
 const double _extraRowCost = 2;
 
-/// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹几百步就够，只是给最坏情况（很多城市叠在一点）兜底。
-const int _searchBudget = 20000;
+/// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹五六百步就够，只是给最坏情况（很多城市叠在一点）兜底。
+const int _searchBudget = 4000;
 
 /// 星图的高度与每座城市邮戳的圆心。
 typedef ImFootprintPlan = ({double height, List<Offset> positions});
@@ -220,7 +220,13 @@ ImFootprintPlan imFootprintPlan(List<ImFootprintCity> cities, double width, doub
   final height = rows <= _Frame.of(base).rows ? base : rows * _node.height + 6;
   final frame = _Frame.of(height);
   final step = rows == 1 ? 0.0 : (frame.bottom - frame.top) / (rows - 1);
-  final xs = _placeColumns(cities, w, solved.plan, [for (var i = 0; i < cities.length; i++) i], solved.tx, width)!;
+  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里，至少不出错
+  final xs =
+      _placeColumns(cities, w, solved.plan, [for (var i = 0; i < cities.length; i++) i], solved.tx, width) ??
+      [
+        for (var i = 0; i < cities.length; i++)
+          solved.tx[i].clamp(w[i] / 2 + 6, math.max(w[i] / 2 + 6, width - w[i] / 2 - 6)).toDouble(),
+      ];
   return (
     height: height,
     positions: [
@@ -433,7 +439,20 @@ class _Budget {
   return plan == null ? null : (plan: plan, cost: bestCost);
 }
 
-/// 一城一行、按纬度从北到南：一定放得下，只在搜索步数用完时兜底。
+int _fitInRow(List<double> w, double width) {
+  var used = 0.0;
+  var count = 0;
+  for (final value in [...w]..sort()) {
+    if (used + value > width - 12) {
+      break;
+    }
+    used += value;
+    count++;
+  }
+  return count;
+}
+
+/// 一城一行、按纬度从北到南：只在搜索步数用完、或怎么排都排不下时兜底。
 List<int> _stair(List<ImFootprintCity> cities) {
   final order = List<int>.generate(cities.length, (i) => i)
     ..sort((a, b) {
@@ -464,16 +483,20 @@ List<int> _stair(List<ImFootprintCity> cities) {
   final ty = _blend([for (final c in cities) -c.latitude]);
   final baseRows = _Frame.of(base).rows;
   final budget = _Budget();
+  // 一行最多放得下几座：最窄的几个标签挨着排。行数 × 这个数都装不下所有城市的，不用搜就知道无解。
+  final perRow = math.max(1, _fitInRow(w, width));
+  bool hopeless(int rows) => rows * perRow < cities.length;
   var first = baseRows;
-  var found = _planRows(cities, w, tx, ty, width, first, budget);
+  var found = hopeless(first) ? null : _planRows(cities, w, tx, ty, width, first, budget);
   while (found == null && first < cities.length) {
-    found = _planRows(cities, w, tx, ty, width, ++first, budget);
+    first++;
+    found = hopeless(first) ? null : _planRows(cities, w, tx, ty, width, first, budget);
   }
   var bestRows = first;
   var bestPlan = found?.plan ?? _stair(cities);
   var bestTotal = found == null ? double.infinity : found.cost + _extraRowCost * (first - baseRows);
   for (var rows = first + 1; rows <= math.min(cities.length, first + 2); rows++) {
-    final option = _planRows(cities, w, tx, ty, width, rows, budget);
+    final option = hopeless(rows) ? null : _planRows(cities, w, tx, ty, width, rows, budget);
     if (option == null) {
       continue;
     }

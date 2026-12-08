@@ -1,4 +1,4 @@
-import { OTHER_PLACES_GROUP, groupPlacesByRegion } from '#lib/imemory/data/place-groups.ts';
+import { ALL_PLACES_GROUP, OTHER_PLACES_GROUP, groupPlacesByRegion } from '#lib/imemory/data/place-groups.ts';
 
 type Place = { city: string; region?: { key: string; name: string } };
 const place = (city: string, key?: string, name?: string): Place => ({
@@ -31,8 +31,9 @@ describe('groupPlacesByRegion', () => {
     ]);
   });
 
-  it('凑不出两个地点的区域、或离线没有区域时整面墙一组', () => {
-    expect(shape([place('a', 'A'), place('b', 'B')])).toEqual([['地点', '地点', 'a,b']]);
-    expect(shape([place('a'), place('b')])).toEqual([['地点', '地点', 'a,b']]);
+  it('凑不出两个地点的区域、或离线没有区域时整面墙一组，组 id 不随语言变', () => {
+    // 回归：曾用翻译后的「地点」当 id，折叠后切换语言，这一组又自己展开了。
+    expect(shape([place('a', 'A'), place('b', 'B')])).toEqual([[ALL_PLACES_GROUP, '地点', 'a,b']]);
+    expect(shape([place('a'), place('b')])).toEqual([[ALL_PLACES_GROUP, '地点', 'a,b']]);
   });
 });

@@ -101,8 +101,8 @@ const SAME_ROW_PENALTY = 3;
 const TARGET_WEIGHT = 4;
 /** 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。 */
 const EXTRA_ROW_COST = 2;
-/** 一次布局（试几种行数加起来）最多走这么多步；正常的足迹几百步就够，只是给最坏情况（很多城市叠在一点）兜底。 */
-const SEARCH_BUDGET = 20_000;
+// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹五六百步就够，只是给最坏情况（很多城市叠在一点）兜底。
+const SEARCH_BUDGET = 4000;
 
 type Frame = { width: number; top: number; bottom: number; rows: number };
 
@@ -252,17 +252,21 @@ function solve(cities: FootprintCity[], w: number[], width: number, base: number
   const { tx, ty } = targetsOf(cities, w, width);
   const baseRows = frameOf(width, base).rows;
   const budget = { steps: SEARCH_BUDGET };
+  // 一行最多放得下几座：最窄的几个标签挨着排。行数 × 这个数都装不下所有城市的，不用搜就知道无解。
+  const perRow = Math.max(1, fitInRow(w, width));
+  const hopeless = (rows: number) => rows * perRow < cities.length;
   let first = baseRows;
-  let found = planRows(cities, w, tx, ty, width, first, budget);
+  let found = hopeless(first) ? null : planRows(cities, w, tx, ty, width, first, budget);
   while (!found && first < cities.length) {
-    found = planRows(cities, w, tx, ty, width, ++first, budget);
+    first++;
+    found = hopeless(first) ? null : planRows(cities, w, tx, ty, width, first, budget);
   }
   let best = { rows: first, plan: found?.plan ?? stair(cities), total: Infinity };
   if (found) {
     best.total = found.cost + EXTRA_ROW_COST * (first - baseRows);
   }
   for (let rows = first + 1; rows <= Math.min(cities.length, first + 2); rows++) {
-    const option = planRows(cities, w, tx, ty, width, rows, budget);
+    const option = hopeless(rows) ? null : planRows(cities, w, tx, ty, width, rows, budget);
     const total = option ? option.cost + EXTRA_ROW_COST * (rows - baseRows) : Infinity;
     if (total < best.total) {
       best = { rows, plan: option!.plan, total };
@@ -271,7 +275,20 @@ function solve(cities: FootprintCity[], w: number[], width: number, base: number
   return { rows: best.rows, plan: best.plan, tx };
 }
 
-/** 一城一行、按纬度从北到南：一定放得下，只在搜索步数用完时兜底。 */
+const fitInRow = (w: number[], width: number) => {
+  let used = 0;
+  let count = 0;
+  for (const value of [...w].sort((a, b) => a - b)) {
+    if (used + value > width - 12) {
+      break;
+    }
+    used += value;
+    count++;
+  }
+  return count;
+};
+
+// 一城一行、按纬度从北到南：只在搜索步数用完、或怎么排都排不下时兜底。
 const stair = (cities: FootprintCity[]) => {
   const order = cities.map((_, i) => i).sort((a, b) => cities[b].latitude - cities[a].latitude || a - b);
   const rows: number[] = [];
@@ -300,14 +317,16 @@ export function footprintPlan(
   const height = rows <= frameOf(width, base).rows ? base : rows * NODE.height + 6;
   const frame = frameOf(width, height);
   const step = rows === 1 ? 0 : (frame.bottom - frame.top) / (rows - 1);
-  const xs = placeColumns(
-    cities,
-    w,
-    plan,
-    cities.map((_, i) => i),
-    tx,
-    width,
-  )!;
+  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里，至少不出错
+  const xs =
+    placeColumns(
+      cities,
+      w,
+      plan,
+      cities.map((_, i) => i),
+      tx,
+      width,
+    ) ?? tx.map((x, i) => Math.min(Math.max(w[i] / 2 + 6, width - w[i] / 2 - 6), Math.max(w[i] / 2 + 6, x)));
   return {
     height,
     positions: cities.map((_, i) => ({

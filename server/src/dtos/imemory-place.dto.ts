@@ -18,8 +18,9 @@ const ImemoryPlaceNameSchema = z
     name: z.string().describe('Localized display name'),
     regionKey: z
       .string()
+      .optional()
       .describe('Key of the region this city belongs to (same keys as regions[].key), for grouping the places list'),
-    regionName: z.string().describe('Localized name of that region'),
+    regionName: z.string().optional().describe('Localized name of that region'),
   })
   .meta({ id: 'ImemoryPlaceNameDto' });
 

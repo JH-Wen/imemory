@@ -6,6 +6,8 @@ import type { PlaceRegion } from '#lib/imemory/data/place-names.svelte.ts';
 export type PlaceGroup<T> = { id: string; name: string; places: T[] };
 
 export const OTHER_PLACES_GROUP = 'imemory:other-places';
+// 不分组时整面墙一组：固定 id，折叠状态不随界面语言变。
+export const ALL_PLACES_GROUP = 'imemory:all-places';
 
 export function groupPlacesByRegion<T>(
   places: T[],
@@ -35,7 +37,7 @@ export function groupPlacesByRegion<T>(
     sections.push(group);
   }
   if (sections.length === 0) {
-    return [{ id: labels.all, name: labels.all, places }];
+    return [{ id: ALL_PLACES_GROUP, name: labels.all, places }];
   }
   sections.sort((a, b) => b.places.length - a.places.length || a.name.localeCompare(b.name));
   if (rest.size > 0) {

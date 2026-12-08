@@ -1778,9 +1778,9 @@ export type ImemoryPlaceNameDto = {
     /** Localized display name */
     name: string;
     /** Key of the region this city belongs to (same keys as regions[].key), for grouping the places list */
-    regionKey: string;
+    regionKey?: string;
     /** Localized name of that region */
-    regionName: string;
+    regionName?: string;
 };
 export type ImemoryFootprintPlaceDto = {
     /** City name as stored in the asset metadata */

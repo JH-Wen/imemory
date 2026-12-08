@@ -171,6 +171,20 @@ describe('buildImemoryFootprint', () => {
     expect(result.regions[0].places).toEqual([{ city: 'Same', name: '甲', count: 12 }]);
   });
 
+  it('takes the list name from the region it is grouped into, even when the counts tie', () => {
+    // 回归：译名与区域曾分别计票、平票时各按自己的顺序挑，东京的译名配上了爱知的区域。
+    const tie = { zh: { 'JP.01': '爱知县', 'JP.40': '东京都', '41': 'Alpha', '42': 'Beta' }, ja: {} };
+    const clusters = [cluster({ city: 'Same', count: 5 }), cluster({ city: 'Same', count: 5, state: 'Aichi' })];
+    const matches = new Map([
+      [0, place({ index: 0, id: 41 })],
+      [1, place({ index: 1, id: 42, admin1Code: '01', admin1Name: 'Aichi' })],
+    ]);
+
+    const { places } = buildImemoryFootprint('me', clusters, matches, tie, 'zh');
+
+    expect(places).toEqual([{ city: 'Same', name: 'Beta', regionKey: 'JP.01', regionName: '爱知县' }]);
+  });
+
   it('keeps original names for unsupported languages', () => {
     const result = buildImemoryFootprint('me', [cluster({})], new Map([[0, place({})]]), names, null);
     expect(result.regions[0].name).toBe('Tokyo');

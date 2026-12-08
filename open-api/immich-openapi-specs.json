@@ -23288,9 +23288,7 @@
         },
         "required": [
           "city",
-          "name",
-          "regionKey",
-          "regionName"
+          "name"
         ],
         "type": "object"
       },

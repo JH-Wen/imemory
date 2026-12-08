@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:immich_mobile/imemory/data/im_footprint.dart';
 import 'package:immich_mobile/imemory/models/im_models.dart';
 import 'package:immich_mobile/imemory/pages/places/im_places_page.dart';
+import 'package:openapi/api.dart';
 
 void main() {
   ImPlace place(String name, [String? regionKey, String? regionName]) => ImPlace(
@@ -43,5 +44,45 @@ void main() {
     final offline = [place('a'), place('b')];
     expect(shape(imGroupPlaces(offline)), [(null, false, 'a,b')]);
     expect(imGroupPlaces(const []).single.places, isEmpty);
+  });
+
+  test('回归：地点墙的区域按本人的足迹定，不被伙伴的同名地点带走；旧服务端没有区域时为空', () {
+    // 本人在东京有 3 张 Minato，伙伴在和歌山有 50 张：places[] 合计后给的是和歌山，地点墙要用东京。
+    ImemoryFootprintRegionDto region(String key, String name, Map<String, int> members) => ImemoryFootprintRegionDto(
+      count: members.values.fold(0, (a, b) => a + b),
+      firstSeen: DateTime(2024),
+      key: key,
+      latitude: 0,
+      longitude: 0,
+      name: name,
+      places: [for (final e in members.entries) ImemoryFootprintPlaceDto(city: e.key, name: e.key, count: e.value)],
+    );
+    final dto = ImemoryFootprintResponseDto(
+      regions: [
+        region('JP.40', '东京都', {'Minato': 3, 'Kanda': 2}),
+      ],
+      places: [
+        ImemoryPlaceNameDto(
+          city: 'Minato',
+          name: '湊',
+          regionKey: const Optional.present('JP.43'),
+          regionName: const Optional.present('和歌山县'),
+        ),
+        ImemoryPlaceNameDto(
+          city: 'Paris',
+          name: '巴黎',
+          regionKey: const Optional.present('place:1'),
+          regionName: const Optional.present('巴黎'),
+        ),
+        ImemoryPlaceNameDto(city: 'Old', name: 'Old'),
+      ],
+    );
+
+    final regions = imPlaceRegionsOf(dto);
+
+    expect(regions['Minato']?.name, '东京都');
+    expect(regions['Kanda']?.key, 'JP.40');
+    expect(regions['Paris']?.key, 'place:1');
+    expect(regions.containsKey('Old'), isFalse, reason: '旧服务端不给区域时不分组，也不报错');
   });
 }

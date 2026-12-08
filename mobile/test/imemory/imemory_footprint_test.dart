@@ -192,6 +192,34 @@ void main() {
       expect(watch.elapsedMilliseconds, lessThan(1000));
     });
 
+    test('回归：画布比两个标签还窄时不抛错，节点仍在画布里', () {
+      // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，跨行的东西先后也放不下，曾在取横坐标时强制解包抛错。
+      final positions = imFootprintPlan(
+        [city('A', 35, 139), city('B', 35.5, 140)],
+        152,
+        196,
+        widths: [140, 140],
+      ).positions;
+      for (final p in positions) {
+        expect(p.dx.isFinite && p.dy.isFinite, isTrue);
+        expect(p.dx - 70, greaterThanOrEqualTo(5.5));
+        expect(p.dx + 70, lessThanOrEqualTo(152 - 5.5));
+      }
+    });
+
+    test('回归：一行明显只放得下一个时不白搜，很快算完', () {
+      // 275 宽、十个 132 宽的标签：每行只能放一个。曾在注定无解的行数上搜满预算。
+      final cities = [for (var i = 0; i < imFootprintMaxCities; i++) city('c$i', 35 + i * 0.005, 139 + i * 0.3)];
+      final widths = List<double>.filled(cities.length, 132);
+      imFootprintPlan(cities, 275, 196, widths: widths);
+      final watch = Stopwatch()..start();
+      for (var k = 0; k < 20; k++) {
+        imFootprintPlan(cities, 275, 196, widths: widths);
+      }
+      expect(watch.elapsedMicroseconds / 20, lessThan(5000));
+      expectSound(cities, 275, 196, widths);
+    });
+
     test('放得下时保持默认高度', () {
       final cities = [city('上海', 31.2, 121.4), city('札幌', 43.0, 141.3), city('大阪', 34.69, 135.5)];
       expect(imFootprintPlan(cities, 350, 196).height, 196);

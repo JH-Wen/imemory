@@ -139,6 +139,30 @@ describe('footprintPlan', () => {
     expect(Math.abs(a.x - b.x) >= NODE.width - 1 || Math.abs(a.y - b.y) >= NODE.height - 1).toBe(true);
   });
 
+  it('回归：画布比两个标签还窄时不抛错，节点仍在画布里', () => {
+    // 152 宽、两个 140 宽的标签：两个圆心都只能在 76，跨行的东西先后也放不下，曾在读横坐标时抛错。
+    const cities = [city('A', 35, 139), city('B', 35.5, 140)];
+    const { positions } = footprintPlan(cities, 152, 196, [140, 140]);
+    for (const p of positions) {
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+      expect(p.x - 70).toBeGreaterThanOrEqual(5.5);
+      expect(p.x + 70).toBeLessThanOrEqual(152 - 5.5);
+    }
+  });
+
+  it('回归：一行明显只放得下一个时不白搜，很快算完', () => {
+    // 275 宽、十个 132 宽的标签：每行只能放一个。曾在注定无解的行数上搜满预算，单次 24–34ms。
+    const cities = Array.from({ length: FOOTPRINT_MAX_CITIES }, (_, i) => city(`c${i}`, 35 + i * 0.005, 139 + i * 0.3));
+    const widths = cities.map(() => 132);
+    footprintPlan(cities, 275, 196, widths);
+    const started = performance.now();
+    for (let k = 0; k < 20; k++) {
+      footprintPlan(cities, 275, 196, widths);
+    }
+    expect((performance.now() - started) / 20).toBeLessThan(5);
+    expectSound(cities, 275, 196, widths);
+  });
+
   it('放得下时保持默认高度', () => {
     const cities = [city('上海', 31.2, 121.4), city('札幌', 43, 141.3), city('大阪', 34.69, 135.5)];
     expect(footprintPlan(cities, 350, 196).height).toBe(196);

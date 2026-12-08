@@ -6,6 +6,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:openapi/api.dart' show ImemoryFootprintResponseDto;
 
 /// 足迹上的一个区域。日本是都道府县、中国是地级市、其他国家是地点本身（服务端聚合，见
 /// server/src/services/imemory-place.service.ts）；离线退回本地数据时，每个城市各自是一个区域。
@@ -97,9 +98,7 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
             ),
         ],
         placeNames: {for (final place in dto.places) place.city: place.name},
-        placeRegions: {
-          for (final place in dto.places) place.city: ImPlaceRegion(key: place.regionKey, name: place.regionName),
-        },
+        placeRegions: imPlaceRegionsOf(dto),
       );
     }
   } catch (_) {
@@ -107,6 +106,31 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
   }
   return ImFootprintData(regions: local);
 });
+
+/// 地点墙每个城市归哪个区域。地点墙只放本人的照片，所以先按足迹（只算本人）里各区域的成员定，同一原名落在
+/// 几个区域时取张数最多的；不能用 places[] 的区域——它把时间线伙伴的照片也算进去了，伙伴在和歌山拍的 50 张
+/// Minato 会把本人东京的 Minato 拉到和歌山。足迹里没有的城市才退回 places[] 的区域；旧服务端不给区域时为空。
+@visibleForTesting
+Map<String, ImPlaceRegion> imPlaceRegionsOf(ImemoryFootprintResponseDto dto) {
+  final result = <String, ImPlaceRegion>{};
+  for (final place in dto.places) {
+    final key = place.regionKey.orElse(null);
+    final name = place.regionName.orElse(null);
+    if (key != null && name != null) {
+      result[place.city] = ImPlaceRegion(key: key, name: name);
+    }
+  }
+  final most = <String, int>{};
+  for (final region in dto.regions) {
+    for (final member in region.places) {
+      if (member.count > (most[member.city] ?? -1)) {
+        most[member.city] = member.count;
+        result[member.city] = ImPlaceRegion(key: region.key, name: region.name);
+      }
+    }
+  }
+  return result;
+}
 
 final _localFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>>((ref) {
   final userId = ref.watch(currentUserProvider.select((user) => user?.id));
