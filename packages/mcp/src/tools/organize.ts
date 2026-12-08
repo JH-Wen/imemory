@@ -1,0 +1,117 @@
+import { AssetVisibility, bulkTagAssets, untagAssets, updateAssets, upsertTags } from '@immich/sdk';
+import { ToolError } from 'src/api.js';
+import { defineTool, idList, summarizeBulk, type ToolContext, WRITE_IDEMPOTENT } from 'src/tools/context.js';
+import { z } from 'zod';
+
+const MAX_IDS = 500;
+
+const tagNames = z
+  .array(z.string().trim().min(1).max(200))
+  .min(1)
+  .max(20)
+  .describe('Tag names; use "/" for hierarchy, e.g. "Travel/Japan". Missing tags are created');
+
+export const registerOrganizeTools = (ctx: ToolContext) => {
+  defineTool(
+    ctx,
+    'organize',
+    'update_assets',
+    {
+      title: 'Update photos',
+      description:
+        'Change favorite, archive state, rating, description, capture time or location of photos. Only the fields you pass are changed. ' +
+        'Description can only be set for one photo at a time. Capture time must include an explicit UTC offset.',
+      input: {
+        ids: idList(MAX_IDS),
+        favorite: z.boolean().optional(),
+        archived: z.boolean().optional().describe('true = move to archive, false = back to the timeline'),
+        rating: z
+          .number()
+          .int()
+          .min(-1)
+          .max(5)
+          .refine((value) => value !== 0, 'Use 1-5 for stars, -1 for rejected, or null to clear')
+          .nullable()
+          .optional()
+          .describe('1-5 stars, -1 = rejected, null = clear'),
+        description: z
+          .string()
+          .max(5000)
+          .optional()
+          .describe('Only allowed when exactly one ID is given; "" clears it'),
+        takenAt: z
+          .string()
+          .regex(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:\d{2}|Z)$/,
+            'Use ISO 8601 with an explicit offset, e.g. 2025-08-12T19:30:00+09:00',
+          )
+          .optional()
+          .describe('New capture time with UTC offset, e.g. 2025-08-12T19:30:00+09:00'),
+        latitude: z.number().min(-90).max(90).optional(),
+        longitude: z.number().min(-180).max(180).optional(),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async ({ ids, favorite, archived, rating, description, takenAt, latitude, longitude }, api) => {
+      if (description !== undefined && ids.length !== 1) {
+        throw new ToolError('description can only be set on a single photo at a time');
+      }
+      if ((latitude === undefined) !== (longitude === undefined)) {
+        throw new ToolError('latitude and longitude must be given together');
+      }
+      const changes = {
+        isFavorite: favorite,
+        visibility: archived === undefined ? undefined : archived ? AssetVisibility.Archive : AssetVisibility.Timeline,
+        rating,
+        description,
+        dateTimeOriginal: takenAt,
+        latitude,
+        longitude,
+      };
+      const changed = Object.entries(changes)
+        .filter(([, value]) => value !== undefined)
+        .map(([key]) => key);
+      if (changed.length === 0) {
+        throw new ToolError('Nothing to change: pass at least one field');
+      }
+      await updateAssets({ assetBulkUpdateDto: { ids, ...changes } }, api.opts);
+      return { updated: ids.length, changed };
+    },
+  );
+
+  defineTool(
+    ctx,
+    'organize',
+    'tag_assets',
+    {
+      title: 'Tag photos',
+      description: 'Add tags to photos, creating the tags if they do not exist yet.',
+      input: { ids: idList(MAX_IDS), tags: tagNames },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async ({ ids, tags }, api) => {
+      const upserted = await upsertTags({ tagUpsertDto: { tags } }, api.opts);
+      const { count } = await bulkTagAssets(
+        { tagBulkAssetsDto: { assetIds: ids, tagIds: upserted.map((tag) => tag.id) } },
+        api.opts,
+      );
+      return { tags: upserted.map((tag) => ({ id: tag.id, name: tag.value })), newlyTagged: count };
+    },
+  );
+
+  defineTool(
+    ctx,
+    'organize',
+    'untag_assets',
+    {
+      title: 'Remove a tag from photos',
+      description: 'Remove one tag (by ID from list_tags) from photos. The tag itself is kept.',
+      input: { tagId: z.uuid(), ids: idList(MAX_IDS) },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async ({ tagId, ids }, api) => {
+      const results = await untagAssets({ id: tagId, bulkIdsDto: { ids } }, api.opts);
+      return summarizeBulk(results);
+    },
+  );
+};

@@ -1,0 +1,288 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { connect, FakeImmich, testConfig, UUID } from 'src/test-utils.js';
+
+const sha1 = (content: string) => createHash('sha1').update(content).digest('hex');
+
+interface Library {
+  /** checksum -> { id, trashed } */
+  byChecksum: Map<string, { id: string; trashed?: boolean }>;
+  albums: Array<{ id: string; albumName: string; shared: boolean; members: Set<string> }>;
+  uploadedNames: string[];
+  sidecarNames: string[];
+}
+
+let nextId = 100;
+
+/** 一个行为接近真实服务端的假 iMemory：按 checksum 查重、上传登记、相册成员去重 */
+const fakeLibrary = () => {
+  const library: Library = { byChecksum: new Map(), albums: [], uploadedNames: [], sidecarNames: [] };
+  const fake = new FakeImmich()
+    .on('GET', /^\/server\/media-types$/, () => ({ image: ['.jpg', '.heic'], video: ['.mov'], sidecar: ['.xmp'] }))
+    .on('POST', /^\/assets\/bulk-upload-check$/, ({ body }) => {
+      const { assets } = body as { assets: Array<{ id: string; checksum: string }> };
+      return {
+        results: assets.map(({ id, checksum }) => {
+          const existing = library.byChecksum.get(checksum);
+          return existing
+            ? { id, action: 'reject', reason: 'duplicate', assetId: existing.id, isTrashed: !!existing.trashed }
+            : { id, action: 'accept' };
+        }),
+      };
+    })
+    .on('POST', /^\/assets$/, async ({ form }) => {
+      const file = form!.get('assetData') as File;
+      const sidecar = form!.get('sidecarData') as File | null;
+      if (sidecar) {
+        library.sidecarNames.push(sidecar.name);
+      }
+      const checksum = sha1(await file.text());
+      const existing = library.byChecksum.get(checksum);
+      if (existing) {
+        return { status: 200, body: { id: existing.id, status: 'duplicate' } };
+      }
+      const id = UUID(nextId++);
+      library.byChecksum.set(checksum, { id });
+      library.uploadedNames.push(file.name);
+      return { status: 201, body: { id, status: 'created' } };
+    })
+    .on('GET', /^\/albums$/, () =>
+      library.albums.map((album) => ({
+        id: album.id,
+        albumName: album.albumName,
+        shared: album.shared,
+        albumUsers: [],
+        assetCount: album.members.size,
+      })),
+    )
+    .on('POST', /^\/albums$/, ({ body }) => {
+      const album = {
+        id: UUID(nextId++),
+        albumName: (body as { albumName: string }).albumName,
+        shared: false,
+        members: new Set<string>(),
+      };
+      library.albums.push(album);
+      return { id: album.id, albumName: album.albumName, shared: false, albumUsers: [], assetCount: 0 };
+    })
+    .on('PUT', /^\/albums\/[^/]+\/assets$/, ({ path: requestPath, body }) => {
+      const album = library.albums.find((item) => requestPath.includes(item.id))!;
+      return (body as { ids: string[] }).ids.map((id) => {
+        if (album.members.has(id)) {
+          return { id, success: false, error: 'duplicate' };
+        }
+        album.members.add(id);
+        return { id, success: true };
+      });
+    });
+  return { fake, library };
+};
+
+const makeTree = () => {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'imemory-import-')));
+  const trip = path.join(root, 'Trip');
+  mkdirSync(path.join(trip, 'day2'), { recursive: true });
+  mkdirSync(path.join(trip, '.thumbnails'));
+  writeFileSync(path.join(trip, '花火.jpg'), 'photo-1');
+  writeFileSync(path.join(trip, '花火.jpg.xmp'), '<xmp/>');
+  writeFileSync(path.join(trip, 'IMG_0001.HEIC'), 'photo-2');
+  writeFileSync(path.join(trip, 'IMG_0001.MOV'), 'video-2');
+  writeFileSync(path.join(trip, 'day2', 'b.jpg'), 'photo-3');
+  writeFileSync(path.join(trip, 'notes.txt'), 'not media');
+  writeFileSync(path.join(trip, '.thumbnails', 'hidden.jpg'), 'hidden');
+  return { root, trip };
+};
+
+const waitDone = async (
+  call: (name: string, args?: Record<string, unknown>) => Promise<{ json: any }>,
+  jobId: string,
+) => {
+  for (let index = 0; index < 100; index++) {
+    const { json } = await call('import_status', { jobId });
+    if (json.status !== 'running') {
+      return json;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('import did not finish');
+};
+
+const setup = async (extraEnv: Record<string, string> = {}) => {
+  const tree = makeTree();
+  const { fake, library } = fakeLibrary();
+  const session = await connect(testConfig({ IMEMORY_MCP_IMPORT_ROOTS: tree.root, ...extraEnv }), fake);
+  const run = async (args: Record<string, unknown>) => {
+    const started = await session.call('import_local', args);
+    return started.isError ? started : { ...started, json: await waitDone(session.call, started.json.jobId) };
+  };
+  return { ...tree, fake, library, ...session, run };
+};
+
+describe('import_local', () => {
+  it('uploads supported media with real file names and sidecars, skipping hidden and non-media files', async () => {
+    const { trip, library, run, close } = await setup();
+    const { json } = await run({ paths: [trip] });
+    expect(json.status).toBe('done');
+    expect(json.counts).toMatchObject({ found: 4, uploaded: 4, alreadyInLibrary: 0, failed: 0, ignoredNonMedia: 1 });
+    expect(library.uploadedNames.toSorted()).toEqual(['IMG_0001.HEIC', 'IMG_0001.MOV', 'b.jpg', '花火.jpg'].toSorted());
+    expect(library.sidecarNames).toEqual(['花火.jpg.xmp']);
+    await close();
+  });
+
+  it('does not send local paths to the server in the duplicate check', async () => {
+    const { trip, fake, run, close } = await setup();
+    await run({ paths: [trip] });
+    const body = JSON.stringify(fake.callsTo('POST', /bulk-upload-check/).map((call) => call.body));
+    expect(body).not.toContain('Trip');
+    await close();
+  });
+
+  it('is safe to re-run: the second run uploads nothing and completes album membership', async () => {
+    const { trip, library, run, close } = await setup();
+    await run({ paths: [trip] });
+    const { json } = await run({ paths: [trip], albumName: 'Summer' });
+    expect(json.counts).toMatchObject({ uploaded: 0, alreadyInLibrary: 4 });
+    expect(json.album).toMatchObject({ name: 'Summer', created: true, added: 4 });
+    expect(library.albums).toHaveLength(1);
+    expect(library.albums[0].members.size).toBe(4);
+    await close();
+  });
+
+  it('reports trashed duplicates separately and does not add them to the album', async () => {
+    const { trip, library, run, close } = await setup();
+    library.byChecksum.set(sha1('photo-1'), { id: UUID(1), trashed: true });
+    const { json } = await run({ paths: [trip], albumName: 'Summer' });
+    expect(json.counts).toMatchObject({ uploaded: 3, inTrash: 1 });
+    expect(library.albums[0].members.has(UUID(1))).toBe(false);
+    expect(json.notes.join(' ')).toMatch(/trash/);
+    await close();
+  });
+
+  it('dryRun uploads nothing and creates no album', async () => {
+    const { trip, library, fake, run, close } = await setup();
+    const { json } = await run({ paths: [trip], albumName: 'New', dryRun: true });
+    expect(json.counts).toMatchObject({ found: 4, wouldUpload: 4 });
+    expect(json.album).toMatchObject({ willBeCreated: true });
+    expect(fake.callsTo('POST', /^\/assets$/)).toHaveLength(0);
+    expect(fake.callsTo('POST', /^\/albums$/)).toHaveLength(0);
+    expect(library.albums).toHaveLength(0);
+    await close();
+  });
+
+  it('rejects paths outside the import roots, including same-prefix siblings', async () => {
+    const { root, call, close } = await setup();
+    const sibling = `${root}-other`;
+    mkdirSync(sibling);
+    const outside = await call('import_local', { paths: [sibling] });
+    expect(outside.isError).toBe(true);
+    expect(outside.json.error.message).toMatch(/outside the allowed import roots/);
+    const relative = await call('import_local', { paths: ['Trip'] });
+    expect(relative.isError).toBe(true);
+    await close();
+  });
+
+  it('does not follow links that point outside the import roots', async () => {
+    const { trip, run, library, close } = await setup();
+    const outside = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'imemory-outside-')));
+    writeFileSync(path.join(outside, 'secret.jpg'), 'secret');
+    let linked = true;
+    try {
+      symlinkSync(outside, path.join(trip, 'escape'), 'junction');
+    } catch {
+      linked = false;
+    }
+    const { json } = await run({ paths: [trip] });
+    expect(library.uploadedNames).not.toContain('secret.jpg');
+    if (linked) {
+      expect(json.counts.skippedOutsideRoots).toBe(1);
+    }
+    await close();
+  });
+
+  it('refuses to put photos into an existing shared album matched only by name', async () => {
+    const { trip, library, call, close } = await setup();
+    library.albums.push({ id: UUID(50), albumName: 'Family', shared: true, members: new Set() });
+    const { isError, json } = await call('import_local', { paths: [trip], albumName: 'Family' });
+    expect(isError).toBe(true);
+    expect(json.error.message).toMatch(/shared/);
+    await close();
+  });
+
+  it('asks for an albumId when several albums share the name', async () => {
+    const { trip, library, call, close } = await setup();
+    library.albums.push(
+      { id: UUID(51), albumName: 'Trip', shared: false, members: new Set() },
+      { id: UUID(52), albumName: 'Trip', shared: false, members: new Set() },
+    );
+    const { isError, json } = await call('import_local', { paths: [trip], albumName: 'Trip' });
+    expect(isError).toBe(true);
+    expect(json.error.message).toContain(UUID(51));
+    await close();
+  });
+
+  it('stops the whole job on an auth / quota error instead of failing every file one by one', async () => {
+    const { trip, fake, run, close } = await setup();
+    fake.on('POST', /^\/assets$/, () => ({ status: 400, body: { message: 'Quota has been exceeded!' } }));
+    const { json } = await run({ paths: [trip] });
+    expect(json.status).toBe('failed');
+    expect(json.error).toMatch(/Quota/);
+    expect(fake.callsTo('POST', /^\/assets$/).length).toBeLessThan(4);
+    await close();
+  });
+
+  it('retries transient server errors', async () => {
+    const { trip, fake, library, run, close } = await setup();
+    let failures = 1;
+    const original = fake.fetch;
+    fake.fetch = async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/api/assets') && failures > 0) {
+        failures--;
+        return Response.json({ message: 'busy' }, { status: 503 });
+      }
+      return original(input, init);
+    };
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.counts).toMatchObject({ uploaded: 1, failed: 0 });
+    expect(library.uploadedNames).toEqual(['b.jpg']);
+    await close();
+  }, 10_000);
+
+  it('fails a file that changes between hashing and upload, so a re-run picks up the new content', async () => {
+    const { trip, fake, run, close } = await setup();
+    const target = path.join(trip, 'day2', 'b.jpg');
+    fake.on('POST', /^\/assets\/bulk-upload-check$/, ({ body }) => {
+      writeFileSync(target, 'photo-3-edited');
+      utimesSync(target, new Date(), new Date(Date.now() + 60_000));
+      const { assets } = body as { assets: Array<{ id: string }> };
+      return { results: assets.map(({ id }) => ({ id, action: 'accept' })) };
+    });
+    const { json } = await run({ paths: [path.join(trip, 'day2')] });
+    expect(json.counts).toMatchObject({ uploaded: 0, failed: 1 });
+    expect(json.failures[0].reason).toMatch(/changed/);
+    await close();
+  });
+
+  it('returns the running job instead of starting a second identical import', async () => {
+    const { trip, fake, call, close } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fake.on('POST', /^\/assets\/bulk-upload-check$/, async ({ body }) => {
+      await gate;
+      const { assets } = body as { assets: Array<{ id: string }> };
+      return { results: assets.map(({ id }) => ({ id, action: 'accept' })) };
+    });
+    const first = await call('import_local', { paths: [trip] });
+    expect(first.json.status).toBe('running');
+    const second = await call('import_local', { paths: [trip] });
+    expect(second.json.jobId).toBe(first.json.jobId);
+    const different = await call('import_local', { paths: [path.join(trip, 'day2')] });
+    expect(different.isError).toBe(true);
+    const cancelled = await call('cancel_import', { jobId: first.json.jobId });
+    release();
+    const final = await waitDone(call, first.json.jobId);
+    expect([cancelled.json.status, final.status]).toContain('cancelled');
+    await close();
+  }, 20_000);
+});

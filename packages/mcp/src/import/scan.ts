@@ -1,0 +1,164 @@
+import { existsSync, type Stats } from 'node:fs';
+import { opendir, realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { isInsideRoots } from 'src/config.js';
+
+// 系统目录：即使 includeHidden 也不进去
+const SYSTEM_DIRS = new Set(['$recycle.bin', 'system volume information', '@eadir', '#recycle', '.trash']);
+
+export interface ScanOptions {
+  roots: string[];
+  recursive: boolean;
+  includeHidden: boolean;
+  /** 小写、带点的扩展名，如 .jpg */
+  extensions: Set<string>;
+  signal?: AbortSignal;
+}
+
+export interface ScanStats {
+  /** 不是支持的照片 / 视频格式而跳过的文件（不含 .xmp 附属文件） */
+  ignored: number;
+  /** 解析后位于导入根目录之外而跳过的条目（符号链接 / junction 指向外面） */
+  outsideRoots: number;
+  /** 没有读取权限等原因无法访问的目录 / 文件 */
+  unreadable: number;
+}
+
+const realpathNative = (value: string) => realpath(value);
+
+export const statOrUndefined = async (file: string): Promise<Stats | undefined> => {
+  try {
+    return await stat(file);
+  } catch {
+    return;
+  }
+};
+
+const isHiddenName = (name: string) => name.startsWith('.');
+
+export const extensionOf = (file: string) => path.extname(file).toLowerCase();
+
+/**
+校验用户给的路径：必须是绝对路径、真实存在、解析后（跟随 junction / 符号链接）位于导入根目录内。
+返回解析后的真实路径。
+*/
+export const resolveInputPath = async (input: string, roots: string[]) => {
+  if (!path.isAbsolute(input)) {
+    throw new Error(`Not an absolute path: ${input}`);
+  }
+  let resolved: string;
+  try {
+    resolved = await realpathNative(input);
+  } catch {
+    throw new Error(`Path does not exist or is not readable: ${input}`);
+  }
+  if (!isInsideRoots(resolved, roots)) {
+    throw new Error(`Path is outside the allowed import roots: ${input}`);
+  }
+  return resolved;
+};
+
+/**
+流式遍历：逐个产出位于导入根目录内、扩展名受支持的文件真实路径。
+不跟随指向目录的符号链接 / junction（避免环路和越界）；指向文件的链接解析后仍须在根目录内。
+*/
+export async function* scanFiles(inputs: string[], options: ScanOptions, stats: ScanStats): AsyncGenerator<string> {
+  const seen = new Set<string>();
+
+  const isAccepted = (file: string) => {
+    const ext = extensionOf(file);
+    if (options.extensions.has(ext)) {
+      return true;
+    }
+    if (ext !== '.xmp') {
+      stats.ignored++;
+    }
+    return false;
+  };
+
+  async function* walk(dir: string): AsyncGenerator<string> {
+    let handle;
+    try {
+      handle = await opendir(dir);
+    } catch {
+      stats.unreadable++;
+      return;
+    }
+    for await (const entry of handle) {
+      if (options.signal?.aborted) {
+        return;
+      }
+      if (!options.includeHidden && isHiddenName(entry.name)) {
+        continue;
+      }
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (options.recursive && !SYSTEM_DIRS.has(entry.name.toLowerCase())) {
+          yield* walk(full);
+        }
+      } else if (entry.isSymbolicLink()) {
+        let target: string;
+        try {
+          target = await realpathNative(full);
+        } catch {
+          stats.unreadable++;
+          continue;
+        }
+        if (!isInsideRoots(target, options.roots)) {
+          stats.outsideRoots++;
+          continue;
+        }
+        const info = await statOrUndefined(target);
+        if (info?.isFile() && isAccepted(target)) {
+          yield target;
+        }
+      } else if (entry.isFile() && isAccepted(full)) {
+        yield full;
+      }
+    }
+  }
+
+  for (const input of inputs) {
+    const info = await statOrUndefined(input);
+    if (!info) {
+      stats.unreadable++;
+      continue;
+    }
+    const files = info.isDirectory()
+      ? walk(input)
+      : (async function* () {
+          if (isAccepted(input)) {
+            yield input;
+          }
+        })();
+    for await (const file of files) {
+      // 同一文件可能经由多个输入路径到达，只处理一次
+      const key = process.platform === 'win32' ? file.toLowerCase() : file;
+      if (seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+      yield file;
+    }
+  }
+}
+
+/** 与服务端的优先级一致：photo.jpg.xmp 优先，其次 photo.xmp；附属文件也必须在根目录内 */
+export const findSidecar = async (file: string, roots: string[]) => {
+  const parsed = path.parse(file);
+  for (const candidate of [`${file}.xmp`, path.join(parsed.dir, `${parsed.name}.xmp`)]) {
+    if (!existsSync(candidate)) {
+      continue;
+    }
+    try {
+      const resolved = await realpathNative(candidate);
+      if (isInsideRoots(resolved, roots)) {
+        return resolved;
+      }
+    } catch {
+      // 读不到就当没有
+    }
+  }
+  return;
+};
