@@ -38,7 +38,7 @@ ImMemoryRef sampleMemory(String name, {required int yearsAgo, List<String>? othe
   );
 }
 
-ImHomeData sampleHomeData({String userName = '家豪'}) {
+ImHomeData sampleHomeData({String userName = '小林'}) {
   final memories = [
     sampleMemory('seaside', yearsAgo: 3, others: ['picnic', 'lake', 'flowers']),
     sampleMemory('picnic', yearsAgo: 1, others: ['coffee', 'cat']),
@@ -195,8 +195,8 @@ ImPersonRef sampleUnnamedPerson() => ImPersonRef(
 );
 
 ImUserSummary sampleSettingsUser() => const ImUserSummary(
-  name: '家豪',
-  email: 'jiahao@wengreen.local',
+  name: '小林',
+  email: 'kobayashi@example.com',
   moments: 1284,
   usedBytes: 42 * 1024 * 1024 * 1024,
   quotaBytes: 200 * 1024 * 1024 * 1024,

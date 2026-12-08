@@ -468,8 +468,8 @@ void main() {
   });
 
   const partners = [
-    ImPartnerRef(id: '1', name: '小雨', email: 'xiaoyu@wengreen.local'),
-    ImPartnerRef(id: '2', name: 'Mom', email: 'mom@wengreen.local'),
+    ImPartnerRef(id: '1', name: '小雨', email: 'xiaoyu@example.com'),
+    ImPartnerRef(id: '2', name: 'Mom', email: 'mom@example.com'),
   ];
 
   testWidgets('partners', (tester) async {

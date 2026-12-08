@@ -39,7 +39,7 @@ just mcp-build
 
 | 变量                       | 说明                                                                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `IMMICH_URL`               | iMemory 地址，如 `http://wengreen.local:2283`（带不带末尾的 `/api` 都可以）                                            |
+| `IMMICH_URL`               | iMemory 地址，如 `http://<nas-host>:2283`（带不带末尾的 `/api` 都可以）                                            |
 | `IMMICH_API_KEY`           | 上一步的 key                                                                                                           |
 | `IMEMORY_MCP_IMPORT_ROOTS` | 允许导入的目录，Windows 用 `;` 分隔，如 `D:/Photos;E:/`（正斜杠、反斜杠都行，正斜杠省得转义）。**不设就不启用导入工具**。可以写整个盘符；不在这些目录下的文件（包括 junction / 符号链接指过去的）一律拒绝 |
 | `IMEMORY_MCP_TOOLSETS`     | 逗号分隔的工具组，默认 `search,view,organize,albums,share,trash,import`；`all` 表示全部（含 `links`）                    |
@@ -48,7 +48,7 @@ just mcp-build
 ## 4. 接入 Claude Code
 
 ```powershell
-claude mcp add imemory --scope user -e IMMICH_URL=http://wengreen.local:2283 -e IMMICH_API_KEY=<你的 key> -e "IMEMORY_MCP_IMPORT_ROOTS=D:/Photos;E:/" -- node D:/Projects/imemory/packages/mcp/dist/imemory-mcp.mjs
+claude mcp add imemory --scope user -e IMMICH_URL=http://<nas-host>:2283 -e IMMICH_API_KEY=<你的 key> -e "IMEMORY_MCP_IMPORT_ROOTS=D:/Photos;E:/" -- node D:/Projects/imemory/packages/mcp/dist/imemory-mcp.mjs
 ```
 
 或者直接写进 `~/.claude.json`（用户级）/ 项目的 `.mcp.json`：
@@ -60,7 +60,7 @@ claude mcp add imemory --scope user -e IMMICH_URL=http://wengreen.local:2283 -e 
       "command": "node",
       "args": ["D:/Projects/imemory/packages/mcp/dist/imemory-mcp.mjs"],
       "env": {
-        "IMMICH_URL": "http://wengreen.local:2283",
+        "IMMICH_URL": "http://<nas-host>:2283",
         "IMMICH_API_KEY": "<你的 key>",
         "IMEMORY_MCP_IMPORT_ROOTS": "D:/Photos;E:/"
       }
@@ -82,7 +82,7 @@ mcp_servers:
     command: node
     args: ['D:/Projects/imemory/packages/mcp/dist/imemory-mcp.mjs']
     env:
-      IMMICH_URL: http://wengreen.local:2283
+      IMMICH_URL: http://<nas-host>:2283
       IMMICH_API_KEY: <你的 key>
       IMEMORY_MCP_IMPORT_ROOTS: 'D:/Photos;E:/'
 ```

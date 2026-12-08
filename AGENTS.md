@@ -1,7 +1,7 @@
 # 开发指南
 
 imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支：在上游正式版的基础上加入自己的功能，
-镜像由本仓库的 GitHub Actions 构建、推到自己的 GHCR，再由局域网内的 UGREEN NAS（DXP8800 Plus）拉取运行，不使用任何官方 immich 镜像。
+镜像由本仓库的 GitHub Actions 构建、推到自己的 GHCR，再由局域网内的 UGREEN NAS 拉取运行，不使用任何官方 immich 镜像。
 
 这个文件包含项目结构、开发准则、测试与发布流程。开发时务必遵守，详细流程见 `docs/imemory/`：
 
@@ -187,7 +187,7 @@ Dart 生成代码（`*.g.dart`、`*.drift.dart`、`*.freezed.dart`、`router.gr.
 2. 测试：相关单测 + lint；涉及 API / 任务 / 数据库时补 e2e 或 medium 测试。
 3. （可选）本地验证生产镜像：`just local-build` + `just local-up`（http://localhost:2283）。
 4. 提交并推送到 `origin/main`，CI（`imemory images`）自动构建镜像推到 `ghcr.io/jh-wen/imemory-*`；
-   然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（http://wengreen.local:2283）。
+   然后 `just nas-release`：等 CI 完成 → NAS 拉取 → 启动并等待 healthy（`http://<nas-host>:2283`）。
    镜像 tag 是 `<版本>-<提交 sha>`，出问题 `just nas-rollback`；跨数据库迁移的回滚用 `just nas-restore-db`。
 
 CI：本分支只保留 7 个工作流——`imemory images`（构建镜像推 GHCR）、`imemory android`（手动构建安卓 APK）、
