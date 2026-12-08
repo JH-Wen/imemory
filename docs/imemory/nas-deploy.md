@@ -63,6 +63,22 @@ just nas-init                         # 在 NAS 上创建部署目录并生成 .
 如果想保持私有，需要在 NAS 上登录一次：创建一个只有 `read:packages` 权限的 PAT，然后
 `ssh wen@wengreen.local` 执行 `docker login ghcr.io -u JH-Wen`。
 
+### 在绿联 Docker 的「项目」里显示
+
+绿联 Docker 应用的「项目」页只列它自己登记过的 Compose（记在它的数据库里），部署脚本经 SSH 起的 `imemory`
+默认只出现在「容器」页。接管一次即可（不会重建容器）：Docker →「项目」→「创建」，项目名称填 `imemory`，
+存放路径自动填成 `共享文件夹/docker/imemory` 并提示「该路径已存在 Compose 配置」时点「导入该配置」，
+再点「立即部署」。部署日志里 4 个容器都应是 `Running`（0.0s），表示原样保留。
+
+接管前目录里要有一份 `docker-compose.yaml`（绿联只认这个文件名，内容与 `compose.yaml` 相同：
+`cp -p compose.yaml docker-compose.yaml`）。之后部署脚本每次切换版本都会把它同步成最新的 `compose.yaml`，
+所以在绿联界面里点启动 / 停止用的也是当前版本；镜像 tag 仍由 `.env` 决定。
+
+- 不要在绿联界面里编辑这个项目的 Compose，下次部署会被仓库里的 `nas/compose.yaml` 覆盖。
+- 发布、回滚仍然用 `just nas-*`；绿联界面只用来查看、启动、停止。
+- 目录里同时有两份编排文件时，`docker compose` 会提示 `Found multiple config files`，并使用 `compose.yaml`。
+  两份内容一致，这个提示可以忽略。
+
 ## 2. 日常发布
 
 ```bash
