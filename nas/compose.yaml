@@ -16,7 +16,7 @@ services:
   immich-server:
     container_name: imemory_server
     image: ${IMEMORY_REGISTRY:-ghcr.io/jh-wen}/imemory-server:${IMEMORY_TAG:?IMEMORY_TAG 未设置，请通过 just nas-deploy 部署}
-    # 硬件转码（DXP8800 Plus 的 Intel 核显可用 quicksync 或 vaapi），取消注释后重新部署：
+    # 硬件转码（Intel 核显可用 quicksync 或 vaapi），取消注释后重新部署：
     # extends:
     #   file: hwaccel.transcoding.yml
     #   service: quicksync # 可选 [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl]

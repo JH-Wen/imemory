@@ -7,17 +7,16 @@ git push ──► GitHub Actions（imemory images）──► ghcr.io/jh-wen/im
 镜像由本仓库的 CI 构建并推到自己的 GHCR，NAS 通过 SSH 被告知「拉取哪个 tag 并启动」。
 全程不使用任何官方 immich 镜像，NAS 上跑的永远是本仓库某个提交构建出的版本。
 
-当前环境：
+约定（下文的 `<nas-host>`、`<user>` 换成自己 NAS 的主机名和 SSH 用户，真实值只写在不入库的 `nas/nas.env` 里）：
 
-| 项       | 值                                                                                                 |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| NAS      | UGREEN DXP8800 Plus（Intel x86_64），UGOS Pro，内存约 40 GB                                        |
-| 访问     | `http://wengreen.local:9999`（UGOS 管理界面），SSH `wen@wengreen.local:22`（密钥 `~/.ssh/id_wen`） |
-| 存储     | 存储池1：4 块 HDD 组成 RAID5，存储空间1（Btrfs，约 21.7 TB），没有 SSD                             |
-| 部署目录 | `/volume1/docker/imemory`（`compose.yaml` + `.env`）                                               |
-| 照片     | `/volume1/photos/imemory`（共享文件夹 `photos`）                                                   |
-| 数据库   | `/volume1/docker/imemory/postgres`，`DB_STORAGE_TYPE=HDD`                                          |
-| Web      | `http://wengreen.local:2283`                                                                       |
+| 项       | 值                                                                                  |
+| -------- | ----------------------------------------------------------------------------------- |
+| NAS      | UGREEN（UGOS Pro，x86_64）；其他能跑 docker compose 的 Linux NAS 同理               |
+| 访问     | `http://<nas-host>:9999`（UGOS 管理界面），SSH `<user>@<nas-host>`（密钥登录）      |
+| 部署目录 | `/volume1/docker/imemory`（`compose.yaml` + `.env`）                                |
+| 照片     | `/volume1/photos/imemory`（共享文件夹 `photos`）                                    |
+| 数据库   | `/volume1/docker/imemory/postgres`；只有机械硬盘、没有 SSD 时 `DB_STORAGE_TYPE=HDD` |
+| Web      | `http://<nas-host>:2283`                                                            |
 
 涉及的文件：
 
@@ -36,18 +35,18 @@ git push ──► GitHub Actions（imemory images）──► ghcr.io/jh-wen/im
 1. 应用中心安装 **Docker**（会创建共享文件夹 `docker` → `/volume1/docker`）。
 2. 控制面板 → 终端机 → 勾选 SSH「启用」，端口 22，「自动关闭」选「长期有效」（默认 6 小时后自动关闭，关闭后部署会连不上）。
 3. 文件管理 → 共享文件夹 → 新建 → 共享文件夹 `photos`（存储空间1，默认选项）。
-4. 把本机公钥放到 NAS，并把 `wen` 加入 docker 组（部署脚本以非交互方式执行远程 docker 命令）：
+4. 把本机公钥放到 NAS，并把 SSH 用户加入 docker 组（部署脚本以非交互方式执行远程 docker 命令）：
 
    ```powershell
-   ssh -t wen@wengreen.local "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '<id_wen.pub 的内容>' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && sudo usermod -aG docker wen"
+   ssh -t <user>@<nas-host> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '<公钥内容>' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && sudo usermod -aG docker <user>"
    ```
 
-   公钥内容用 `ssh-keygen -y -f ~/.ssh/id_wen` 得到。UGOS 系统升级后若 docker 组成员丢失，重跑最后的 `sudo usermod`。
+   公钥内容用 `ssh-keygen -y -f ~/.ssh/<私钥文件>` 得到。UGOS 系统升级后若 docker 组成员丢失，重跑最后的 `sudo usermod`。
 
 ### 本机侧
 
 ```bash
-cp nas/nas.env.example nas/nas.env    # 模板里已是这台 NAS 的值（wen@wengreen.local、~/.ssh/id_wen），换机器时改
+cp nas/nas.env.example nas/nas.env    # 改成自己 NAS 的 NAS_HOST、NAS_SSH_KEY（这份文件不入库）
 just nas-check                        # 检查 SSH、docker、compose、CPU 架构
 just nas-init                         # 在 NAS 上创建部署目录并生成 .env
 ```
@@ -61,7 +60,7 @@ just nas-init                         # 在 NAS 上创建部署目录并生成 .
 `imemory-server` / `imemory-machine-learning` → Package settings → Danger Zone → Change visibility。
 
 如果想保持私有，需要在 NAS 上登录一次：创建一个只有 `read:packages` 权限的 PAT，然后
-`ssh wen@wengreen.local` 执行 `docker login ghcr.io -u JH-Wen`。
+`ssh <user>@<nas-host>` 执行 `docker login ghcr.io -u <GitHub 用户名>`。
 
 ### 在绿联 Docker 的「项目」里显示
 
@@ -207,11 +206,11 @@ docker exec imemory_postgres psql -U postgres -d postgres -c 'DROP DATABASE "imm
 - 首次使用时 ML 服务会从 Hugging Face 下载模型（数 GB），NAS 需要能访问 huggingface.co。
 - **已有照片库换 CLIP 模型**（包括从上游默认模型升级到本分支的默认值）：server 启动时会按新模型调整向量维度，
   旧向量随之清空，但**不会自动重建**——表现是旧照片搜不到，不一定有报错。换模型后到「管理 → 任务」对智能搜索点「全部」，
-  等队列跑完再用旧照片验证搜索。本 NAS 是新装的，不受影响。
+  等队列跑完再用旧照片验证搜索。
 
 ## 5. 硬件加速（可选）
 
-DXP8800 Plus 的 Intel 核显可以用来加速：
+带 Intel 核显的 NAS 可以用它加速：
 
 - **视频转码**：编辑 `nas/compose.yaml`，取消 `immich-server` 下 `extends` 的注释并选 `quicksync`（或 `vaapi`），
   部署后在「管理 → 设置 → 视频转码 → 硬件加速」里选择同样的后端。需要 NAS 上存在 `/dev/dri`。
@@ -223,7 +222,7 @@ DXP8800 Plus 的 Intel 核显可以用来加速：
 | 现象                                                   | 原因 / 处理                                                                                                               |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | `just nas-check` 报 SSH 连不上                         | UGOS 的 SSH 被关了（检查「自动关闭」是否为「长期有效」），或公钥没放上去                                                  |
-| `permission denied ... docker.sock`                    | `wen` 不在 docker 组，见 1 节第 4 步                                                                                      |
+| `permission denied ... docker.sock`                    | SSH 用户不在 docker 组，见 1 节第 4 步                                                                                    |
 | `nas-deploy` 拉取失败                                  | CI 还没构建完（`just ci`），或 GHCR 包是私有的（见 1 节）                                                                 |
 | 容器反复重启 / unhealthy                               | `just nas-logs immich-server`；常见是 `.env` 里的路径不存在或无权限、数据库密码改过                                       |
 | 旧照片用智能搜索搜不到                                 | 换过 CLIP 模型后旧向量被清空、没有重建：「管理 → 任务」对智能搜索点「全部」，见第 4 节                                    |
