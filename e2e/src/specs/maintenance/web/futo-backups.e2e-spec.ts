@@ -128,7 +128,7 @@ test.describe('FUTO Backups', () => {
     await page.getByRole('button', { name: 'Restore from backup' }).click();
 
     try {
-      await page.waitForURL('/maintenance**');
+      await page.waitForURL('/maintenance**', { timeout: 15_000 });
     } catch {
       await page.goto('/maintenance');
       await page.waitForURL('/maintenance**');
