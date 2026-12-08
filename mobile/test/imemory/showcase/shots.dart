@@ -357,13 +357,16 @@ void main() {
   ];
 
   List<ImFootprintCity> footprint() => [
-    ImFootprintCity(name: '上海', latitude: 31.23, longitude: 121.47, count: 1840, firstSeen: DateTime(2016, 3, 2)),
-    ImFootprintCity(name: '杭州', latitude: 30.27, longitude: 120.15, count: 320, firstSeen: DateTime(2017, 4, 9)),
-    ImFootprintCity(name: '京都', latitude: 35.01, longitude: 135.77, count: 412, firstSeen: DateTime(2019, 11, 20)),
-    ImFootprintCity(name: '大阪', latitude: 34.69, longitude: 135.50, count: 158, firstSeen: DateTime(2019, 11, 23)),
-    ImFootprintCity(name: '北海道', latitude: 43.06, longitude: 141.35, count: 260, firstSeen: DateTime(2022, 2, 5)),
-    ImFootprintCity(name: '冲绳', latitude: 26.21, longitude: 127.68, count: 190, firstSeen: DateTime(2024, 7, 14)),
-    ImFootprintCity(name: '成都', latitude: 30.57, longitude: 104.07, count: 95, firstSeen: DateTime(2025, 5, 1)),
+    ImFootprintCity(name: '上海市', latitude: 31.2, longitude: 121.5, count: 309, firstSeen: DateTime(2024, 2, 9)),
+    ImFootprintCity(name: '东京都', latitude: 35.68, longitude: 139.72, count: 1303, firstSeen: DateTime(2024, 3, 19)),
+    ImFootprintCity(name: '神奈川县', latitude: 35.4, longitude: 139.5, count: 279, firstSeen: DateTime(2024, 6, 30)),
+    ImFootprintCity(name: '千叶县', latitude: 35.6, longitude: 140.15, count: 347, firstSeen: DateTime(2024, 7, 6)),
+    ImFootprintCity(name: '埼玉县', latitude: 35.95, longitude: 139.6, count: 304, firstSeen: DateTime(2024, 7, 13)),
+    ImFootprintCity(name: '福岛县', latitude: 37.5, longitude: 139.95, count: 327, firstSeen: DateTime(2024, 12, 21)),
+    ImFootprintCity(name: '大阪府', latitude: 34.69, longitude: 135.5, count: 324, firstSeen: DateTime(2025, 9, 25)),
+    ImFootprintCity(name: '景德镇', latitude: 29.3, longitude: 117.2, count: 341, firstSeen: DateTime(2026, 4, 14)),
+    ImFootprintCity(name: '杭州', latitude: 30.27, longitude: 120.15, count: 77, firstSeen: DateTime(2026, 4, 20)),
+    ImFootprintCity(name: '静冈县', latitude: 34.9, longitude: 138.9, count: 114, firstSeen: DateTime(2026, 6, 21)),
   ];
 
   testWidgets('places', (tester) async {

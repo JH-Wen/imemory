@@ -42,13 +42,7 @@
     </div>
   {/snippet}
 
-  <ImFootprint
-    hidden={!!searchQuery}
-    places={places.map((item) => ({
-      city: item.exifInfo.city,
-      takenAt: item.exifInfo.dateTimeOriginal ?? item.fileCreatedAt,
-    }))}
-  />
+  <ImFootprint hidden={!!searchQuery} />
 
   <Places
     {places}

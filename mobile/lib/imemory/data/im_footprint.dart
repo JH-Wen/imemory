@@ -3,10 +3,12 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
+import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
 
-/// 足迹上的一座城市：照片里这座城市的大致位置、拍了多少张、第一次在这里拍照是哪天。
+/// 足迹上的一个区域。日本是都道府县、中国是地级市、其他国家是地点本身（服务端聚合，见
+/// server/src/services/imemory-place.service.ts）；离线退回本地数据时，每个城市各自是一个区域。
 @immutable
 class ImFootprintCity {
   const ImFootprintCity({
@@ -16,29 +18,103 @@ class ImFootprintCity {
     required this.count,
     required this.firstSeen,
     this.country,
-  });
+    String? key,
+    this.places = const [],
+  }) : key = key ?? name;
 
+  /// 稳定的区域标识（`JP.40`、`CN.32.5115`、`place:<id>`），用作邮戳的身份。
+  final String key;
+
+  /// 显示名（按界面语言本地化过）。
   final String name;
   final String? country;
   final double latitude;
   final double longitude;
   final int count;
   final DateTime firstSeen;
+
+  /// 这个区域里的城市（照片里记录的原名 + 显示名 + 张数），照片多的在前。
+  final List<ImFootprintMember> places;
 }
 
-/// 本机同步库里按城市汇总的足迹。
+/// 区域里的一个城市。[city] 是照片里记录的原名，打开地点详情要用它。
+@immutable
+class ImFootprintMember {
+  const ImFootprintMember({required this.city, required this.name, required this.count});
+
+  final String city;
+  final String name;
+  final int count;
+}
+
+/// 足迹与地点显示名。
+@immutable
+class ImFootprintData {
+  const ImFootprintData({this.regions = const [], this.placeNames = const {}});
+
+  final List<ImFootprintCity> regions;
+
+  /// 照片里记录的城市名 → 显示名（地点列表用）；离线时为空，列表显示原名。
+  final Map<String, String> placeNames;
+}
+
+/// 足迹：优先用服务端按区域聚合、本地化过的结果；取不到（离线、旧服务端）时退回本机同步库，
+/// 每个城市各自一个区域、显示原名。
 ///
-/// 和上游 `getPlaces` 同一个口径（自己的、未删除、时间线可见、有城市名），另外要求有经纬度，
-/// 位置取这座城市所有照片坐标的平均值。按第一次到访的先后排序，星图的虚线就按这个顺序连。
-/// 只读本地库，不发请求；照片很多时也只是一条 GROUP BY。用 watch 订阅：照片被归档、锁定、
-/// 删除或新同步进来时，停在地点页上的星图也会跟着更新。
-final imFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>>((ref) {
+/// 本机同步库的查询一直订阅着：照片被归档、锁定、删除或新同步进来时会重新取一次，停在地点页上
+/// 也不会显示旧足迹。参数是界面语言（BCP 47）。
+final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, String>((ref, language) async {
+  final local = await ref.watch(_localFootprintProvider.future);
+  try {
+    final dto = await ref.read(apiServiceProvider).mapApi.getFootprint(language: language);
+    if (dto != null) {
+      return ImFootprintData(
+        regions: [
+          for (final region in dto.regions)
+            ImFootprintCity(
+              key: region.key,
+              name: region.name,
+              latitude: region.latitude,
+              longitude: region.longitude,
+              count: region.count,
+              firstSeen: region.firstSeen.toLocal(),
+              places: [
+                for (final place in region.places)
+                  ImFootprintMember(city: place.city, name: place.name, count: place.count),
+              ],
+            ),
+        ],
+        placeNames: {for (final place in dto.places) place.city: place.name},
+      );
+    }
+  } catch (_) {
+    // 退回本地数据。
+  }
+  return ImFootprintData(regions: local);
+});
+
+final _localFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>>((ref) {
   final userId = ref.watch(currentUserProvider.select((user) => user?.id));
   if (userId == null) {
     return Stream.value(const []);
   }
-  return watchImFootprint(ref.watch(driftProvider), userId);
+  // 同步时表一变 drift 就会重跑查询；只有城市或张数真的变了才往下传，避免同步期间反复请求服务端。
+  return watchImFootprint(ref.watch(driftProvider), userId).distinct(imSameFootprint);
 });
+
+/// 两份本地足迹是否相同（城市与张数都一样）。
+@visibleForTesting
+bool imSameFootprint(List<ImFootprintCity> a, List<ImFootprintCity> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].key != b[i].key || a[i].count != b[i].count) {
+      return false;
+    }
+  }
+  return true;
+}
 
 @visibleForTesting
 Future<List<ImFootprintCity>> loadImFootprint(Drift db, String userId) => _footprintQuery(db, userId).get().then(_map);
@@ -67,6 +143,9 @@ List<ImFootprintCity> _map(List<QueryRow> rows) {
     for (final row in rows)
       ImFootprintCity(
         name: row.read<String>('city'),
+        places: [
+          ImFootprintMember(city: row.read<String>('city'), name: row.read<String>('city'), count: row.read<int>('n')),
+        ],
         country: row.readNullable<String>('country'),
         latitude: row.read<double>('lat'),
         longitude: row.read<double>('lng'),

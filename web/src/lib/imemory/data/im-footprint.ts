@@ -1,61 +1,38 @@
 // 「足迹」星图的数据与布局（与移动端 lib/imemory/widgets/im_footprint_map.dart 同一套规则）。
 //
-// 数据：地图标记（每张有坐标的照片一条，带城市）按城市汇总出平均坐标与张数；第一次到访的先后
-// 借用地点页每座城市的代表照片的拍摄时间——网页端没有按城市取最早时间的接口，这里只是
-// 用来给虚线排个大致的先后，不影响位置与张数。
-// 布局：等距圆柱投影（北上东右）→ 两两推开 → 仍压着的挪到最近空处 → 还不行就整组落到不重叠的格位。
+// 数据来自服务端 /imemory/places/footprint：已经按区域聚合（日本按都道府县、中国按地级市、其他国家按地点），
+// 名字已按界面语言本地化。这里只负责摆位置：等距圆柱投影（北上东右）→ 两两推开 → 仍压着的挪到最近空处 →
+// 还不行就整组落到不重叠的格位。每个节点的宽度按名字实际量出来，长名字不再被截断。
+
+export type FootprintMember = { city: string; name: string; count: number };
 
 export type FootprintCity = {
+  key: string;
   name: string;
   latitude: number;
   longitude: number;
   count: number;
   firstSeen: number;
+  places: FootprintMember[];
 };
-
-export type FootprintMarker = { city: string | null; lat: number; lon: number };
-
-export type FootprintPlace = { city: string; takenAt?: string | null };
 
 /** 星图最多摆几座城市：超出的按照片少的先让出去，标题里的城市数仍然数全部。 */
 export const FOOTPRINT_MAX_CITIES = 10;
 
-/** 一座城市占的那一块（邮戳 + 底下的名字）。圆心在顶边往下 NODE_TOP 处。 */
+/** 一座城市占的那一块（邮戳 + 底下的名字）的默认尺寸；宽度实际按名字量（nodeWidth）。圆心在顶边往下 NODE_TOP 处。 */
 export const NODE = { width: 78, height: 46 };
-export const NODE_TOP = 12;
 
-/** 按城市汇总标记；(0,0) 是相机没定位时的默认值，不算去过。按第一次到访先后排序。 */
-export function summarizeFootprint(markers: FootprintMarker[], places: FootprintPlace[]): FootprintCity[] {
-  const firstSeen = new Map<string, number>();
-  for (const place of places) {
-    const time = place.takenAt ? Date.parse(place.takenAt) : NaN;
-    if (!Number.isNaN(time)) {
-      firstSeen.set(place.city, Math.min(firstSeen.get(place.city) ?? time, time));
-    }
-  }
-
-  const sums = new Map<string, { lat: number; lon: number; count: number }>();
-  for (const marker of markers) {
-    if (!marker.city || (marker.lat === 0 && marker.lon === 0)) {
-      continue;
-    }
-    const sum = sums.get(marker.city) ?? { lat: 0, lon: 0, count: 0 };
-    sum.lat += marker.lat;
-    sum.lon += marker.lon;
-    sum.count += 1;
-    sums.set(marker.city, sum);
-  }
-
-  return [...sums]
-    .map(([name, sum]) => ({
-      name,
-      latitude: sum.lat / sum.count,
-      longitude: sum.lon / sum.count,
-      count: sum.count,
-      firstSeen: firstSeen.get(name) ?? Number.MAX_SAFE_INTEGER,
-    }))
-    .sort((a, b) => a.firstSeen - b.firstSeen || a.name.localeCompare(b.name));
+/** 节点宽度：「名字 + 张数」的实际宽度加内边距，限制在 56–140 之间。measure(text, weight, px) 由调用方提供（浏览器里用 canvas 量）。 */
+export function nodeWidth(
+  name: string,
+  count: number,
+  measure: (text: string, weight: number, px: number) => number,
+): number {
+  const label = measure(name, 700, 11);
+  const number = measure(compactCount(count), 400, 9.5);
+  return Math.min(140, Math.max(56, label + 3 + number + 14));
 }
+export const NODE_TOP = 12;
 
 /** 超过上限时保留照片多的城市，顺序仍按到访先后。 */
 export function footprintStops(cities: FootprintCity[]): FootprintCity[] {
@@ -90,10 +67,10 @@ export function compactCount(count: number): string {
 
 type Point = { x: number; y: number };
 
-const nodeRect = (at: Point) => ({
-  left: at.x - NODE.width / 2,
+const nodeRect = (at: Point, width: number) => ({
+  left: at.x - width / 2,
   top: at.y - NODE_TOP,
-  right: at.x + NODE.width / 2,
+  right: at.x + width / 2,
   bottom: at.y - NODE_TOP + NODE.height,
 });
 
@@ -107,11 +84,15 @@ const deflate = (rect: ReturnType<typeof nodeRect>, by: number) => ({
   bottom: rect.bottom - by,
 });
 
-/** 把城市摆进 width×height 的画布，返回每座城市邮戳的圆心（与 cities 一一对应）。 */
-export function footprintLayout(cities: FootprintCity[], width: number, height: number): Point[] {
+/** 把城市摆进 width×height 的画布，返回每座城市邮戳的圆心（与 cities 一一对应）。widths 是各节点实际宽度。 */
+export function footprintLayout(cities: FootprintCity[], width: number, height: number, widths?: number[]): Point[] {
   if (cities.length === 0) {
     return [];
   }
+  const w = widths ?? cities.map(() => NODE.width);
+  const widest = Math.max(...w);
+  const leftOf = (i: number) => w[i] / 2 + 6;
+  const rightOf = (i: number) => Math.max(leftOf(i), width - w[i] / 2 - 6);
   const meanLat = cities.reduce((sum, city) => sum + city.latitude, 0) / cities.length;
   const squeeze = Math.min(1, Math.max(0.2, Math.abs(Math.cos((meanLat * Math.PI) / 180))));
   const projected = cities.map((city) => ({ x: city.longitude * squeeze, y: -city.latitude }));
@@ -120,8 +101,8 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
   const minY = Math.min(...projected.map((p) => p.y));
   const maxY = Math.max(...projected.map((p) => p.y));
 
-  const left = NODE.width / 2 + 6;
-  const right = Math.max(left, width - NODE.width / 2 - 6);
+  const left = widest / 2 + 6;
+  const right = Math.max(left, width - widest / 2 - 6);
   const top = NODE_TOP + 4;
   const bottom = Math.max(top, height - (NODE.height - NODE_TOP) - 2);
   const spanX = maxX - minX;
@@ -137,7 +118,10 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
     x: offsetX + (p.x - minX) * effective,
     y: offsetY + (p.y - minY) * effective,
   }));
-  const clamp = (p: Point) => ({ x: Math.min(right, Math.max(left, p.x)), y: Math.min(bottom, Math.max(top, p.y)) });
+  const clamp = (p: Point, i: number) => ({
+    x: Math.min(rightOf(i), Math.max(leftOf(i), p.x)),
+    y: Math.min(bottom, Math.max(top, p.y)),
+  });
 
   // 2. 两两推开（往重叠少的方向各让一半），最多 160 轮。
   for (let round = 0; round < 160; round++) {
@@ -146,13 +130,14 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
       for (let j = i + 1; j < positions.length; j++) {
         const dx = positions[j].x - positions[i].x;
         const dy = positions[j].y - positions[i].y;
-        const overlapX = NODE.width - Math.abs(dx);
+        const pairWidth = (w[i] + w[j]) / 2;
+        const overlapX = pairWidth - Math.abs(dx);
         const overlapY = NODE.height - Math.abs(dy);
         if (overlapX <= 0 || overlapY <= 0) {
           continue;
         }
         moved = true;
-        if (overlapX / NODE.width < overlapY / NODE.height) {
+        if (overlapX / pairWidth < overlapY / NODE.height) {
           const sign = dx > 0 || (dx === 0 && j % 2 === 0) ? 1 : -1;
           positions[i].x -= (sign * overlapX) / 2;
           positions[j].x += (sign * overlapX) / 2;
@@ -164,7 +149,7 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
       }
     }
     for (let i = 0; i < positions.length; i++) {
-      positions[i] = clamp(positions[i]);
+      positions[i] = clamp(positions[i], i);
     }
     if (!moved) {
       break;
@@ -174,20 +159,23 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
   // 3. 还压着的按顺序挪到最近的空处（每隔 6px 一个候选点）。
   const lattice: Point[] = [];
   for (let y = top; y <= bottom; y += 6) {
-    for (let x = left; x <= right; x += 6) {
+    for (let x = 6; x <= width - 6; x += 6) {
       lattice.push({ x, y });
     }
   }
   const taken: ReturnType<typeof nodeRect>[] = [];
-  const free = (at: Point) => taken.every((other) => !overlaps(other, deflate(nodeRect(at), 0.5)));
+  const free = (at: Point, i: number) =>
+    at.x >= leftOf(i) &&
+    at.x <= rightOf(i) &&
+    taken.every((other) => !overlaps(other, deflate(nodeRect(at, w[i]), 0.5)));
   let crowded = false;
   for (let i = 0; i < positions.length; i++) {
-    if (!free(positions[i])) {
+    if (!free(positions[i], i)) {
       let nearest: Point | undefined;
       let best = Infinity;
       for (const at of lattice) {
         const distance = (at.x - positions[i].x) ** 2 + (at.y - positions[i].y) ** 2;
-        if (!(distance < best && free(at))) {
+        if (!(distance < best && free(at, i))) {
           continue;
         }
 
@@ -200,14 +188,14 @@ export function footprintLayout(cities: FootprintCity[], width: number, height: 
         crowded = true;
       }
     }
-    taken.push(nodeRect(positions[i]));
+    taken.push(nodeRect(positions[i], w[i]));
   }
   if (!crowded) {
     return positions;
   }
 
   // 4. 空处被切碎时整组落进不重叠的格位（格距不小于一块邮戳），按投影位置从上到下依次找最近的空格。
-  const columns = Math.max(1, Math.floor((right - left) / NODE.width) + 1);
+  const columns = Math.max(1, Math.floor((right - left) / widest) + 1);
   const rows = Math.max(1, Math.floor((bottom - top) / NODE.height) + 1);
   if (columns * rows < positions.length) {
     return positions;

@@ -1,33 +1,31 @@
 <script lang="ts">
   // 地点页顶部的「足迹」星图（与移动端同一套规则，见 data/im-footprint.ts）。
-  // 同时也是这一页的地图入口：右上角「看地图」进入完整地图，点城市进入那座城市的照片。
+  // 同时也是这一页的地图入口：右上角「看地图」进入完整地图；点区域进入它的照片，
+  // 区域里有多个地点（东京都的各个区）时在星图下面展开列表再选。
   import ImIcon from '#lib/imemory/components/ImIcon.svelte';
   import {
-    NODE,
     NODE_TOP,
     compactCount,
     footprintLayout,
     footprintStops,
     footprintWeight,
-    summarizeFootprint,
+    nodeWidth,
     type FootprintCity,
-    type FootprintPlace,
   } from '#lib/imemory/data/im-footprint.ts';
+  import { imPlaceNames } from '#lib/imemory/data/place-names.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getUserConfigQuery } from '#lib/queries/config-user.query.ts';
   import { Route } from '#lib/route.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
-  import { getMapMarkers } from '@immich/sdk';
-  import { onMount } from 'svelte';
+  import { getFootprint } from '@immich/sdk';
   import { t } from 'svelte-i18n';
 
   interface Props {
-    places: FootprintPlace[];
     /** 搜索时隐藏但保持挂载，避免清空搜索后重新取数。 */
     hidden?: boolean;
   }
 
-  let { places, hidden = false }: Props = $props();
+  let { hidden = false }: Props = $props();
 
   // 地图入口跟着「地图是否启用」走，而不是跟着城市数：不足两城时退成一行入口，地图关闭时不给入口。
   const configQuery = createPreloadedQuery(getUserConfigQuery);
@@ -37,23 +35,48 @@
 
   let cities: FootprintCity[] = $state([]);
   let width = $state(0);
+  let selected: string | undefined = $state();
 
-  // 口径是「我的足迹」：只算本人、未归档的照片和视频（与移动端一致），不含伙伴共享——
-  // 伙伴去过的城市会出现在地点列表里，但不是我的足迹。
-  // 每次进入地点页重新取数（锁定、归档、换账号后不会显示旧足迹）；搜索时组件只是隐藏、不卸载，
-  // 清空搜索不会重新下载。只保留按城市的汇总，逐张的标记数组用完即丢。
-  onMount(async () => {
-    try {
-      const markers = await getMapMarkers({ isArchived: false, withPartners: false, withSharedAlbums: false });
-      cities = summarizeFootprint(markers, places);
-    } catch {
-      // 星图只是预览：取不到标记就不画星图，下面仍保留一行地图入口。
-      cities = [];
-    }
+  // 口径是「我的足迹」：服务端只算本人、未归档的照片和视频，按区域聚合并按界面语言本地化（不改照片里存的原名）。
+  // 同一次请求还带回地点列表里每个城市的显示名，写进 imPlaceNames 供列表与搜索使用。
+  // 进入页面、切换界面语言时重新取；搜索时组件只是隐藏、不卸载，清空搜索不会重新请求。
+  $effect(() => {
+    const language = $locale;
+    let cancelled = false;
+    getFootprint({ language })
+      .then((footprint) => {
+        if (cancelled) {
+          return;
+        }
+        cities = footprint.regions.map((region) => ({ ...region, firstSeen: Date.parse(region.firstSeen) }));
+        imPlaceNames.set(footprint.places);
+      })
+      .catch(() => {
+        // 星图只是预览：取不到就不画星图，下面仍保留一行地图入口；地点列表显示原名。
+        if (!cancelled) {
+          cities = [];
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   });
 
+  // 名字实际有多宽就给多宽（用页面字体在 canvas 上量），长的罗马字地名也不被截断。
+  const measureContext = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  const fontFamily = typeof document === 'undefined' ? 'sans-serif' : getComputedStyle(document.body).fontFamily;
+  const measure = (text: string, weight: number, px: number) => {
+    if (!measureContext) {
+      return text.length * px * 0.62;
+    }
+    measureContext.font = `${weight} ${px}px ${fontFamily}`;
+    return measureContext.measureText(text).width;
+  };
+
   const stops = $derived(footprintStops(cities));
-  const positions = $derived(width > 0 ? footprintLayout(stops, width, HEIGHT) : []);
+  const widths = $derived(stops.map((stop) => nodeWidth(stop.name, stop.count, measure)));
+  const positions = $derived(width > 0 ? footprintLayout(stops, width, HEIGHT, widths) : []);
+  const selectedRegion = $derived(stops.find((stop) => stop.key === selected));
   const total = $derived(cities.reduce((sum, city) => sum + city.count, 0));
 
   // 航迹：相邻两站之间向上拱的二次曲线；两端沿切线各缩进 11px，虚线从邮戳边上出发。
@@ -80,6 +103,14 @@
     }),
   );
 </script>
+
+{#snippet stamp(stop: FootprintCity)}
+  <span class="dot"><span class="core"></span></span>
+  <span class="label">
+    <span class="name">{stop.name}</span>
+    <span class="count">{compactCount(stop.count)}</span>
+  </span>
+{/snippet}
 
 {#if stops.length >= 2}
   <section class="im-footprint im-paper" aria-label={$t('imemory_footprint_title')} {hidden}>
@@ -117,32 +148,67 @@
         </g>
       </svg>
 
-      {#each stops as stop, i (stop.name)}
+      {#each stops as stop, i (stop.key)}
         {const weight = $derived(footprintWeight(stop.count, stops))}
         {const size = $derived(11 + 13 * weight)}
         {const position = $derived(positions[i])}
+        {const single = $derived(stop.places.length <= 1)}
         {#if position}
-          <a
-            class="stamp im-press"
-            class:first={i === 0}
-            href={Route.search({ city: stop.name })}
-            style:left="{position.x - NODE.width / 2}px"
-            style:top="{position.y - NODE_TOP}px"
-            style:width="{NODE.width}px"
-            style:--weight={weight}
-            style:--size="{size}px"
-            style:animation-delay="{(i / stops.length) * 480}ms"
-            title="{stop.name} · {stop.count.toLocaleString($locale)}"
-          >
-            <span class="dot"><span class="core"></span></span>
-            <span class="label">
-              <span class="name">{stop.name}</span>
-              <span class="count">{compactCount(stop.count)}</span>
-            </span>
-          </a>
+          {#if single}
+            <a
+              class="stamp im-press"
+              class:first={i === 0}
+              href={Route.search({ city: stop.places[0]?.city ?? stop.name })}
+              style:left="{position.x - widths[i] / 2}px"
+              style:top="{position.y - NODE_TOP}px"
+              style:width="{widths[i]}px"
+              style:--weight={weight}
+              style:--size="{size}px"
+              style:animation-delay="{(i / stops.length) * 480}ms"
+              title="{stop.name} · {stop.count.toLocaleString($locale)}"
+            >
+              {@render stamp(stop)}
+            </a>
+          {:else}
+            <button
+              type="button"
+              class="stamp im-press"
+              class:first={i === 0}
+              class:active={selected === stop.key}
+              onclick={() => (selected = selected === stop.key ? undefined : stop.key)}
+              aria-expanded={selected === stop.key}
+              style:left="{position.x - widths[i] / 2}px"
+              style:top="{position.y - NODE_TOP}px"
+              style:width="{widths[i]}px"
+              style:--weight={weight}
+              style:--size="{size}px"
+              style:animation-delay="{(i / stops.length) * 480}ms"
+              title="{stop.name} · {stop.count.toLocaleString($locale)}"
+            >
+              {@render stamp(stop)}
+            </button>
+          {/if}
         {/if}
       {/each}
     </div>
+
+    {#if selectedRegion}
+      <div class="members">
+        <span class="members-title">
+          {$t('imemory_footprint_region_caption', {
+            values: { name: selectedRegion.name, places: selectedRegion.places.length },
+          })}
+        </span>
+        <div class="members-list">
+          {#each selectedRegion.places as member (member.city)}
+            <a class="member im-press" href={Route.search({ city: member.city })}>
+              <span>{member.name}</span>
+              <span class="count">{compactCount(member.count)}</span>
+            </a>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </section>
 {:else if mapEnabled}
   <a class="map-row im-paper im-press" href={Route.map()} {hidden}>
@@ -327,6 +393,49 @@
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
     color: var(--im-ink-faint);
+  }
+
+  .stamp {
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .stamp.active .label {
+    outline: 1px solid var(--im-sage);
+  }
+
+  .members {
+    padding: 0.25rem 0 0.75rem;
+  }
+
+  .members-title {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.75rem;
+    color: var(--im-ink-faint);
+  }
+
+  .members-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .member {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--im-sage-wash);
+    color: var(--im-ink);
+    font-size: 0.8rem;
+  }
+
+  .member:hover {
+    color: var(--im-sage-deep);
   }
 
   .stamp:hover .name {

@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Expression, Insertable, Kysely, NotNull, SqlBool, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import readLine from 'node:readline';
+import { gunzipSync } from 'node:zlib';
 import { citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, SystemMetadataKey } from 'src/enum.js';
@@ -31,6 +33,29 @@ export interface ReverseGeocodeResult {
   state: string | null;
   city: string | null;
 }
+
+export interface ImemoryCityCluster {
+  ownerId: string;
+  city: string;
+  state: string | null;
+  country: string | null;
+  latitude: number;
+  longitude: number;
+  count: number;
+  firstSeen: Date;
+}
+
+export interface ImemoryMatchedPlace {
+  index: number;
+  id: number;
+  countryCode: string;
+  admin1Code: string | null;
+  admin2Code: string | null;
+  admin1Name: string | null;
+  admin2Name: string | null;
+}
+
+export type ImemoryPlaceNames = Record<'zh' | 'ja', Record<string, string>>;
 
 interface MapDB extends DB {
   geodata_places_tmp: GeodataPlacesTable;
@@ -439,4 +464,85 @@ export class MapRepository {
         .execute(),
     ]);
   }
+
+  getImemoryCityClusters(ownerIds: string[]): Promise<ImemoryCityCluster[]> {
+    if (ownerIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .where('asset.ownerId', 'in', ownerIds)
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', '=', AssetVisibility.Timeline)
+      .where('asset_exif.city', 'is not', null)
+      .where('asset_exif.latitude', 'is not', null)
+      .where('asset_exif.longitude', 'is not', null)
+      .where((eb) => eb.not(eb.and([eb('asset_exif.latitude', '=', 0), eb('asset_exif.longitude', '=', 0)])))
+      .groupBy(['asset.ownerId', 'asset_exif.city', 'asset_exif.state', 'asset_exif.country'])
+      .select([
+        'asset.ownerId',
+        'asset_exif.state',
+        'asset_exif.country',
+        sql<string>`asset_exif.city`.as('city'),
+        sql<number>`avg(asset_exif.latitude)::float8`.as('latitude'),
+        sql<number>`avg(asset_exif.longitude)::float8`.as('longitude'),
+        sql<number>`count(*)::int`.as('count'),
+        sql<Date>`min(asset."fileCreatedAt")`.as('firstSeen'),
+      ])
+      .execute();
+  }
+
+  async matchImemoryPlaces(points: Array<{ city: string; state: string | null; latitude: number; longitude: number }>) {
+    if (points.length === 0) {
+      return [];
+    }
+    const query = (indexes: number[], bounded: boolean) => {
+      const values = sql.join(
+        indexes.map((i) => {
+          const point = points[i];
+          return sql`(${i}::int, ${point.city}::text, ${point.state}::text, ${point.latitude}::float8, ${point.longitude}::float8)`;
+        }),
+      );
+      const box = bounded
+        ? sql`AND earth_box(ll_to_earth_public(v.lat, v.lon), 100000) @> ll_to_earth_public(g.latitude, g.longitude)`
+        : sql``;
+      return sql<ImemoryMatchedPlace>`
+        SELECT v.i AS "index", g.id, g."countryCode", g."admin1Code", g."admin2Code", g."admin1Name", g."admin2Name"
+        FROM (VALUES ${values}) AS v(i, city, state, lat, lon)
+        CROSS JOIN LATERAL (
+          SELECT * FROM geodata_places g
+          WHERE g.name = v.city ${box}
+          ORDER BY (g."admin1Name" IS NOT DISTINCT FROM v.state) DESC,
+            earth_distance(ll_to_earth_public(v.lat, v.lon), ll_to_earth_public(g.latitude, g.longitude))
+          LIMIT 1
+        ) g`.execute(this.db);
+    };
+
+    const all = points.map((_, i) => i);
+    const { rows: near } = await query(all, true);
+    const found = new Set(near.map((row) => row.index));
+    const missing = all.filter((i) => !found.has(i));
+    if (missing.length === 0) {
+      return near;
+    }
+    const { rows: far } = await query(missing, false);
+    return [...near, ...far];
+  }
+
+  getImemoryPlaceNames(): ImemoryPlaceNames {
+    if (!this.imemoryPlaceNames) {
+      const file = join(import.meta.dirname, '..', '..', 'imemory', 'place-names.json.gz');
+      try {
+        const parsed = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')) as { names: ImemoryPlaceNames };
+        this.imemoryPlaceNames = parsed.names;
+      } catch (error) {
+        this.logger.warn(`iMemory place names unavailable (${file}): ${error}`);
+        this.imemoryPlaceNames = { zh: {}, ja: {} };
+      }
+    }
+    return this.imemoryPlaceNames;
+  }
+
+  private imemoryPlaceNames?: ImemoryPlaceNames;
 }

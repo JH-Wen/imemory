@@ -34,11 +34,13 @@ const double _canvasHeight = 196;
 /// 只是预览——方位是大致的（挨得近的两座会被推开并排），想看准确位置点进完整地图。
 /// 点某座城市进入那座城市的照片。不到两座城市时不显示（一枚邮戳说明不了什么）。
 class ImFootprintMap extends StatefulWidget {
-  const ImFootprintMap({super.key, required this.cities, this.onOpenCity, this.onOpenMap});
+  const ImFootprintMap({super.key, required this.cities, this.onOpenRegion, this.onOpenMap});
 
   /// 按第一次到访的先后排好的城市。
   final List<ImFootprintCity> cities;
-  final ValueChanged<String>? onOpenCity;
+
+  /// 点某个区域：区域里只有一个地点时直接打开，多个时由调用方给出选择。
+  final ValueChanged<ImFootprintCity>? onOpenRegion;
   final VoidCallback? onOpenMap;
 
   @override
@@ -117,13 +119,15 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
           ),
           SizedBox(
             height: _canvasHeight,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final size = Size(constraints.maxWidth, _canvasHeight);
-                final positions = imFootprintLayout(stops, size);
-                return MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: _labelMaxScale,
-                  child: GestureDetector(
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: _labelMaxScale,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = Size(constraints.maxWidth, _canvasHeight);
+                  final scaler = MediaQuery.textScalerOf(context);
+                  final widths = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
+                  final positions = imFootprintLayout(stops, size, widths: widths);
+                  return GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onOpenMap,
                     child: Stack(
@@ -142,23 +146,23 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
                         ),
                         for (var i = 0; i < stops.length; i++)
                           Positioned(
-                            left: positions[i].dx - _node.width / 2,
+                            left: positions[i].dx - widths[i] / 2,
                             top: positions[i].dy - _nodeTop,
-                            width: _node.width,
+                            width: widths[i],
                             child: _Stamp(
                               city: stops[i],
                               weight: imFootprintWeight(stops[i].count, stops),
                               first: i == 0,
                               reveal: _reveal,
                               order: i / stops.length,
-                              onTap: widget.onOpenCity == null ? null : () => widget.onOpenCity!(stops[i].name),
+                              onTap: widget.onOpenRegion == null ? null : () => widget.onOpenRegion!(stops[i]),
                             ),
                           ),
                       ],
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -182,11 +186,17 @@ List<ImFootprintCity> imFootprintStops(List<ImFootprintCity> cities) {
 /// 2. 互相压着的两两推开（往重叠少的方向各让一半），推出界的收回来，最多 160 轮；
 /// 3. 还压着的挪到最近的空处。
 /// 推开后方位只是大致的，所以界面上称为「预览」。
+///
+/// [widths] 是每个节点的实际宽度（按名字量出来的，见 [imFootprintNodeWidth]）；不传时都按默认宽度。
 @visibleForTesting
-List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
+List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size, {List<double>? widths}) {
   if (cities.isEmpty) {
     return const [];
   }
+  final w = widths ?? List<double>.filled(cities.length, _node.width);
+  final widest = w.reduce(math.max);
+  double leftOf(int i) => w[i] / 2 + 6;
+  double rightOf(int i) => math.max(leftOf(i), size.width - w[i] / 2 - 6);
   final meanLat = cities.map((city) => city.latitude).reduce((a, b) => a + b) / cities.length;
   final squeeze = math.cos(meanLat * math.pi / 180).abs().clamp(0.2, 1.0);
   final projected = [for (final city in cities) Offset(city.longitude * squeeze, -city.latitude)];
@@ -195,8 +205,8 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
   final minY = projected.map((p) => p.dy).reduce(math.min);
   final maxY = projected.map((p) => p.dy).reduce(math.max);
 
-  final left = _node.width / 2 + 6;
-  final right = math.max(left, size.width - _node.width / 2 - 6);
+  final left = widest / 2 + 6;
+  final right = math.max(left, size.width - widest / 2 - 6);
   const top = _nodeTop + 4;
   final bottom = math.max(top, size.height - (_node.height - _nodeTop) - 2);
   final spanX = maxX - minX;
@@ -217,14 +227,15 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
     for (var i = 0; i < positions.length; i++) {
       for (var j = i + 1; j < positions.length; j++) {
         final delta = positions[j] - positions[i];
-        final overlapX = _node.width - delta.dx.abs();
+        final pairWidth = (w[i] + w[j]) / 2;
+        final overlapX = pairWidth - delta.dx.abs();
         final overlapY = _node.height - delta.dy.abs();
         if (overlapX <= 0 || overlapY <= 0) {
           continue;
         }
         moved = true;
         // 完全叠在一点上时按下标定方向，结果稳定、不随机抖动。
-        if (overlapX / _node.width < overlapY / _node.height) {
+        if (overlapX / pairWidth < overlapY / _node.height) {
           final sign = delta.dx > 0 || (delta.dx == 0 && j.isEven) ? 1.0 : -1.0;
           positions[i] = positions[i].translate(-sign * overlapX / 2, 0);
           positions[j] = positions[j].translate(sign * overlapX / 2, 0);
@@ -236,7 +247,7 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
       }
     }
     for (var i = 0; i < positions.length; i++) {
-      positions[i] = Offset(positions[i].dx.clamp(left, right), positions[i].dy.clamp(top, bottom));
+      positions[i] = Offset(positions[i].dx.clamp(leftOf(i), rightOf(i)), positions[i].dy.clamp(top, bottom));
     }
     if (!moved) {
       break;
@@ -247,22 +258,25 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
   //    离它最近的空处（画布上每隔 6 像素一个候选点）。实在没有空处才保留原位。
   final lattice = [
     for (var y = top; y <= bottom; y += 6)
-      for (var x = left; x <= right; x += 6) Offset(x, y),
+      for (var x = 6.0; x <= size.width - 6; x += 6) Offset(x, y),
   ];
   final taken = <Rect>[];
-  bool free(Offset at) {
-    final node = _nodeAt(at).deflate(0.5);
+  bool free(Offset at, int i) {
+    if (at.dx < leftOf(i) || at.dx > rightOf(i)) {
+      return false;
+    }
+    final node = _nodeAt(at, w[i]).deflate(0.5);
     return !taken.any((other) => other.overlaps(node));
   }
 
   var crowded = false;
   for (var i = 0; i < positions.length; i++) {
-    if (!free(positions[i])) {
+    if (!free(positions[i], i)) {
       Offset? nearest;
       var best = double.infinity;
       for (final at in lattice) {
         final distance = (at - positions[i]).distanceSquared;
-        if (distance < best && free(at)) {
+        if (distance < best && free(at, i)) {
           nearest = at;
           best = distance;
         }
@@ -273,7 +287,7 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
         crowded = true;
       }
     }
-    taken.add(_nodeAt(positions[i]));
+    taken.add(_nodeAt(positions[i], w[i]));
   }
   if (!crowded) {
     return positions;
@@ -282,7 +296,7 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
   // 4. 先放好的城市把空处切碎了（第三步按顺序贪心，前面的不会再挪）：整组改用不重叠的格位。
   //    格子间距不小于一块邮戳，所以只要格位够就一定不压；城市按投影位置从上到下、从左到右
   //    依次落进离它最近的空格，方位关系大致保留。格位不够（画布窄到放不下）才维持现状。
-  final columns = math.max(1, ((right - left) / _node.width).floor() + 1);
+  final columns = math.max(1, ((right - left) / widest).floor() + 1);
   final rows = math.max(1, ((bottom - top) / _node.height).floor() + 1);
   if (columns * rows < positions.length) {
     return positions;
@@ -322,7 +336,20 @@ List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size) {
 }
 
 /// 一座城市占的那一块：圆心在顶边往下 [_nodeTop] 处，名字在圆点下方。
-Rect _nodeAt(Offset at) => Rect.fromLTWH(at.dx - _node.width / 2, at.dy - _nodeTop, _node.width, _node.height);
+Rect _nodeAt(Offset at, double width) => Rect.fromLTWH(at.dx - width / 2, at.dy - _nodeTop, width, _node.height);
+
+/// 一个节点的宽度：按「名字 + 张数」实际量出来，限制在 56–132 之间。名字短的不占多余地方，
+/// 长的（罗马字地名）尽量显示全，只有超过上限才省略。
+double imFootprintNodeWidth(String name, int count, TextScaler scaler) {
+  TextPainter measure(String text, TextStyle style) => TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout();
+  final label = measure(name, ImType.caption.copyWith(fontSize: 10.5, fontWeight: FontWeight.w700)).width;
+  final number = measure(imCompactCount(count), ImType.caption.copyWith(fontSize: 9)).width;
+  return (label + 3 + number + 12).clamp(56.0, 132.0);
+}
 
 /// 底纸：经纬网点线、虚线航迹（按到访先后，随入场动画画出来）和右下角的指北针。
 class _ChartPainter extends CustomPainter {
