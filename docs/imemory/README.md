@@ -93,6 +93,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/routes/(user)/folders/.../+page.svelte`、`tags/.../+page.svelte` | 多选时传 `hideNavbar`（与 `/photos` 一致） | 新页头会挡住批量操作工具条 | 保留；上游改多选结构时同步 |
 | `web/test/medium/specs/albums/album.spec.ts`、`shared-link/shared-link.spec.ts`、`cache/fresh-data.spec.ts`、`imemory-shots.spec.ts` | 相册用例在选中后再记录位置（相册 hero 更高，选中会把照片滚入视口）；共享页回首页落点改为 `/home`；缓存用例经抽屉导航 | 跟随新布局与落点 | 保留；上游改这些用例时按新落点合并 |
 | `e2e/src/specs/web/auth.e2e-spec.ts`、`maintenance/web/database-backups.e2e-spec.ts`、`maintenance/web/futo-backups.e2e-spec.ts` | 登录 / 引导 / 恢复备份后的落点 `/photos` → `/home`，登录页标题断言改为 `iMemory` | 跟随新首页 | 保留新落点 |
+| `e2e/src/specs/maintenance/web/futo-backups.e2e-spec.ts` | 「从备份恢复」后等待跳到 `/maintenance` 加 15 秒超时 | 测试先给页面设了登录 cookie 再清库，页面的 websocket 带着失效 token 去连，在服务器重启前会被 API 踢掉，被踢掉的 socket 不会自动重连，页面停在「Server is restarting」。原来的 `waitForURL` 没有超时（配置里没有 `navigationTimeout`），会一直等到用例 120 秒超时，`catch` 里直接打开 `/maintenance` 的兜底执行不到，服务器就一直留在维护模式，后面的维护用例 `signUpAdmin` 全部 404 | 上游改了这段就以上游为准，否则保留超时 |
 
 ### 新增的文件
 
