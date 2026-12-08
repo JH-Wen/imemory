@@ -16,7 +16,7 @@ import 'package:immich_mobile/imemory/widgets/im_press.dart';
 /// 星图最多摆几座城市：再多就挤成一团。超出的按照片少的先让出去，标题里的城市数仍然数全部。
 const int imFootprintMaxCities = 10;
 
-/// 一座城市在星图上占的那一块（邮戳 + 底下的城市名），互相推开时按它算。
+/// 一座城市在星图上占的那一块（邮戳 + 底下的城市名），排位置时按它算。
 /// 高度按标签最大 1.2 倍字号量出：圆点区 24 + 间距 2 + 垫底的城市名约 20。
 const Size _node = Size(70, 46);
 
@@ -31,7 +31,7 @@ const double _canvasHeight = 196;
 
 /// 足迹星图：去过的城市按真实方位摆在一张旧地图纸上，虚线按第一次到访的先后把它们连起来。
 ///
-/// 只是预览——方位是大致的（挨得近的两座会被推开并排），想看准确位置点进完整地图。
+/// 只是示意——南北、东西的先后都对，但距离不按比例（扎堆的城市会被拉开），想看准确位置点进完整地图。
 /// 点某座城市进入那座城市的照片。不到两座城市时不显示（一枚邮戳说明不了什么）。
 class ImFootprintMap extends StatefulWidget {
   const ImFootprintMap({super.key, required this.cities, this.onOpenRegion, this.onOpenMap});
@@ -123,10 +123,11 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
               builder: (context, constraints) {
                 final scaler = MediaQuery.textScalerOf(context);
                 final widths = [for (final stop in stops) imFootprintNodeWidth(stop.name, stop.count, scaler)];
-                final size = Size(constraints.maxWidth, imFootprintHeight(widths, constraints.maxWidth, _canvasHeight));
-                final positions = imFootprintLayout(stops, size, widths: widths);
+                // 高度与位置一起算：窄屏上要多分几行才能把南北关系摆对时，画布会加高。
+                final plan = imFootprintPlan(stops, constraints.maxWidth, _canvasHeight, widths: widths);
+                final positions = plan.positions;
                 return SizedBox(
-                  height: size.height,
+                  height: plan.height,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onOpenMap,
@@ -171,18 +172,6 @@ class _ImFootprintMapState extends State<ImFootprintMap> with SingleTickerProvid
   }
 }
 
-/// 画布高度：默认 [base]；窄屏上长名字多、按最宽的名字排格位都排不下时加高（加到格位够为止），
-/// 保证 [imFootprintLayout] 的第 4 步一定能把邮戳摆开。
-double imFootprintHeight(List<double> widths, double width, double base) {
-  if (widths.isEmpty) {
-    return base;
-  }
-  final widest = widths.reduce(math.max);
-  final columns = math.max(1, ((width - 12) / widest).floor());
-  final rows = (widths.length / columns).ceil();
-  return math.max(base, rows * _node.height + 6);
-}
-
 /// 星图上摆哪几座：不超过 [imFootprintMaxCities] 时全摆；超了留照片多的，再按到访先后排回去。
 List<ImFootprintCity> imFootprintStops(List<ImFootprintCity> cities) {
   if (cities.length <= imFootprintMaxCities) {
@@ -192,184 +181,311 @@ List<ImFootprintCity> imFootprintStops(List<ImFootprintCity> cities) {
   return cities.where(kept.contains).toList(growable: false);
 }
 
-/// 把城市摆进 [size] 这块画布，返回每座城市邮戳的圆心（与 [cities] 一一对应）。
+/// 纬度 / 经度差小于这个值（度）时不要求南北 / 东西先后：两地几乎在同一条纬线 / 经线上，谁先谁后都说得过去。
+const double imFootprintOrderTolerance = 0.1;
+
+/// 同一行里两地纬度差至少这么多、彼此又不到 1.5 度远（离得近、南北关系一眼就看得出）时，算「该分行却没分」。
+const double _nearLatitude = 0.15;
+
+/// 「该分行却没分」的罚分上限：正南正北的一对（埼玉与东京）罚满，越偏东西罚得越少。
+const double _sameRowPenalty = 3;
+
+/// 偏离目标行的罚分：按 0–1 的高度算，偏到另一头罚这么多。
+const double _targetWeight = 4;
+
+/// 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。
+const double _extraRowCost = 2;
+
+/// 一次布局（试几种行数加起来）最多走这么多步；正常的足迹几百步就够，只是给最坏情况（很多城市叠在一点）兜底。
+const int _searchBudget = 20000;
+
+/// 星图的高度与每座城市邮戳的圆心。
+typedef ImFootprintPlan = ({double height, List<Offset> positions});
+
+/// 星图的高度与每座城市邮戳的圆心（与 [cities] 一一对应）。[base] 是默认高度。
 ///
-/// 1. 等距圆柱投影：经度乘以这些城市平均纬度的余弦，北在上，缩放到画布并在两个方向上居中；
-/// 2. 互相压着的两两推开（往重叠少的方向各让一半），推出界的收回来，最多 160 轮；
-/// 3. 还压着的挪到最近的空处。
-/// 推开后方位只是大致的，所以界面上称为「预览」。
+/// 方位要对：北在上、东在右，任意两地南北 / 东西的先后与真实一致（差得很少的除外，见
+/// [imFootprintOrderTolerance]），而且互不重叠。画布按节点高度分成几行：先给每座城市挑一行
+/// （[_planRows]），再在行里按经度排横坐标（[_placeColumns]）。行数不够时把画布加高，每多一行加一个节点高。
+/// 与网页端 web/src/lib/imemory/data/im-footprint.ts 的 footprintPlan 同一套规则。
 ///
 /// [widths] 是每个节点的实际宽度（按名字量出来的，见 [imFootprintNodeWidth]）；不传时都按默认宽度。
-@visibleForTesting
-List<Offset> imFootprintLayout(List<ImFootprintCity> cities, Size size, {List<double>? widths}) {
+ImFootprintPlan imFootprintPlan(List<ImFootprintCity> cities, double width, double base, {List<double>? widths}) {
   if (cities.isEmpty) {
-    return const [];
+    return (height: base, positions: const <Offset>[]);
   }
   final w = widths ?? List<double>.filled(cities.length, _node.width);
-  final widest = w.reduce(math.max);
-  double leftOf(int i) => w[i] / 2 + 6;
-  double rightOf(int i) => math.max(leftOf(i), size.width - w[i] / 2 - 6);
-  final meanLat = cities.map((city) => city.latitude).reduce((a, b) => a + b) / cities.length;
-  final squeeze = math.cos(meanLat * math.pi / 180).abs().clamp(0.2, 1.0);
-  final projected = [for (final city in cities) Offset(city.longitude * squeeze, -city.latitude)];
-  final minX = projected.map((p) => p.dx).reduce(math.min);
-  final maxX = projected.map((p) => p.dx).reduce(math.max);
-  final minY = projected.map((p) => p.dy).reduce(math.min);
-  final maxY = projected.map((p) => p.dy).reduce(math.max);
-
-  final left = widest / 2 + 6;
-  final right = math.max(left, size.width - widest / 2 - 6);
-  const top = _nodeTop + 4;
-  final bottom = math.max(top, size.height - (_node.height - _nodeTop) - 2);
-  final spanX = maxX - minX;
-  final spanY = maxY - minY;
-  final scale = math.min(
-    spanX < 1e-9 ? double.infinity : (right - left) / spanX,
-    spanY < 1e-9 ? double.infinity : (bottom - top) / spanY,
+  final solved = _solve(cities, w, width, base);
+  final rows = solved.rows;
+  final height = rows <= _Frame.of(base).rows ? base : rows * _node.height + 6;
+  final frame = _Frame.of(height);
+  final step = rows == 1 ? 0.0 : (frame.bottom - frame.top) / (rows - 1);
+  final xs = _placeColumns(cities, w, solved.plan, [for (var i = 0; i < cities.length; i++) i], solved.tx, width)!;
+  return (
+    height: height,
+    positions: [
+      for (var i = 0; i < cities.length; i++)
+        Offset(xs[i]!, rows == 1 ? (frame.top + frame.bottom) / 2 : frame.top + solved.plan[i] * step),
+    ],
   );
-  final effective = scale.isFinite ? scale : 1.0;
-  final offsetX = left + ((right - left) - spanX * effective) / 2;
-  final offsetY = top + ((bottom - top) - spanY * effective) / 2;
-  final positions = [
-    for (final p in projected) Offset(offsetX + (p.dx - minX) * effective, offsetY + (p.dy - minY) * effective),
-  ];
-
-  for (var round = 0; round < 160; round++) {
-    var moved = false;
-    for (var i = 0; i < positions.length; i++) {
-      for (var j = i + 1; j < positions.length; j++) {
-        final delta = positions[j] - positions[i];
-        final pairWidth = (w[i] + w[j]) / 2;
-        final overlapX = pairWidth - delta.dx.abs();
-        final overlapY = _node.height - delta.dy.abs();
-        if (overlapX <= 0 || overlapY <= 0) {
-          continue;
-        }
-        moved = true;
-        // 完全叠在一点上时按下标定方向，结果稳定、不随机抖动。
-        if (overlapX / pairWidth < overlapY / _node.height) {
-          final sign = delta.dx > 0 || (delta.dx == 0 && j.isEven) ? 1.0 : -1.0;
-          positions[i] = positions[i].translate(-sign * overlapX / 2, 0);
-          positions[j] = positions[j].translate(sign * overlapX / 2, 0);
-        } else {
-          final sign = delta.dy > 0 || (delta.dy == 0 && j.isEven) ? 1.0 : -1.0;
-          positions[i] = positions[i].translate(0, -sign * overlapY / 2);
-          positions[j] = positions[j].translate(0, sign * overlapY / 2);
-        }
-      }
-    }
-    for (var i = 0; i < positions.length; i++) {
-      positions[i] = Offset(positions[i].dx.clamp(leftOf(i), rightOf(i)), positions[i].dy.clamp(top, bottom));
-    }
-    if (!moved) {
-      break;
-    }
-  }
-
-  // 3. 城市扎堆在一角时（关东、关西 + 一座远方城市）两两推开推不干净：还压着的按顺序挪到
-  //    离它最近的空处（画布上每隔 6 像素一个候选点）。实在没有空处才保留原位。
-  final lattice = [
-    for (var y = top; y <= bottom; y += 6)
-      for (var x = 6.0; x <= size.width - 6; x += 6) Offset(x, y),
-  ];
-  final taken = <Rect>[];
-  bool free(Offset at, int i) {
-    if (at.dx < leftOf(i) || at.dx > rightOf(i)) {
-      return false;
-    }
-    final node = _nodeAt(at, w[i]).deflate(0.5);
-    return !taken.any((other) => other.overlaps(node));
-  }
-
-  var crowded = false;
-  for (var i = 0; i < positions.length; i++) {
-    if (!free(positions[i], i)) {
-      Offset? nearest;
-      var best = double.infinity;
-      for (final at in lattice) {
-        final distance = (at - positions[i]).distanceSquared;
-        if (distance < best && free(at, i)) {
-          nearest = at;
-          best = distance;
-        }
-      }
-      if (nearest != null) {
-        positions[i] = nearest;
-      } else {
-        crowded = true;
-      }
-    }
-    taken.add(_nodeAt(positions[i], w[i]));
-  }
-  if (!crowded) {
-    return positions;
-  }
-
-  // 4. 先放好的城市把空处切碎了（第三步按顺序贪心，前面的不会再挪）：整组改用不重叠的格位。
-  //    格子间距不小于一块邮戳，所以只要格位够就一定不压；城市按投影位置从上到下、从左到右
-  //    依次落进离它最近的空格，方位关系大致保留。格位不够时见第 5 步。
-  final columns = math.max(1, ((right - left) / widest).floor() + 1);
-  final rows = math.max(1, ((bottom - top) / _node.height).floor() + 1);
-  final order = List<int>.generate(positions.length, (i) => i)
-    ..sort((a, b) {
-      final byY = projected[a].dy.compareTo(projected[b].dy);
-      return byY != 0 ? byY : projected[a].dx.compareTo(projected[b].dx);
-    });
-  if (columns * rows < positions.length) {
-    // 5. 按最宽的名字算格位不够时，按各自宽度一行一行排（从上到下、从左到右），每行居中。
-    //    只在调用方没有按 [imFootprintHeight] 加高画布时才会走到。
-    final flowed = List<Offset>.of(positions);
-    final lines = <List<int>>[[]];
-    var used = 0.0;
-    for (final i in order) {
-      if (lines.last.isNotEmpty && used + w[i] > size.width - 12) {
-        lines.add([]);
-        used = 0;
-      }
-      lines.last.add(i);
-      used += w[i];
-    }
-    for (var r = 0; r < lines.length; r++) {
-      final lineWidth = lines[r].fold(0.0, (sum, i) => sum + w[i]);
-      var x = math.max(6.0, (size.width - lineWidth) / 2);
-      for (final i in lines[r]) {
-        flowed[i] = Offset(x + w[i] / 2, top + r * _node.height);
-        x += w[i];
-      }
-    }
-    return flowed;
-  }
-  final slots = [
-    for (var r = 0; r < rows; r++)
-      for (var c = 0; c < columns; c++)
-        Offset(
-          columns == 1 ? (left + right) / 2 : left + (right - left) * c / (columns - 1),
-          rows == 1 ? (top + bottom) / 2 : top + (bottom - top) * r / (rows - 1),
-        ),
-  ];
-  final used = <int>{};
-  final snapped = List<Offset>.of(positions);
-  for (final i in order) {
-    var bestSlot = -1;
-    var best = double.infinity;
-    for (var k = 0; k < slots.length; k++) {
-      if (used.contains(k)) {
-        continue;
-      }
-      final distance = (slots[k] - positions[i]).distanceSquared;
-      if (distance < best) {
-        best = distance;
-        bestSlot = k;
-      }
-    }
-    used.add(bestSlot);
-    snapped[i] = slots[bestSlot];
-  }
-  return snapped;
 }
 
-/// 一座城市占的那一块：圆心在顶边往下 [_nodeTop] 处，名字在圆点下方。
-Rect _nodeAt(Offset at, double width) => Rect.fromLTWH(at.dx - width / 2, at.dy - _nodeTop, width, _node.height);
+/// 互不重叠，且南北 / 东西的先后与真实一致（差得很少的不计）。测试用。
+@visibleForTesting
+bool imFootprintSound(List<ImFootprintCity> cities, List<Offset> positions, List<double> widths) {
+  for (var i = 0; i < positions.length; i++) {
+    for (var j = i + 1; j < positions.length; j++) {
+      final delta = positions[j] - positions[i];
+      if (delta.dx.abs() < (widths[i] + widths[j]) / 2 - 0.5 && delta.dy.abs() < _node.height - 0.5) {
+        return false;
+      }
+      final dLat = cities[i].latitude - cities[j].latitude;
+      final dLon = cities[j].longitude - cities[i].longitude;
+      if ((dLat >= imFootprintOrderTolerance && delta.dy < 0) || (dLat <= -imFootprintOrderTolerance && delta.dy > 0)) {
+        return false;
+      }
+      if ((dLon >= imFootprintOrderTolerance && delta.dx <= 0) ||
+          (dLon <= -imFootprintOrderTolerance && delta.dx >= 0)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+class _Frame {
+  const _Frame(this.top, this.bottom, this.rows);
+
+  factory _Frame.of(double height) {
+    const top = _nodeTop + 4;
+    final bottom = math.max(top, height - (_node.height - _nodeTop) - 2);
+    return _Frame(top, bottom, math.max(1, ((bottom - top) / _node.height + 1e-9).floor() + 1));
+  }
+
+  final double top;
+  final double bottom;
+  final int rows;
+}
+
+/// 0–1 的位置：一半按真实坐标线性缩放，一半按名次均匀铺开。只按坐标，扎堆的城市（关东几个县 + 远处的上海）
+/// 会挤成一团；只按名次又丢了远近。
+List<double> _blend(List<double> values) {
+  final low = values.reduce(math.min);
+  final span = values.reduce(math.max) - low;
+  final order = List<int>.generate(values.length, (i) => i)..sort((a, b) => values[a].compareTo(values[b]));
+  final ranks = List<double>.filled(values.length, 0);
+  for (var start = 0; start < order.length;) {
+    var end = start;
+    while (end + 1 < order.length && values[order[end + 1]] == values[order[start]]) {
+      end++;
+    }
+    for (var k = start; k <= end; k++) {
+      ranks[order[k]] = (start + end) / 2;
+    }
+    start = end + 1;
+  }
+  return [
+    for (var i = 0; i < values.length; i++)
+      ((span < 1e-9 ? 0.5 : (values[i] - low) / span) + (values.length == 1 ? 0.5 : ranks[i] / (values.length - 1))) /
+          2,
+  ];
+}
+
+/// 给定一部分城市（[members]）的行号，按经度顺序排横坐标：同一行的互不重叠，不同行但经度差够大的东边那座在右；
+/// 在这些约束下尽量贴近目标 [tx]。排不下时返回 null。
+List<double?>? _placeColumns(
+  List<ImFootprintCity> cities,
+  List<double> w,
+  List<int> rows,
+  List<int> members,
+  List<double> tx,
+  double width,
+) {
+  final order = [...members]
+    ..sort((a, b) {
+      final byLon = cities[a].longitude.compareTo(cities[b].longitude);
+      return byLon != 0 ? byLon : a.compareTo(b);
+    });
+  double gap(int i, int j) {
+    if (rows[i] == rows[j]) {
+      return (w[i] + w[j]) / 2;
+    }
+    return cities[j].longitude - cities[i].longitude >= imFootprintOrderTolerance ? 1 : double.negativeInfinity;
+  }
+
+  final m = order.length;
+  final lo = List<double>.filled(m, 0);
+  for (var k = 0; k < m; k++) {
+    var value = w[order[k]] / 2 + 6;
+    for (var p = 0; p < k; p++) {
+      value = math.max(value, lo[p] + gap(order[p], order[k]));
+    }
+    lo[k] = value;
+  }
+  final hi = List<double>.filled(m, 0);
+  for (var k = m - 1; k >= 0; k--) {
+    var value = width - w[order[k]] / 2 - 6;
+    for (var q = k + 1; q < m; q++) {
+      value = math.min(value, hi[q] - gap(order[k], order[q]));
+    }
+    if (value < lo[k] - 1e-6) {
+      return null;
+    }
+    hi[k] = value;
+  }
+  final x = List<double?>.filled(cities.length, null);
+  final placed = List<double>.filled(m, 0);
+  for (var k = 0; k < m; k++) {
+    var floor = lo[k];
+    for (var p = 0; p < k; p++) {
+      floor = math.max(floor, placed[p] + gap(order[p], order[k]));
+    }
+    placed[k] = math.min(hi[k], math.max(floor, tx[order[k]]));
+    x[order[k]] = placed[k];
+  }
+  return x;
+}
+
+double _sameRowCost(ImFootprintCity a, ImFootprintCity b) {
+  final dLat = (a.latitude - b.latitude).abs();
+  final dLon = (a.longitude - b.longitude).abs() * math.cos((a.latitude + b.latitude) / 2 * math.pi / 180);
+  if (dLat < _nearLatitude || math.sqrt(dLat * dLat + dLon * dLon) >= 1.5) {
+    return 0;
+  }
+  return _sameRowPenalty * dLat / (dLat + dLon);
+}
+
+class _Budget {
+  int steps = _searchBudget;
+}
+
+/// 在 [rows] 行里给每座城市挑一行：明显偏北的城市不能在更低的行，每行排得下（[_placeColumns]），
+/// 代价是离目标行（[ty]）的距离，加上邻近两地南北差得多却挤在同一行的罚分。分支定界，找不到返回 null。
+({List<int> plan, double cost})? _planRows(
+  List<ImFootprintCity> cities,
+  List<double> w,
+  List<double> tx,
+  List<double> ty,
+  double width,
+  int rows,
+  _Budget budget,
+) {
+  final n = cities.length;
+  final order = List<int>.generate(n, (i) => i)
+    ..sort((a, b) {
+      final byLat = cities[b].latitude.compareTo(cities[a].latitude);
+      if (byLat != 0) {
+        return byLat;
+      }
+      final byLon = cities[a].longitude.compareTo(cities[b].longitude);
+      return byLon != 0 ? byLon : a.compareTo(b);
+    });
+  final assigned = List<int>.filled(n, -1);
+  final used = List<double>.filled(rows, 0);
+  List<int>? best;
+  var bestCost = double.infinity;
+
+  void visit(int k, double cost) {
+    if (--budget.steps < 0 || cost >= bestCost) {
+      return;
+    }
+    if (k == n) {
+      best = [...assigned];
+      bestCost = cost;
+      return;
+    }
+    final i = order[k];
+    var floor = 0;
+    for (final j in order.take(k)) {
+      if (cities[j].latitude - cities[i].latitude >= imFootprintOrderTolerance) {
+        floor = math.max(floor, assigned[j]);
+      }
+    }
+    final target = ty[i] * (rows - 1);
+    final choices = [for (var r = floor; r < rows; r++) r]
+      ..sort((a, b) {
+        final byDistance = (a - target).abs().compareTo((b - target).abs());
+        return byDistance != 0 ? byDistance : a.compareTo(b);
+      });
+    for (final r in choices) {
+      if (used[r] + w[i] > width - 12) {
+        continue;
+      }
+      var penalty = 0.0;
+      for (final j in order.take(k)) {
+        if (assigned[j] == r) {
+          penalty += _sameRowCost(cities[i], cities[j]);
+        }
+      }
+      final away = rows == 1 ? 0.0 : _targetWeight * math.pow(r / (rows - 1) - ty[i], 2);
+      assigned[i] = r;
+      if (_placeColumns(cities, w, assigned, order.take(k + 1).toList(), tx, width) != null) {
+        used[r] += w[i];
+        visit(k + 1, cost + away + penalty);
+        used[r] -= w[i];
+      }
+      assigned[i] = -1;
+    }
+  }
+
+  visit(0, 0);
+  final plan = best;
+  return plan == null ? null : (plan: plan, cost: bestCost);
+}
+
+/// 一城一行、按纬度从北到南：一定放得下，只在搜索步数用完时兜底。
+List<int> _stair(List<ImFootprintCity> cities) {
+  final order = List<int>.generate(cities.length, (i) => i)
+    ..sort((a, b) {
+      final byLat = cities[b].latitude.compareTo(cities[a].latitude);
+      return byLat != 0 ? byLat : a.compareTo(b);
+    });
+  final rows = List<int>.filled(cities.length, 0);
+  for (var r = 0; r < order.length; r++) {
+    rows[order[r]] = r;
+  }
+  return rows;
+}
+
+/// 定行数并给每座城市挑行：从画布放得下的行数（不够就加到刚好可行）起，再试多一两行，
+/// 按「行内代价 + 多出的行」取最小的。结果只取决于宽度和默认高度。
+({int rows, List<int> plan, List<double> tx}) _solve(
+  List<ImFootprintCity> cities,
+  List<double> w,
+  double width,
+  double base,
+) {
+  final widest = w.reduce(math.max);
+  final left = widest / 2 + 6;
+  final right = math.max(left, width - widest / 2 - 6);
+  final tx = [
+    for (final u in _blend([for (final c in cities) c.longitude])) left + u * (right - left),
+  ];
+  final ty = _blend([for (final c in cities) -c.latitude]);
+  final baseRows = _Frame.of(base).rows;
+  final budget = _Budget();
+  var first = baseRows;
+  var found = _planRows(cities, w, tx, ty, width, first, budget);
+  while (found == null && first < cities.length) {
+    found = _planRows(cities, w, tx, ty, width, ++first, budget);
+  }
+  var bestRows = first;
+  var bestPlan = found?.plan ?? _stair(cities);
+  var bestTotal = found == null ? double.infinity : found.cost + _extraRowCost * (first - baseRows);
+  for (var rows = first + 1; rows <= math.min(cities.length, first + 2); rows++) {
+    final option = _planRows(cities, w, tx, ty, width, rows, budget);
+    if (option == null) {
+      continue;
+    }
+    final total = option.cost + _extraRowCost * (rows - baseRows);
+    if (total < bestTotal) {
+      bestRows = rows;
+      bestPlan = option.plan;
+      bestTotal = total;
+    }
+  }
+  return (rows: bestRows, plan: bestPlan, tx: tx);
+}
 
 /// 一个节点的宽度：按「名字 + 张数」实际量出来，限制在 56–132 之间。名字短的不占多余地方，
 /// 长的（罗马字地名）尽量显示全，只有超过上限才省略。

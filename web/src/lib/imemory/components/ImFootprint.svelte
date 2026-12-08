@@ -6,8 +6,7 @@
   import {
     NODE_TOP,
     compactCount,
-    footprintHeight,
-    footprintLayout,
+    footprintPlan,
     footprintStops,
     footprintWeight,
     nodeWidth,
@@ -77,9 +76,10 @@
 
   const stops = $derived(footprintStops(cities));
   const widths = $derived(stops.map((stop) => nodeWidth(stop.name, stop.count, measure)));
-  // 窄屏上长名字多时画布加高，保证节点不压在一起。
-  const canvasHeight = $derived(width > 0 ? footprintHeight(widths, width, BASE_HEIGHT) : BASE_HEIGHT);
-  const positions = $derived(width > 0 ? footprintLayout(stops, width, canvasHeight, widths) : []);
+  // 高度与位置一起算：窄屏上要多分几行才能把南北关系摆对时，画布会加高。
+  const plan = $derived(width > 0 ? footprintPlan(stops, width, BASE_HEIGHT, widths) : undefined);
+  const canvasHeight = $derived(plan?.height ?? BASE_HEIGHT);
+  const positions = $derived(plan?.positions ?? []);
   const selectedRegion = $derived(stops.find((stop) => stop.key === selected));
   const total = $derived(cities.reduce((sum, city) => sum + city.count, 0));
 
