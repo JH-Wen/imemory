@@ -1,8 +1,8 @@
 // 「足迹」星图的数据与布局（与移动端 lib/imemory/widgets/im_footprint_map.dart 同一套规则）。
 //
 // 数据来自服务端 /imemory/places/footprint：已经按区域聚合（日本按都道府县、中国按地级市、其他国家按地点），
-// 名字已按界面语言本地化。这里只负责摆位置：等距圆柱投影（北上东右）→ 两两推开 → 仍压着的挪到最近空处 →
-// 还不行就整组落到不重叠的格位。每个节点的宽度按名字实际量出来，长名字不再被截断。
+// 名字已按界面语言本地化。这里只负责摆位置：北在上、东在右，任意两地南北 / 东西的先后与真实一致
+// （规则见 footprintPlan）。每个节点的宽度按名字实际量出来，长名字不再被截断。
 
 export type FootprintMember = { city: string; name: string; count: number };
 
@@ -33,15 +33,6 @@ export function nodeWidth(
   return Math.min(140, Math.max(56, label + 3 + number + 14));
 }
 export const NODE_TOP = 12;
-
-/** 画布高度：默认 base；窄屏上长名字多、按最宽的名字排格位都排不下时加高（加到格位够为止），保证布局第 4 步能把节点摆开。 */
-export function footprintHeight(widths: number[], width: number, base: number): number {
-  if (widths.length === 0) {
-    return base;
-  }
-  const columns = Math.max(1, Math.floor((width - 12) / Math.max(...widths)));
-  return Math.max(base, Math.ceil(widths.length / columns) * NODE.height + 6);
-}
 
 /** 超过上限时保留照片多的城市，顺序仍按到访先后。 */
 export function footprintStops(cities: FootprintCity[]): FootprintCity[] {
@@ -76,190 +67,306 @@ export function compactCount(count: number): string {
 
 type Point = { x: number; y: number };
 
-const nodeRect = (at: Point, width: number) => ({
-  left: at.x - width / 2,
-  top: at.y - NODE_TOP,
-  right: at.x + width / 2,
-  bottom: at.y - NODE_TOP + NODE.height,
-});
+/** 纬度 / 经度差小于这个值（度）时不要求南北 / 东西先后：两地几乎同一条纬线 / 经线上，谁先谁后都说得过去。 */
+export const ORDER_TOLERANCE = 0.1;
 
-const overlaps = (a: ReturnType<typeof nodeRect>, b: ReturnType<typeof nodeRect>) =>
-  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-const deflate = (rect: ReturnType<typeof nodeRect>, by: number) => ({
-  left: rect.left + by,
-  top: rect.top + by,
-  right: rect.right - by,
-  bottom: rect.bottom - by,
-});
-
-/** 把城市摆进 width×height 的画布，返回每座城市邮戳的圆心（与 cities 一一对应）。widths 是各节点实际宽度。 */
-export function footprintLayout(cities: FootprintCity[], width: number, height: number, widths?: number[]): Point[] {
-  if (cities.length === 0) {
-    return [];
+/** 0–1 的位置：一半按真实坐标线性缩放，一半按名次均匀铺开。只按坐标，扎堆的城市（关东几个县 + 远处的上海）会挤成一团；只按名次又丢了远近。 */
+function blend(values: number[]): number[] {
+  const low = Math.min(...values);
+  const span = Math.max(...values) - low;
+  const order = values.map((_, i) => i).sort((a, b) => values[a] - values[b]);
+  const ranks: number[] = [];
+  for (let start = 0; start < order.length;) {
+    let end = start;
+    while (end + 1 < order.length && values[order[end + 1]] === values[order[start]]) {
+      end++;
+    }
+    for (let k = start; k <= end; k++) {
+      ranks[order[k]] = (start + end) / 2;
+    }
+    start = end + 1;
   }
-  const w = widths ?? cities.map(() => NODE.width);
-  const widest = Math.max(...w);
-  const leftOf = (i: number) => w[i] / 2 + 6;
-  const rightOf = (i: number) => Math.max(leftOf(i), width - w[i] / 2 - 6);
-  const meanLat = cities.reduce((sum, city) => sum + city.latitude, 0) / cities.length;
-  const squeeze = Math.min(1, Math.max(0.2, Math.abs(Math.cos((meanLat * Math.PI) / 180))));
-  const projected = cities.map((city) => ({ x: city.longitude * squeeze, y: -city.latitude }));
-  const minX = Math.min(...projected.map((p) => p.x));
-  const maxX = Math.max(...projected.map((p) => p.x));
-  const minY = Math.min(...projected.map((p) => p.y));
-  const maxY = Math.max(...projected.map((p) => p.y));
+  return values.map((value, i) => {
+    const linear = span < 1e-9 ? 0.5 : (value - low) / span;
+    const rank = values.length === 1 ? 0.5 : ranks[i] / (values.length - 1);
+    return (linear + rank) / 2;
+  });
+}
 
-  const left = widest / 2 + 6;
-  const right = Math.max(left, width - widest / 2 - 6);
+/** 同一行里两地纬度差至少这么多、彼此又不到 1.5 度远（离得近、南北关系一眼就看得出）时，算「该分行却没分」。 */
+const NEAR_LATITUDE = 0.15;
+/** 「该分行却没分」的罚分上限：正南正北的一对（埼玉与东京）罚满，越偏东西罚得越少。 */
+const SAME_ROW_PENALTY = 3;
+/** 偏离目标行的罚分：按 0–1 的高度算，偏到另一头罚这么多。 */
+const TARGET_WEIGHT = 4;
+/** 比画布本来的行数每多一行的代价：方位明显更对时才值得把画布加高。 */
+const EXTRA_ROW_COST = 2;
+// 搜索步数：每试一种行数最多走 ROW_BUDGET 步，一次布局总共最多 SEARCH_BUDGET 步。正常的足迹五六百步就够；
+// 每种行数各有份额，是为了不让一种注定排不下的行数把预算用光、连后面排得下的行数都试不了。
+const ROW_BUDGET = 1500;
+const SEARCH_BUDGET = 12_000;
+
+type Frame = { width: number; top: number; bottom: number; rows: number };
+
+const frameOf = (width: number, height: number): Frame => {
   const top = NODE_TOP + 4;
   const bottom = Math.max(top, height - (NODE.height - NODE_TOP) - 2);
-  const spanX = maxX - minX;
-  const spanY = maxY - minY;
-  const scale = Math.min(
-    spanX < 1e-9 ? Infinity : (right - left) / spanX,
-    spanY < 1e-9 ? Infinity : (bottom - top) / spanY,
-  );
-  const effective = Number.isFinite(scale) ? scale : 1;
-  const offsetX = left + (right - left - spanX * effective) / 2;
-  const offsetY = top + (bottom - top - spanY * effective) / 2;
-  const positions = projected.map((p) => ({
-    x: offsetX + (p.x - minX) * effective,
-    y: offsetY + (p.y - minY) * effective,
-  }));
-  const clamp = (p: Point, i: number) => ({
-    x: Math.min(rightOf(i), Math.max(leftOf(i), p.x)),
-    y: Math.min(bottom, Math.max(top, p.y)),
-  });
+  return { width, top, bottom, rows: Math.max(1, Math.floor((bottom - top) / NODE.height + 1e-9) + 1) };
+};
 
-  // 2. 两两推开（往重叠少的方向各让一半），最多 160 轮。
-  for (let round = 0; round < 160; round++) {
-    let moved = false;
-    for (let i = 0; i < positions.length; i++) {
-      for (let j = i + 1; j < positions.length; j++) {
-        const dx = positions[j].x - positions[i].x;
-        const dy = positions[j].y - positions[i].y;
-        const pairWidth = (w[i] + w[j]) / 2;
-        const overlapX = pairWidth - Math.abs(dx);
-        const overlapY = NODE.height - Math.abs(dy);
-        if (overlapX <= 0 || overlapY <= 0) {
-          continue;
-        }
-        moved = true;
-        if (overlapX / pairWidth < overlapY / NODE.height) {
-          const sign = dx > 0 || (dx === 0 && j % 2 === 0) ? 1 : -1;
-          positions[i].x -= (sign * overlapX) / 2;
-          positions[j].x += (sign * overlapX) / 2;
-        } else {
-          const sign = dy > 0 || (dy === 0 && j % 2 === 0) ? 1 : -1;
-          positions[i].y -= (sign * overlapY) / 2;
-          positions[j].y += (sign * overlapY) / 2;
-        }
+// 给定一部分城市（members）的行号，按经度顺序排横坐标：同一行的互不重叠，不同行但经度差够大的东边那座在右；
+// 在这些约束下尽量贴近目标 tx。排不下时返回 null。
+function placeColumns(
+  cities: FootprintCity[],
+  w: number[],
+  rows: number[],
+  members: number[],
+  tx: number[],
+  width: number,
+): number[] | null {
+  const order = [...members].sort((a, b) => cities[a].longitude - cities[b].longitude || a - b);
+  const gap = (i: number, j: number) => {
+    if (rows[i] === rows[j]) {
+      return (w[i] + w[j]) / 2;
+    }
+    return cities[j].longitude - cities[i].longitude >= ORDER_TOLERANCE ? 1 : -Infinity;
+  };
+  const m = order.length;
+  const lo: number[] = [];
+  for (let k = 0; k < m; k++) {
+    let value = w[order[k]] / 2 + 6;
+    for (let p = 0; p < k; p++) {
+      value = Math.max(value, lo[p] + gap(order[p], order[k]));
+    }
+    lo[k] = value;
+  }
+  const hi: number[] = [];
+  for (let k = m - 1; k >= 0; k--) {
+    let value = width - w[order[k]] / 2 - 6;
+    for (let q = k + 1; q < m; q++) {
+      value = Math.min(value, hi[q] - gap(order[k], order[q]));
+    }
+    if (value < lo[k] - 1e-6) {
+      return null;
+    }
+    hi[k] = value;
+  }
+  const x: number[] = [];
+  const placed: number[] = [];
+  for (let k = 0; k < m; k++) {
+    let floor = lo[k];
+    for (let p = 0; p < k; p++) {
+      floor = Math.max(floor, placed[p] + gap(order[p], order[k]));
+    }
+    placed[k] = Math.min(hi[k], Math.max(floor, tx[order[k]]));
+    x[order[k]] = placed[k];
+  }
+  return x;
+}
+
+// 在 rows 行里给每座城市挑一行：明显偏北的城市不能在更低的行，每行排得下（placeColumns），
+// 代价是离目标行（ty）的距离平方，加上邻近两地南北差得多却挤在同一行的罚分。分支定界，找不到返回 null。
+function planRows(
+  cities: FootprintCity[],
+  w: number[],
+  tx: number[],
+  ty: number[],
+  width: number,
+  rows: number,
+  budget: { steps: number },
+) {
+  const n = cities.length;
+  const order = cities
+    .map((_, i) => i)
+    .sort((a, b) => cities[b].latitude - cities[a].latitude || cities[a].longitude - cities[b].longitude || a - b);
+  const assigned = Array.from({ length: n }, () => -1);
+  const used = Array.from({ length: rows }, () => 0);
+  let best: number[] | null = null;
+  let bestCost = Infinity;
+
+  const visit = (k: number, cost: number) => {
+    if (--budget.steps < 0 || cost >= bestCost) {
+      return;
+    }
+    if (k === n) {
+      best = [...assigned];
+      bestCost = cost;
+      return;
+    }
+    const i = order[k];
+    let floor = 0;
+    for (const j of order.slice(0, k)) {
+      if (cities[j].latitude - cities[i].latitude >= ORDER_TOLERANCE) {
+        floor = Math.max(floor, assigned[j]);
       }
     }
-    for (let i = 0; i < positions.length; i++) {
-      positions[i] = clamp(positions[i], i);
+    const target = ty[i] * (rows - 1);
+    const choices = Array.from({ length: rows - floor }, (_, r) => r + floor).sort(
+      (a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b,
+    );
+    const away = (r: number) => (rows === 1 ? 0 : TARGET_WEIGHT * (r / (rows - 1) - ty[i]) ** 2);
+    for (const r of choices) {
+      if (used[r] + w[i] > width - 12) {
+        continue;
+      }
+      let penalty = 0;
+      for (const j of order.slice(0, k)) {
+        if (assigned[j] === r) {
+          penalty += sameRowPenalty(cities[i], cities[j]);
+        }
+      }
+      assigned[i] = r;
+      if (placeColumns(cities, w, assigned, order.slice(0, k + 1), tx, width)) {
+        used[r] += w[i];
+        visit(k + 1, cost + away(r) + penalty);
+        used[r] -= w[i];
+      }
+      assigned[i] = -1;
     }
-    if (!moved) {
+  };
+  visit(0, 0);
+  return best ? { plan: best as number[], cost: bestCost } : null;
+}
+
+const sameRowPenalty = (a: FootprintCity, b: FootprintCity) => {
+  const dLat = Math.abs(a.latitude - b.latitude);
+  const dLon = Math.abs(a.longitude - b.longitude) * Math.cos((((a.latitude + b.latitude) / 2) * Math.PI) / 180);
+  if (dLat < NEAR_LATITUDE || Math.hypot(dLat, dLon) >= 1.5) {
+    return 0;
+  }
+  return (SAME_ROW_PENALTY * dLat) / (dLat + dLon);
+};
+
+/** 目标位置：横向按经度、纵向按纬度各自 blend 到 0–1。 */
+const targetsOf = (cities: FootprintCity[], w: number[], width: number) => {
+  const widest = Math.max(...w);
+  const left = widest / 2 + 6;
+  const right = Math.max(left, width - widest / 2 - 6);
+  return {
+    tx: blend(cities.map((city) => city.longitude)).map((u) => left + u * (right - left)),
+    ty: blend(cities.map((city) => -city.latitude)),
+  };
+};
+
+// 定行数并给每座城市挑行：从画布放得下的行数（不够就加到刚好可行）起，再试多一两行，按「行内代价 + 多出的行」
+// 取最小的。结果只取决于宽度和默认高度 base，所以高度和位置要一起算（footprintPlan）。
+function solve(cities: FootprintCity[], w: number[], width: number, base: number) {
+  const { tx, ty } = targetsOf(cities, w, width);
+  const baseRows = frameOf(width, base).rows;
+  let left = SEARCH_BUDGET;
+  // 一行最多放得下几座：最窄的几个标签挨着排。行数 × 这个数都装不下所有城市的，不用搜就知道无解。
+  const perRow = Math.max(1, fitInRow(w, width));
+  const attempt = (rows: number) => {
+    if (rows * perRow < cities.length || left <= 0) {
+      return null;
+    }
+    const budget = { steps: Math.min(ROW_BUDGET, left) };
+    const start = budget.steps;
+    const result = planRows(cities, w, tx, ty, width, rows, budget);
+    left -= start - Math.max(0, budget.steps);
+    return result;
+  };
+  let first = baseRows;
+  let found = attempt(first);
+  while (!found && first < cities.length) {
+    first++;
+    found = attempt(first);
+  }
+  let best = { rows: first, plan: found?.plan ?? stair(cities), total: Infinity };
+  if (found) {
+    best.total = found.cost + EXTRA_ROW_COST * (first - baseRows);
+  }
+  for (let rows = first + 1; rows <= Math.min(cities.length, first + 2); rows++) {
+    const option = attempt(rows);
+    const total = option ? option.cost + EXTRA_ROW_COST * (rows - baseRows) : Infinity;
+    if (total < best.total) {
+      best = { rows, plan: option!.plan, total };
+    }
+  }
+  return { rows: best.rows, plan: best.plan, tx };
+}
+
+const fitInRow = (w: number[], width: number) => {
+  let used = 0;
+  let count = 0;
+  for (const value of [...w].sort((a, b) => a - b)) {
+    if (used + value > width - 12) {
       break;
     }
+    used += value;
+    count++;
   }
+  return count;
+};
 
-  // 3. 还压着的按顺序挪到最近的空处（每隔 6px 一个候选点）。
-  const lattice: Point[] = [];
-  for (let y = top; y <= bottom; y += 6) {
-    for (let x = 6; x <= width - 6; x += 6) {
-      lattice.push({ x, y });
-    }
+// 一城一行、按纬度从北到南：只在搜索步数用完、或怎么排都排不下时兜底。
+const stair = (cities: FootprintCity[]) => {
+  const order = cities.map((_, i) => i).sort((a, b) => cities[b].latitude - cities[a].latitude || a - b);
+  const rows: number[] = [];
+  for (const [r, i] of order.entries()) {
+    rows[i] = r;
   }
-  const taken: ReturnType<typeof nodeRect>[] = [];
-  const free = (at: Point, i: number) =>
-    at.x >= leftOf(i) &&
-    at.x <= rightOf(i) &&
-    taken.every((other) => !overlaps(other, deflate(nodeRect(at, w[i]), 0.5)));
-  let crowded = false;
+  return rows;
+};
+
+// 星图的高度与每座城市邮戳的圆心（与 cities 一一对应）。widths 是各节点实际宽度，base 是默认高度。
+//
+// 方位要对：北在上、东在右，任意两地南北 / 东西的先后与真实一致（差得很少的除外，见 ORDER_TOLERANCE），
+// 而且互不重叠。画布按节点高度分成几行：先给每座城市挑一行（planRows），再在行里按经度排横坐标
+// （placeColumns）。行数不够时把画布加高，每多一行加一个节点高。
+export function footprintPlan(
+  cities: FootprintCity[],
+  width: number,
+  base: number,
+  widths?: number[],
+): { height: number; positions: Point[]; widths: number[] } {
+  if (cities.length === 0) {
+    return { height: base, positions: [], widths: [] };
+  }
+  // 比画布（减去两侧留白）还宽的标签收窄到画布宽：布局和渲染都用这个宽度（返回的 widths），名字过长时由渲染截断
+  const w = (widths ?? cities.map(() => NODE.width)).map((value) => Math.min(value, Math.max(1, width - 12)));
+  const { rows, plan, tx } = solve(cities, w, width, base);
+  const height = rows <= frameOf(width, base).rows ? base : rows * NODE.height + 6;
+  const frame = frameOf(width, height);
+  const step = rows === 1 ? 0 : (frame.bottom - frame.top) / (rows - 1);
+  // 画布窄到标签挤不开时（比两个标签还窄）先后关系放不下，各自按目标位置夹在画布里（标签已收窄到放得下）
+  const xs =
+    placeColumns(
+      cities,
+      w,
+      plan,
+      cities.map((_, i) => i),
+      tx,
+      width,
+    ) ?? tx.map((x, i) => Math.min(Math.max(w[i] / 2 + 6, width - w[i] / 2 - 6), Math.max(w[i] / 2 + 6, x)));
+  return {
+    height,
+    widths: w,
+    positions: cities.map((_, i) => ({
+      x: xs[i],
+      y: rows === 1 ? (frame.top + frame.bottom) / 2 : frame.top + plan[i] * step,
+    })),
+  };
+}
+
+/** 互不重叠，且南北 / 东西的先后与真实一致（差得很少的不计）。测试用。 */
+export function footprintSound(cities: FootprintCity[], positions: Point[], widths: number[]): boolean {
   for (let i = 0; i < positions.length; i++) {
-    if (!free(positions[i], i)) {
-      let nearest: Point | undefined;
-      let best = Infinity;
-      for (const at of lattice) {
-        const distance = (at.x - positions[i].x) ** 2 + (at.y - positions[i].y) ** 2;
-        if (!(distance < best && free(at, i))) {
-          continue;
-        }
-
-        nearest = at;
-        best = distance;
+    for (let j = i + 1; j < positions.length; j++) {
+      const dx = positions[j].x - positions[i].x;
+      const dy = positions[j].y - positions[i].y;
+      if (Math.abs(dx) < (widths[i] + widths[j]) / 2 - 0.5 && Math.abs(dy) < NODE.height - 0.5) {
+        return false;
       }
-      if (nearest) {
-        positions[i] = nearest;
-      } else {
-        crowded = true;
+      const dLat = cities[i].latitude - cities[j].latitude;
+      const dLon = cities[j].longitude - cities[i].longitude;
+      if ((dLat >= ORDER_TOLERANCE && dy < 0) || (dLat <= -ORDER_TOLERANCE && dy > 0)) {
+        return false;
+      }
+      if ((dLon >= ORDER_TOLERANCE && dx <= 0) || (dLon <= -ORDER_TOLERANCE && dx >= 0)) {
+        return false;
       }
     }
-    taken.push(nodeRect(positions[i], w[i]));
   }
-  if (!crowded) {
-    return positions;
-  }
-
-  // 4. 空处被切碎时整组落进不重叠的格位（格距不小于一块邮戳），按投影位置从上到下依次找最近的空格。
-  const columns = Math.max(1, Math.floor((right - left) / widest) + 1);
-  const rows = Math.max(1, Math.floor((bottom - top) / NODE.height) + 1);
-  const order = positions
-    .map((_, i) => i)
-    .sort((a, b) => projected[a].y - projected[b].y || projected[a].x - projected[b].x);
-  if (columns * rows < positions.length) {
-    // 5. 格位不够（调用方没有按 footprintHeight 加高画布）时，按各自宽度一行一行排、每行居中，至少不压在一起。
-    const lines: number[][] = [[]];
-    let used = 0;
-    for (const i of order) {
-      if (lines.at(-1)!.length > 0 && used + w[i] > width - 12) {
-        lines.push([]);
-        used = 0;
-      }
-      lines.at(-1)!.push(i);
-      used += w[i];
-    }
-    const flowed = [...positions];
-    for (const [r, line] of lines.entries()) {
-      const lineWidth = line.reduce((sum, i) => sum + w[i], 0);
-      let x = Math.max(6, (width - lineWidth) / 2);
-      for (const i of line) {
-        flowed[i] = { x: x + w[i] / 2, y: top + r * NODE.height };
-        x += w[i];
-      }
-    }
-    return flowed;
-  }
-  const slots: Point[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < columns; c++) {
-      slots.push({
-        x: columns === 1 ? (left + right) / 2 : left + ((right - left) * c) / (columns - 1),
-        y: rows === 1 ? (top + bottom) / 2 : top + ((bottom - top) * r) / (rows - 1),
-      });
-    }
-  }
-  const usedSlots = new Set<number>();
-  const snapped = [...positions];
-  for (const i of order) {
-    let bestSlot = -1;
-    let best = Infinity;
-    for (const [k, slot] of slots.entries()) {
-      if (usedSlots.has(k)) {
-        continue;
-      }
-      const distance = (slot.x - positions[i].x) ** 2 + (slot.y - positions[i].y) ** 2;
-      if (!(distance < best)) {
-        continue;
-      }
-
-      best = distance;
-      bestSlot = k;
-    }
-    usedSlots.add(bestSlot);
-    snapped[i] = slots[bestSlot];
-  }
-  return snapped;
+  return true;
 }

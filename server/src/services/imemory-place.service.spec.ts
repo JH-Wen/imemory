@@ -111,8 +111,8 @@ describe('buildImemoryFootprint', () => {
 
     expect(result.regions.map((r) => r.key)).toEqual(['JP.40']);
     expect(result.places).toEqual([
-      { city: 'Nanxi', name: '南溪' },
-      { city: 'Tokyo', name: '东京' },
+      { city: 'Nanxi', name: '南溪', regionKey: 'CN.32.5115', regionName: '宜宾' },
+      { city: 'Tokyo', name: '东京', regionKey: 'JP.40', regionName: '东京都' },
     ]);
   });
 
@@ -149,7 +149,7 @@ describe('buildImemoryFootprint', () => {
     const result = buildImemoryFootprint('me', clusters, matches, zh, 'zh');
 
     expect(result.regions[0].places).toEqual([{ city: 'Minato', name: '港区', count: 3 }]);
-    expect(result.places).toEqual([{ city: 'Minato', name: '湊' }]);
+    expect(result.places).toEqual([{ city: 'Minato', name: '湊', regionKey: 'JP.43', regionName: 'Wakayama' }]);
   });
 
   it('names a place in the list by the translation with the most photos in total', () => {
@@ -167,14 +167,51 @@ describe('buildImemoryFootprint', () => {
 
     const result = buildImemoryFootprint('me', clusters, matches, zh, 'zh');
 
-    expect(result.places).toEqual([{ city: 'Same', name: '甲' }]);
+    expect(result.places).toEqual([{ city: 'Same', name: '甲', regionKey: 'JP.40', regionName: 'Tokyo' }]);
     expect(result.regions[0].places).toEqual([{ city: 'Same', name: '甲', count: 12 }]);
+  });
+
+  it('takes the list name from the region it is grouped into, even when the counts tie', () => {
+    // 回归：译名与区域曾分别计票、平票时各按自己的顺序挑，东京的译名配上了爱知的区域。
+    const tie = { zh: { 'JP.01': '爱知县', 'JP.40': '东京都', '41': 'Alpha', '42': 'Beta' }, ja: {} };
+    const clusters = [cluster({ city: 'Same', count: 5 }), cluster({ city: 'Same', count: 5, state: 'Aichi' })];
+    const matches = new Map([
+      [0, place({ index: 0, id: 41 })],
+      [1, place({ index: 1, id: 42, admin1Code: '01', admin1Name: 'Aichi' })],
+    ]);
+
+    const { places } = buildImemoryFootprint('me', clusters, matches, tie, 'zh');
+
+    expect(places).toEqual([{ city: 'Same', name: 'Beta', regionKey: 'JP.01', regionName: '爱知县' }]);
   });
 
   it('keeps original names for unsupported languages', () => {
     const result = buildImemoryFootprint('me', [cluster({})], new Map([[0, place({})]]), names, null);
     expect(result.regions[0].name).toBe('Tokyo');
-    expect(result.places).toEqual([{ city: 'Tokyo', name: 'Tokyo' }]);
+    expect(result.places).toEqual([{ city: 'Tokyo', name: 'Tokyo', regionKey: 'JP.40', regionName: 'Tokyo' }]);
+  });
+
+  it('groups the places list by region, falling back to the city itself without a match', () => {
+    const clusters = [
+      cluster({ city: 'Minato', count: 3 }),
+      cluster({ city: 'Kanda', count: 2 }),
+      cluster({ ownerId: 'partner', city: 'Paris', state: 'Ile-de-France', country: 'France', count: 4 }),
+      cluster({ city: 'Atlantis', state: null, country: null, count: 1 }),
+    ];
+    const matches = new Map([
+      [0, place({ index: 0, id: 1 })],
+      [1, place({ index: 1, id: 2 })],
+      [2, place({ index: 2, id: 2_988_507, countryCode: 'FR', admin1Code: '11', admin1Name: 'Ile-de-France' })],
+    ]);
+
+    const { places } = buildImemoryFootprint('me', clusters, matches, names, 'zh');
+
+    expect(places.map((p) => [p.city, p.regionKey, p.regionName])).toEqual([
+      ['Atlantis', 'city:Atlantis', 'Atlantis'],
+      ['Kanda', 'JP.40', '东京都'],
+      ['Minato', 'JP.40', '东京都'],
+      ['Paris', 'place:2988507', '巴黎'],
+    ]);
   });
 
   it('orders regions by their first visit', () => {
@@ -213,6 +250,6 @@ describe(ImemoryPlaceService.name, () => {
 
     expect(mocks.map.getImemoryPlaceClusters).toHaveBeenCalledWith([auth.user.id, partner.sharedById]);
     expect(result.regions[0]).toMatchObject({ key: 'JP.40', name: '東京都', count: 10 });
-    expect(result.places).toEqual([{ city: 'Tokyo', name: '東京' }]);
+    expect(result.places).toEqual([{ city: 'Tokyo', name: '東京', regionKey: 'JP.40', regionName: '東京都' }]);
   });
 });

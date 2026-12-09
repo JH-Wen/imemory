@@ -6,6 +6,7 @@ import 'package:immich_mobile/domain/models/asset/base_asset.model.dart';
 import 'package:immich_mobile/providers/api.provider.dart';
 import 'package:immich_mobile/providers/infrastructure/db.provider.dart';
 import 'package:immich_mobile/providers/user.provider.dart';
+import 'package:openapi/api.dart' show ImemoryFootprintResponseDto;
 
 /// 足迹上的一个区域。日本是都道府县、中国是地级市、其他国家是地点本身（服务端聚合，见
 /// server/src/services/imemory-place.service.ts）；离线退回本地数据时，每个城市各自是一个区域。
@@ -47,15 +48,27 @@ class ImFootprintMember {
   final int count;
 }
 
+/// 地点列表里一个城市所属的区域（日本的都道府县、中国的地级市，其他国家是地点本身）。
+@immutable
+class ImPlaceRegion {
+  const ImPlaceRegion({required this.key, required this.name});
+
+  final String key;
+  final String name;
+}
+
 /// 足迹与地点显示名。
 @immutable
 class ImFootprintData {
-  const ImFootprintData({this.regions = const [], this.placeNames = const {}});
+  const ImFootprintData({this.regions = const [], this.placeNames = const {}, this.placeRegions = const {}});
 
   final List<ImFootprintCity> regions;
 
   /// 照片里记录的城市名 → 显示名（地点列表用）；离线时为空，列表显示原名。
   final Map<String, String> placeNames;
+
+  /// 照片里记录的城市名 → 所属区域（地点列表按它分组）；离线时为空，列表不分组。
+  final Map<String, ImPlaceRegion> placeRegions;
 }
 
 /// 足迹：优先用服务端按区域聚合、本地化过的结果；取不到（离线、旧服务端）时退回本机同步库，
@@ -68,6 +81,7 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
   try {
     final dto = await ref.read(apiServiceProvider).mapApi.getFootprint(language: language);
     if (dto != null) {
+      final labels = imPlaceLabelsOf(dto);
       return ImFootprintData(
         regions: [
           for (final region in dto.regions)
@@ -84,7 +98,8 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
               ],
             ),
         ],
-        placeNames: {for (final place in dto.places) place.city: place.name},
+        placeNames: labels.names,
+        placeRegions: labels.regions,
       );
     }
   } catch (_) {
@@ -92,6 +107,38 @@ final imFootprintProvider = FutureProvider.autoDispose.family<ImFootprintData, S
   }
   return ImFootprintData(regions: local);
 });
+
+/// 地点墙每个城市的显示名和所属区域。地点墙只放本人的照片，所以先按足迹（只算本人）里各区域的成员定：
+/// 同一原名落在几个区域时取张数最多的（平票取区域 key 小的，与服务端、网页端一致），名字也用那个成员的译名。
+/// 不能直接用 places[]——它把时间线伙伴的照片也算进去了，伙伴在和歌山拍的 50 张 Minato 会把本人东京的
+/// Minato 拉到和歌山、名字也变成「湊」。足迹里没有的城市才退回 places[]；旧服务端不给区域时 regions 为空。
+@visibleForTesting
+({Map<String, String> names, Map<String, ImPlaceRegion> regions}) imPlaceLabelsOf(ImemoryFootprintResponseDto dto) {
+  final names = <String, String>{};
+  final regions = <String, ImPlaceRegion>{};
+  for (final place in dto.places) {
+    names[place.city] = place.name;
+    final key = place.regionKey.orElse(null);
+    final name = place.regionName.orElse(null);
+    if (key != null && name != null) {
+      regions[place.city] = ImPlaceRegion(key: key, name: name);
+    }
+  }
+  final best = <String, (int, String)>{};
+  for (final region in dto.regions) {
+    for (final member in region.places) {
+      final current = best[member.city];
+      if (current != null &&
+          !(member.count > current.$1 || (member.count == current.$1 && region.key.compareTo(current.$2) < 0))) {
+        continue;
+      }
+      best[member.city] = (member.count, region.key);
+      names[member.city] = member.name;
+      regions[member.city] = ImPlaceRegion(key: region.key, name: region.name);
+    }
+  }
+  return (names: names, regions: regions);
+}
 
 final _localFootprintProvider = StreamProvider.autoDispose<List<ImFootprintCity>>((ref) {
   final userId = ref.watch(currentUserProvider.select((user) => user?.id));

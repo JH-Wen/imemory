@@ -345,15 +345,20 @@ void main() {
   });
 
   List<ImPlace> places() => [
-    for (final (name, photo) in [
-      ('京都', 'forest'),
-      ('冲绳', 'seaside'),
-      ('北海道', 'lake'),
-      ('上海', 'coffee'),
-      ('杭州', 'flowers'),
-      ('大阪', 'picnic'),
+    for (final (name, photo, region) in [
+      ('港区', 'coffee', '东京都'),
+      ('会津若松', 'lake', '福岛县'),
+      ('新宿区', 'flowers', '东京都'),
+      ('喜多方', 'forest', '福岛县'),
+      ('涩谷区', 'picnic', '东京都'),
+      ('横滨', 'seaside', '神奈川县'),
+      ('上海', 'coffee', '上海市'),
     ])
-      ImPlace(name: name, cover: samplePhoto(photo)),
+      ImPlace(
+        name: name,
+        cover: samplePhoto(photo),
+        region: ImPlaceRegion(key: region, name: region),
+      ),
   ];
 
   List<ImFootprintCity> footprint() => [

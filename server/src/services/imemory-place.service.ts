@@ -89,6 +89,31 @@ const topName = ({ names }: NameTally) => {
   return best;
 };
 
+// 一个原名在各区域里的照片数与译名（同名的几个地点可能属于不同区域、译名也不同）。地点列表先取照片最多的区域，
+// 再取这个区域里照片最多的译名，区域和译名一定出自同一批地点，不会把东京的译名配上爱知的区域。
+type RegionTally = Map<string, { name: string; tally: NameTally }>;
+
+const tallyRegion = (into: Map<string, RegionTally>, city: string, region: Region, display: string, count: number) => {
+  const regions = into.get(city) ?? new Map<string, { name: string; tally: NameTally }>();
+  const entry = regions.get(region.key) ?? { name: region.name, tally: { count: 0, names: new Map<string, number>() } };
+  entry.tally.count += count;
+  entry.tally.names.set(display, (entry.tally.names.get(display) ?? 0) + count);
+  regions.set(region.key, entry);
+  into.set(city, regions);
+};
+
+const topRegion = (regions: RegionTally) => {
+  let best: { key: string; name: string; tally: NameTally } | undefined;
+  for (const [key, { name, tally: counted }] of regions) {
+    if (best && !(counted.count > best.tally.count || (counted.count === best.tally.count && key < best.key))) {
+      continue;
+    }
+
+    best = { key, name, tally: counted };
+  }
+  return best!;
+};
+
 // 把「本人的」城市汇总聚合成足迹区域，再给地点列表里的每个城市（含时间线伙伴的）一个显示名。
 // 纯函数，便于单元测试。
 export const buildImemoryFootprint = (
@@ -112,17 +137,18 @@ export const buildImemoryFootprint = (
   >();
   // 同一个城市名可能对应多个地点（港区的 Minato 与和歌山的 Minato）。地点列表按原名分组，用照片总数最多的那个译名；
   // 足迹区域里的成员各用自己匹配到的译名（区域本身已经按匹配结果分开）。
-  const listNames = new Map<string, NameTally>();
+  // 地点列表还按区域分组（同一个都道府县 / 地级市的放在一起），区域的规则与足迹一致、也含伙伴的城市。
+  const listRegions = new Map<string, RegionTally>();
 
   for (const [index, cluster] of clusters.entries()) {
     const place = matches.get(index);
     const display = cityName(cluster.city, place, names);
-    tally(listNames, cluster.city, display, cluster.count);
+    const region = imemoryRegionOf(cluster.city, place, names);
+    tallyRegion(listRegions, cluster.city, region, display, cluster.count);
     if (cluster.ownerId !== ownerId) {
       continue;
     }
 
-    const region = imemoryRegionOf(cluster.city, place, names);
     const entry = regions.get(region.key) ?? {
       name: region.name,
       latSum: 0,
@@ -155,8 +181,11 @@ export const buildImemoryFootprint = (
     }))
     .sort((a, b) => a.firstSeen.localeCompare(b.firstSeen) || a.key.localeCompare(b.key));
 
-  const places: ImemoryPlaceNameDto[] = [...listNames]
-    .map(([city, tallied]) => ({ city, name: topName(tallied) }))
+  const places: ImemoryPlaceNameDto[] = [...listRegions]
+    .map(([city, regionsOfCity]) => {
+      const region = topRegion(regionsOfCity);
+      return { city, name: topName(region.tally), regionKey: region.key, regionName: region.name };
+    })
     .sort((a, b) => a.city.localeCompare(b.city));
 
   return { regions: result, places };

@@ -23276,6 +23276,14 @@
           "name": {
             "description": "Localized display name",
             "type": "string"
+          },
+          "regionKey": {
+            "description": "Key of the region this city belongs to (same keys as regions[].key), for grouping the places list",
+            "type": "string"
+          },
+          "regionName": {
+            "description": "Localized name of that region",
+            "type": "string"
           }
         },
         "required": [
