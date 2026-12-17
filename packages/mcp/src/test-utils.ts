@@ -40,8 +40,17 @@ export class FakeImmich {
     const path = url.pathname.replace(/^\/api/, '');
     let body: unknown;
     let form: FormData | undefined;
+    const contentType = new Headers(init?.headers).get('content-type') ?? '';
     if (init?.body instanceof FormData) {
       form = init.body;
+    } else if (init?.body instanceof ReadableStream && contentType.startsWith('multipart/form-data')) {
+      // 上传是自己拼的流式 multipart：按真实服务端的方式解析，顺带校验 Content-Length 与实际长度一致
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      const declared = new Headers(init.headers).get('content-length');
+      if (declared !== null && Number(declared) !== bytes.byteLength) {
+        throw new TypeError(`content-length ${declared} does not match the ${bytes.byteLength}-byte body`);
+      }
+      form = await new Response(bytes, { headers: { 'content-type': contentType } }).formData();
     } else if (typeof init?.body === 'string') {
       body = JSON.parse(init.body);
     }
