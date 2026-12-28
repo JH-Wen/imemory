@@ -88,7 +88,7 @@ describe(PasskeyService.name, () => {
       await expect(sut.startRegistration(factory.auth({ user, session: {} }), headers)).resolves.toEqual(
         expect.objectContaining({
           challenge: expect.any(String),
-          rp: { id: 'immich.example', name: 'Immich' },
+          rp: { id: 'immich.example', name: 'iMemory' },
           user: expect.objectContaining({ name: user.email, displayName: user.name }),
           excludeCredentials: [],
           authenticatorSelection: expect.objectContaining({ residentKey: 'required', userVerification: 'required' }),
