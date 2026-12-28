@@ -1,3 +1,4 @@
+import ffmpeg from 'fluent-ffmpeg';
 import { mkdtempDisposableSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -156,6 +157,20 @@ describe(MediaRepository.name, () => {
         size: { width: 2160, height: 3840 },
         cicp: [1, 1, 0, 1],
       });
+    });
+
+    it('takes the frame of an ffmpeg that exits long after its output closes', async () => {
+      using dir = mkdtempDisposableSync(join(tmpdir(), 'media-repository-'));
+      const lateExit = join(dir.path, 'ffmpeg');
+      const script = ['#!/bin/sh', 'ffmpeg "$@"', 'status=$?', 'exec 1>&-', 'sleep 0.5', 'exit $status', ''];
+      await writeFile(lateExit, script.join('\n'), { mode: 0o755 });
+
+      ffmpeg.setFfmpegPath(lateExit);
+      try {
+        await expect(frameOf('videos/waterfall.mp4')).resolves.toMatchObject({ size: { width: 2160, height: 3840 } });
+      } finally {
+        ffmpeg.setFfmpegPath('ffmpeg');
+      }
     });
   });
 
