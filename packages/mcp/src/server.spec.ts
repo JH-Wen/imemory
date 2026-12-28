@@ -300,7 +300,11 @@ describe('organize', () => {
     const fake = new FakeImmich().on('PATCH', /^\/assets$/, () => {});
     const { call, close } = await connect(testConfig(), fake);
     await call('update_assets', { ids: [UUID(1)], archived: true, rating: null });
-    expect(fake.callsTo('PATCH', /^\/assets$/)[0].body).toEqual({ ids: [UUID(1)], visibility: 'archive', rating: null });
+    expect(fake.callsTo('PATCH', /^\/assets$/)[0].body).toEqual({
+      ids: [UUID(1)],
+      visibility: 'archive',
+      rating: null,
+    });
     await close();
   });
 });
