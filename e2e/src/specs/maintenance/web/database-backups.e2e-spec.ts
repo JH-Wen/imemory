@@ -91,7 +91,7 @@ test.describe('Database Backups', () => {
     } catch {
       // when chained with the rest of the tests
       // this navigation may fail..? not sure why...
-      await page.goto('/maintenance');
+      await page.goto('/maintenance?continue=%2F');
       await page.waitForURL('/maintenance**');
     }
 
