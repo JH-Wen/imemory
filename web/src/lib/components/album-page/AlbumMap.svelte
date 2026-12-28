@@ -46,7 +46,7 @@
 </script>
 
 {#if trigger}
-  {@render trigger(onClick)}
+  {@render trigger(() => void onClick())}
 {:else}
   <IconButton
     variant="ghost"

@@ -1,6 +1,9 @@
 import { withImBrand } from './brand.ts';
 
-const load = async (messages: object) => (await withImBrand(() => Promise.resolve({ default: messages }))()).default;
+const load = async (messages: object) => {
+  const { default: renamed } = await withImBrand(() => Promise.resolve({ default: messages }))();
+  return renamed;
+};
 
 describe('withImBrand', () => {
   it('renames the product in nested messages', async () => {

@@ -177,7 +177,7 @@ test('shows an error when favoriting fails', async ({ data, router, render, sett
 
   expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: person.id }, body: { isFavorite: true } });
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  await expect.element(app.toast('Server error\n(Immich Server Error)')).toBeVisible();
+  await expect.element(app.toast('Server error\n(iMemory Server Error)')).toBeVisible();
   await expect.element(app.toast('added_to_favorites')).not.toBeInTheDocument();
 });
 
