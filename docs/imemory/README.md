@@ -84,7 +84,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/components/shared-components/settings/SettingAccordion.svelte` | 手风琴改为纸卡 + 图标芯片（`@mdi/js` → `ImGlyph` 映射，未知图标仍用上游 `Icon`） | 设置页统一，且不新增依赖 | 保留映射表；上游新增分区图标时补一行 |
 | `web/src/lib/components/asset-viewer/AssetViewer.svelte`、`AssetViewerNavBar.svelte` | 查看器底色改 `--im-viewer`；详情面板纸面化；关闭详情时左下显示日期 / 类型 / 分辨率胶囊；顶栏加渐隐遮罩 | 查看器是最高频页面 | 保留胶囊与类名；上游重排查看器时在新结构里补 |
 | `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 86 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
-| `web/test/common/handlers.ts` | `getMyCalendarHeatmap` 按 mock 照片逐日统计（上游返回空序列） | 首页「本周」脉冲与截图测试需要；v4 起其余 handler 上游已自带 | 保留这一个 handler |
+| `web/test/common/handlers.ts` | `getMyCalendarHeatmap` 按 mock 照片逐日统计（上游返回空序列）；新增 `getFootprint`（空足迹） | 首页「本周」脉冲、地点页足迹与截图测试需要；v4 起其余 handler 上游已自带 | 保留这两个 handler |
 | `web/src/routes/auth/onboarding/+page.svelte`、`auth/change-password/+page.ts`、`auth/pin-prompt/+page.svelte` | 完成 / 取消后的落点从 `/photos` 改为 `/home` | 新首页 | 保留落点 |
 | `web/src/routes/(user)/tags/.../+page.svelte` | 父标签有照片时，子标签树改为正文里的可展开「浏览」块 | 不再有常驻侧栏后，父标签的子标签仍需可达 | 保留 details 块；上游若重排该页，在时间线上方补同样的入口 |
 | `web/src/routes/(user)/albums/page.spec.ts` | 侧栏断言改为抽屉菜单断言 | 侧栏已移除 | 保留菜单断言；上游改页面结构时同步 |
@@ -96,7 +96,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `e2e/src/specs/web/auth.e2e-spec.ts`、`maintenance/web/database-backups.e2e-spec.ts`、`maintenance/web/futo-backups.e2e-spec.ts` | 登录 / 引导 / 恢复备份后的落点 `/photos` → `/home`，登录页标题断言改为 `iMemory` | 跟随新首页 | 保留新落点 |
 | `e2e/src/specs/maintenance/web/futo-backups.e2e-spec.ts` | 「从备份恢复」后等待跳到 `/maintenance` 加 15 秒超时 | 测试先给页面设了登录 cookie 再清库，页面的 websocket 带着失效 token 去连，在服务器重启前会被 API 踢掉，被踢掉的 socket 不会自动重连，页面停在「Server is restarting」。原来的 `waitForURL` 没有超时（配置里没有 `navigationTimeout`），会一直等到用例 120 秒超时，`catch` 里直接打开 `/maintenance` 的兜底执行不到，服务器就一直留在维护模式，后面的维护用例 `signUpAdmin` 全部 404 | 上游改了这段就以上游为准，否则保留超时 |
 | `server/src/schema/migrations/1796376249454-KeepClipModelForExistingInstances.ts` | 迁移写入的模型名 `ViT-B-32__openai` → 我们的默认模型 | 上游 v4 换默认模型时，用这个迁移把没显式配置过模型的老库钉在旧默认值上。我们的旧默认值不是它：照搬会让 NAS 悄悄切到只懂英文的模型，已有向量也对不上 | 保留；上线执行过之后就不要再改它的内容。以后上游再出现同类「保留旧默认值」的迁移，一样要检查 |
-| `web/test/unit/app.ts`、`web/src/routes/auth/{login,change-password,pin-prompt}/page.spec.ts`、`web/test/medium/specs/auth/login.spec.ts` | 落点断言 `/photos` → `/home`；队列详情的标题断言限定在 `main` 内 | 跟随新首页；新外壳的页头也有一个同名标题 | 保留 |
+| `web/test/unit/app.ts`、`web/src/routes/auth/{login,change-password,pin-prompt,onboarding}/page.spec.ts`、`web/src/routes/(user)/tags/.../page.spec.ts`、`web/test/medium/specs/auth/login.spec.ts` | 落点断言 `/photos` → `/home`；标签页的侧栏断言改看正文面包屑 / 子标签；队列详情的标题断言限定在 `main` 内 | 跟随新首页；新外壳的页头也有一个同名标题 | 保留 |
 | `web/test/medium/specs/asset-viewer/profile-picture.spec.ts`、`web/test/medium/specs/purchase/purchase-info.spec.ts` | 前者去掉顶栏头像的断言；后者删除 | 新外壳没有顶栏头像，也没有侧栏里的购买提示 | 保留；上游再改 `purchase-info.spec.ts` 时继续删除 |
 
 ### 新增的文件

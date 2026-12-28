@@ -30,6 +30,8 @@ concurrency:
 permissions: {}
 
 env:
+  # 与上游工作流一致：默认的 dev 环境会要求 mise.dev.lock 里的本机开发工具
+  MISE_ENV: ci
   FLUTTER_SUPPRESS_ANALYTICS: 'true'
 
 jobs:
@@ -57,7 +59,7 @@ jobs:
           df -h /
 
       - name: Setup mise
-        uses: immich-app/devtools/actions/use-mise@caac7f7e4298458a14238959504f411fc6cc7f06 # use-mise-action-v3.2.3
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           working_directory: ./mobile

@@ -117,7 +117,7 @@ export const createApp = (page: Page, data: MockData) => {
     },
 
     library: {
-      deleteButton: button('delete').filter({ hasText: 'delete' }),
+      deleteButton: page.getByRole('banner').getByRole('button', { name: 'delete', exact: true }),
       rowDeleteButton: (text: string) =>
         page.getByRole('row').filter({ hasText: text }).getByRole('button', { name: 'delete', exact: true }),
     },
@@ -560,7 +560,7 @@ const createViewer = (page: Page) => {
     tags: page.getByTestId('detail-panel-tags').getByRole('link'),
     editPeopleButton: page.getByLabel('edit_people', { exact: true }),
     editPeopleHeading: page.getByText('edit_faces', { exact: true }),
-    editPeopleBackButton: page.getByLabel('back', { exact: true }),
+    editPeopleBackButton: page.locator('#immich-asset-viewer').getByLabel('back', { exact: true }),
     deleteFaceButton: page.getByLabel('delete_face', { exact: true }),
     selectNewFaceButton: page.getByLabel('select_new_face', { exact: true }),
     createNewPersonButton: page.getByLabel('create_new_person', { exact: true }),

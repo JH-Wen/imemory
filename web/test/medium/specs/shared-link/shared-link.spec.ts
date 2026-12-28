@@ -273,7 +273,8 @@ test.describe('shared link', () => {
     await app.viewer.backButton.click();
     await expect(app.viewer.root).toHaveCount(0);
     await app.sharedLink.homeLink.click();
-    await page.waitForURL(Route.photos());
+    await page.waitForURL(Route.home());
+    await app.menu.navigate(Route.photos());
 
     await app.timeline.thumbnail(asset).click();
     await app.viewer.openDetailPanel();

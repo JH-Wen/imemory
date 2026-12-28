@@ -7710,10 +7710,10 @@
         "operationId": "getFootprint",
         "parameters": [
           {
+            "description": "Display language (BCP 47, e.g. zh-CN, ja, en). Unsupported languages keep the original names.",
+            "in": "query",
             "name": "language",
             "required": false,
-            "in": "query",
-            "description": "Display language (BCP 47, e.g. zh-CN, ja, en). Unsupported languages keep the original names.",
             "schema": {
               "maxLength": 35,
               "type": "string"
@@ -7749,12 +7749,12 @@
         ],
         "x-immich-history": [
           {
-            "version": "v3.4.2",
-            "state": "Added"
+            "state": "Added",
+            "version": "v3.4.2"
           },
           {
-            "version": "v3.4.2",
-            "state": "Alpha"
+            "state": "Alpha",
+            "version": "v3.4.2"
           }
         ],
         "x-immich-permission": "map.read",

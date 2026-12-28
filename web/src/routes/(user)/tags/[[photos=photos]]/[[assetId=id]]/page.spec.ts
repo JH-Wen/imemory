@@ -34,7 +34,7 @@ test('renaming the current tag opens its new path', async ({ data, router, rende
 
   expect(api.updateTag).toHaveBeenCalledWith({ params: { id: travel.id }, body: { name: 'Trips', color: null } });
   expect(router.url.href).toBe(new URL(Route.tags({ path: 'Trips' }), router.url).href);
-  await expect.element(app.tags.explorerLink('Trips')).toBeVisible();
+  await expect.element(app.tags.breadcrumb('Trips')).toBeVisible();
 });
 
 test('deleting the current tag opens its parent', async ({ data, router, render, settle, app, api }) => {
@@ -57,5 +57,5 @@ test('deleting the current tag opens its parent', async ({ data, router, render,
 
   expect(api.deleteTag).toHaveBeenCalledWith({ params: { id: japan.id } });
   expect(router.url.href).toBe(new URL(Route.tags({ path: 'Travel' }), router.url).href);
-  await expect.element(app.tags.explorerLink('Japan')).not.toBeInTheDocument();
+  await expect.element(app.tags.child('Japan')).not.toBeInTheDocument();
 });

@@ -87,7 +87,7 @@ test.describe('Database Backups', () => {
     await page.getByRole('button', { name: 'Restore from backup' }).click();
 
     try {
-      await page.waitForURL('/maintenance**');
+      await page.waitForURL('/maintenance**', { timeout: 15_000 });
     } catch {
       // when chained with the rest of the tests
       // this navigation may fail..? not sure why...

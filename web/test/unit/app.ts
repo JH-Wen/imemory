@@ -239,7 +239,7 @@ export const createApp = () => {
       createButton: button('create_tag'),
       editButton: button('edit_tag'),
       deleteButton: button('delete_tag'),
-      explorerLink: (name: string) => sidebar.getByRole('link', { name, exact: true }),
+      breadcrumb: (name: string) => main.getByText(name, { exact: true }),
       child: (name: string) => main.getByRole('link', { name, exact: true }),
       form: {
         tagInput: page.getByLabelText('tag', { exact: true }),

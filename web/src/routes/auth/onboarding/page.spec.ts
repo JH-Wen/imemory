@@ -15,7 +15,7 @@ test('finishes onboarding as a user', async ({ data, router, render, settle, api
 
   expect(api.setUserOnboarding).toHaveBeenCalledWith({ body: { isOnboarded: true } });
   expect(api.updateAdminOnboarding).not.toHaveBeenCalled();
-  await expect.poll(() => router.url.pathname).toBe('/photos');
+  await expect.poll(() => router.url.pathname).toBe('/home');
 });
 
 test('finishes onboarding as an admin', async ({ data, router, render, settle, api, app }) => {
@@ -28,7 +28,7 @@ test('finishes onboarding as an admin', async ({ data, router, render, settle, a
 
   expect(api.updateAdminOnboarding).toHaveBeenCalledWith({ body: { isOnboarded: true } });
   expect(api.setUserOnboarding).toHaveBeenCalledWith({ body: { isOnboarded: true } });
-  await expect.poll(() => router.url.pathname).toBe('/photos');
+  await expect.poll(() => router.url.pathname).toBe('/home');
 });
 
 test('stays on the last step when finishing as an admin fails', async ({

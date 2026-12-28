@@ -26,9 +26,6 @@ import 'package:immich_mobile/providers/user.provider.dart';
 class ImTrashPage extends StatelessWidget {
   const ImTrashPage({super.key});
 
-  /// 纸签所在 sliver 的高度（含上下留白），供时间线计算滚动条吸附偏移。
-  static const double _noticeExtent = 132;
-
   @override
   Widget build(BuildContext context) {
     return ProviderScope(
@@ -46,7 +43,6 @@ class ImTrashPage extends StatelessWidget {
       ],
       child: Timeline(
         appBar: ImTimelineHeader(title: ImStrings.of(context)('trash.title'), eyebrow: 'iMemory · Trash'),
-        topSliverWidgetHeight: _noticeExtent,
         topSliverWidget: const SliverToBoxAdapter(child: ImTrashNotice()),
         bottomSheet: const TrashBottomBar(),
       ),

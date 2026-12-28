@@ -56,6 +56,7 @@ export const createHandlers = (data: MockData): Handlers => {
     },
     getAssetStatistics: ({ params = {} }) => ({ json: data.assetStatistics(params) }),
     getAlbumStatistics: () => ({ json: data.albumStatistics() }),
+    getFootprint: () => ({ json: { regions: [], places: [] } }),
     getMyCalendarHeatmap: ({ params = {} }) => {
       // 与服务端一致：上传图按 createdAt、拍摄图按 localDateTime 统计，并对请求范围逐日补零
       const to = params.to ?? new Date().toISOString().slice(0, 10);
