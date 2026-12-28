@@ -1,6 +1,6 @@
 {
-  "background_color": "#ffffff",
-  "description": "Self-hosted photo and video backup solution directly from your mobile phone.",
+  "background_color": "#faf7f1",
+  "description": "Your own photo library, kept on your own server.",
   "dir": "auto",
   "display": "standalone",
   "icons": [
@@ -18,8 +18,8 @@
     }
   ],
   "lang": "en",
-  "name": "Immich",
-  "short_name": "Immich",
+  "name": "iMemory",
+  "short_name": "iMemory",
   "shortcuts": [
     {
       "name": "Photos",
@@ -34,5 +34,6 @@
       "url": "/map"
     }
   ],
-  "start_url": "/"
+  "start_url": "/",
+  "theme_color": "#faf7f1"
 }

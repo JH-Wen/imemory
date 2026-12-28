@@ -1334,6 +1334,8 @@
   "imemory_places_others": "其他地方",
   "imemory_recent_caption": "最新上传的照片",
   "imemory_settings_caption": "外观、通知与账户",
+  "imemory_share_photos": "分享给你的照片",
+  "imemory_share_unavailable": "链接可能已经过期，或被分享的人收回了。可以请对方重新发一个。",
   "imemory_shared_links_caption": "发给没有账号的人",
   "imemory_sharing_caption": "与家人、伙伴共享的相册",
   "imemory_support_caption": "支持这个项目",

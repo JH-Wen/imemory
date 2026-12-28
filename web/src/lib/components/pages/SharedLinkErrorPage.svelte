@@ -1,15 +1,30 @@
 <script lang="ts">
+  import ImWash from '#lib/imemory/components/ImWash.svelte';
+  import ImShareBar from '#lib/imemory/shell/ImShareBar.svelte';
   import { t } from 'svelte-i18n';
   import { page } from '$app/state';
 </script>
 
 <svelte:head>
-  <title>{$t('error')} - Immich</title>
+  <title>{$t('error')} - iMemory</title>
 </svelte:head>
 
-<section class="flex h-dvh w-dvw flex-col place-content-center place-items-center px-4">
-  <h1 class="py-10 text-4xl text-primary"><span>{$t('errors.page_not_found')}</span><span class="ps-3">:/</span></h1>
-  {#if page.error?.message}
-    <h2 class="text-xl text-immich-fg dark:text-immich-dark-fg">{page.error.message}</h2>
-  {/if}
-</section>
+<ImWash accent="terracotta" />
+<ImShareBar />
+
+<main class="flex min-h-dvh flex-col items-center justify-center px-5 py-24 text-(--im-ink)">
+  <div class="im-paper w-full max-w-md px-7 py-9 text-center md:px-10">
+    <img
+      src="/imemory/illustrations/empty_search.webp"
+      alt=""
+      class="mx-auto w-44 rounded-[20px] object-cover"
+      draggable="false"
+    />
+    <p class="im-eyebrow mt-7">IMEMORY · SHARED</p>
+    <h1 class="im-serif mt-2 text-[26px] leading-tight">{$t('errors.page_not_found')}</h1>
+    <p class="mt-3 text-[13px] text-balance leading-relaxed text-(--im-ink-soft)">{$t('imemory_share_unavailable')}</p>
+    {#if page.error?.message && page.error.code !== 404}
+      <p class="im-caption mt-4">{page.error.message}</p>
+    {/if}
+  </div>
+</main>

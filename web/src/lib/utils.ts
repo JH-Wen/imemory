@@ -1,4 +1,5 @@
 import { defaultLang, locales } from '#lib/constants.ts';
+import { withImBrand } from '#lib/imemory/design/brand.ts';
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { executeMutation } from '#lib/queries/client.ts';
 import { startOAuthMutation } from '#lib/queries/oauth.query.ts';
@@ -37,7 +38,7 @@ interface DateFormatter {
 export const initLanguage = async () => {
   const preferenceLang = get(lang);
   for (const { code, loader } of langs) {
-    register(convertBCP47(code), loader);
+    register(convertBCP47(code), withImBrand(loader));
   }
 
   await init({ fallbackLocale: preferenceLang === 'dev' ? 'dev' : defaultLang.code, initialLocale: preferenceLang });

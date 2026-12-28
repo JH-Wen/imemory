@@ -1321,6 +1321,8 @@
   "imemory_places_others": "その他の場所",
   "imemory_recent_caption": "最近アップロードした写真",
   "imemory_settings_caption": "外観、通知、アカウント",
+  "imemory_share_photos": "共有された写真",
+  "imemory_share_unavailable": "リンクの期限が切れたか、共有が取り消された可能性があります。送ってくれた人に新しいリンクを頼んでください。",
   "imemory_shared_links_caption": "アカウントのない人へ",
   "imemory_sharing_caption": "家族やパートナーと共有するアルバム",
   "imemory_support_caption": "このプロジェクトを支援",

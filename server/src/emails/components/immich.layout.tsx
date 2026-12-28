@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Body, Container, Font, Head, Hr, Html, Img, Preview, Section, Tailwind, Text } from 'react-email';
+import { Body, Container, Font, Head, Hr, Html, Preview, Section, Tailwind, Text } from 'react-email';
 // @ts-expect-error
 import tailwindPresetEmail from 'tailwindcss-preset-email';
 import { ImmichFooter } from 'src/emails/components/footer.template.js';
@@ -18,9 +18,9 @@ export const ImmichLayout = ({ children, preview }: ImmichLayoutProps) => (
           extend: {
             colors: {
               // Light Theme
-              'immich-primary': '#4250AF',
-              'immich-bg': 'white',
-              'immich-fg': 'black',
+              'immich-primary': '#5d7a69',
+              'immich-bg': '#fffdf8',
+              'immich-fg': '#2b2822',
               'immich-gray': '#F6F6F4',
               'immich-footer': '#6A737D',
             },
@@ -45,15 +45,11 @@ export const ImmichLayout = ({ children, preview }: ImmichLayoutProps) => (
         />
       </Head>
       <Preview>{preview}</Preview>
-      <Body className="bg-[#F4F4f4] my-auto mx-auto px-2 font-sans text-base text-gray-800">
+      <Body className="bg-[#f2ece1] my-auto mx-auto px-2 font-sans text-base text-gray-800">
         <Container className="my-[40px] mx-auto max-w-[465px]">
-          <Section className="my-6 p-12 border border-red-400 rounded-[50px] bg-gray-50">
+          <Section className="my-6 p-12 border border-[#e7dfd2] rounded-[28px] bg-[#fffdf8]">
             <Section className="flex justify-center mb-12">
-              <Img
-                src="https://immich.app/img/immich-logo-inline-light.png"
-                className="h-12 antialiased rounded-none w-full"
-                alt="Immich"
-              />
+              <Text className="m-0 w-full text-center text-[32px] font-medium font-serif text-[#2b2822]">iMemory</Text>
             </Section>
 
             {children}

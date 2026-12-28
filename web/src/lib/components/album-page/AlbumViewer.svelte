@@ -4,6 +4,10 @@
   import Timeline from '#lib/components/timeline/Timeline.svelte';
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
   import SelectAllAction from '#lib/components/timeline/actions/SelectAllAction.svelte';
+  import ImCircleButton from '#lib/imemory/components/ImCircleButton.svelte';
+  import ImIcon from '#lib/imemory/components/ImIcon.svelte';
+  import ImWash from '#lib/imemory/components/ImWash.svelte';
+  import ImShareBar from '#lib/imemory/shell/ImShareBar.svelte';
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { TimelineManager } from '#lib/managers/timeline-manager/timeline-manager.svelte.ts';
@@ -12,16 +16,13 @@
   import { handleDownloadAlbum } from '#lib/services/album.service.ts';
   import { getGlobalActions } from '#lib/services/app.service.ts';
   import { dragAndDropFilesStore } from '#lib/stores/drag-and-drop-files.store.ts';
-  import { mediaQueryManager } from '#lib/stores/media-query-manager.svelte.ts';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '#lib/stores/slideshow.store.ts';
-  import { handlePromiseError } from '#lib/utils.ts';
+  import { getAssetMediaUrl, handlePromiseError } from '#lib/utils.ts';
   import { fileUploadHandler, openFileUploadDialog } from '#lib/utils/file-uploader.ts';
-  import type { AlbumResponseDto, SharedLinkResponseDto } from '@immich/sdk';
-  import { ActionButton, IconButton, Logo } from '@immich/ui';
-  import { mdiDownload, mdiFileImagePlusOutline, mdiPresentationPlay } from '@mdi/js';
+  import { AssetMediaSize, type AlbumResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
+  import { Icon } from '@immich/ui';
+  import { mdiCast } from '@mdi/js';
   import { t } from 'svelte-i18n';
-  import ControlAppBar from '../shared-components/ControlAppBar.svelte';
-  import ThemeButton from '../shared-components/ThemeButton.svelte';
   import AlbumSummary from './AlbumSummary.svelte';
 
   const query = createPreloadedQuery(getPublicConfigQuery);
@@ -64,83 +65,87 @@
   const { Cast } = $derived(getGlobalActions($t));
 </script>
 
-<main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6">
+<ImWash />
+
+<main class="relative h-dvh overflow-hidden px-2 text-(--im-ink) md:px-6">
   <Timeline enableRouting={true} {album} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
-    <section class="px-2 pt-8 md:px-0 md:pt-24">
-      <!-- ALBUM TITLE -->
-      <h1 class="text-2xl text-primary transition-all outline-none md:text-4xl lg:text-6xl">
-        {album.albumName}
-      </h1>
+    <section class="px-2 pt-22 pb-4 md:px-4 md:pt-26">
+      <div class="im-album-hero-paper">
+        {#if album.albumThumbnailAssetId}
+          <img
+            src={getAssetMediaUrl({ id: album.albumThumbnailAssetId, size: AssetMediaSize.Preview })}
+            alt=""
+            class="im-album-hero-cover"
+            draggable="false"
+          />
+        {/if}
+        <div class="flex min-w-0 flex-1 flex-col justify-center">
+          <p class="im-eyebrow mb-2">IMEMORY · SHARED</p>
+          <h1 class="wrap-break-word">{album.albumName}</h1>
 
-      {#if album.assetCount > 0}
-        <AlbumSummary {album} />
-      {/if}
+          {#if album.assetCount > 0}
+            <AlbumSummary {album} />
+          {/if}
 
-      <!-- ALBUM DESCRIPTION -->
-      {#if album.description}
-        <p
-          class="mt-6 mb-12 w-full pb-2 text-start text-base font-medium whitespace-pre-line text-black dark:text-gray-300"
-        >
-          {album.description}
-        </p>
-      {/if}
+          {#if album.description}
+            <p class="mt-3 max-w-prose text-[14px] leading-relaxed whitespace-pre-line text-(--im-ink-soft)">
+              {album.description}
+            </p>
+          {/if}
+        </div>
+      </div>
     </section>
   </Timeline>
 </main>
 
-<header>
-  {#if assetMultiSelectManager.selectionActive}
+{#if assetMultiSelectManager.selectionActive}
+  <header>
     <AssetSelectControlBar>
       <SelectAllAction {timelineManager} assetInteraction={assetMultiSelectManager} />
       {#if sharedLink.allowDownload}
         <DownloadAction filename={album.albumName} />
       {/if}
     </AssetSelectControlBar>
-  {:else}
-    <ControlAppBar>
-      {#snippet leading()}
-        <a data-sveltekit-preload-data="hover" class="ms-4" href="/">
-          <Logo variant={mediaQueryManager.maxMd ? 'icon' : 'inline'} class="min-w-10" />
-        </a>
-      {/snippet}
+  </header>
+{:else}
+  <ImShareBar>
+    {#if Cast.$if?.() ?? true}
+      <ImCircleButton
+        label={Cast.title}
+        size={40}
+        onclick={(event: MouseEvent) => Cast.onAction({ event, action: Cast })}
+      >
+        <Icon icon={Cast.icon ?? mdiCast} size="17" />
+      </ImCircleButton>
+    {/if}
 
-      {#snippet trailing()}
-        <ActionButton action={Cast} />
+    {#if sharedLink.allowUpload}
+      <ImCircleButton
+        label={$t('add_photos')}
+        size={40}
+        onclick={() => void openFileUploadDialog({ albumId: album.id })}
+      >
+        <ImIcon glyph="plus" size={18} />
+      </ImCircleButton>
+    {/if}
 
-        {#if sharedLink.allowUpload}
-          <IconButton
-            shape="round"
-            color="secondary"
-            variant="ghost"
-            aria-label={$t('add_photos')}
-            onclick={() => openFileUploadDialog({ albumId: album.id })}
-            icon={mdiFileImagePlusOutline}
-          />
-        {/if}
+    {#if album.assetCount > 0 && sharedLink.allowDownload}
+      <ImCircleButton label={$t('slideshow')} size={40} onclick={() => void handleStartSlideshow()}>
+        <ImIcon glyph="play" size={17} />
+      </ImCircleButton>
+      <ImCircleButton label={$t('download')} size={40} onclick={() => void handleDownloadAlbum(album)}>
+        <ImIcon glyph="download" size={17} />
+      </ImCircleButton>
+    {/if}
 
-        {#if album.assetCount > 0 && sharedLink.allowDownload}
-          <IconButton
-            shape="round"
-            variant="ghost"
-            color="secondary"
-            aria-label={$t('slideshow')}
-            onclick={handleStartSlideshow}
-            icon={mdiPresentationPlay}
-          />
-          <IconButton
-            shape="round"
-            color="secondary"
-            variant="ghost"
-            aria-label={$t('download')}
-            onclick={() => handleDownloadAlbum(album)}
-            icon={mdiDownload}
-          />
-        {/if}
-        {#if sharedLink.showMetadata && publicConfig.map.enabled}
-          <AlbumMap {album} />
-        {/if}
-        <ThemeButton />
-      {/snippet}
-    </ControlAppBar>
-  {/if}
-</header>
+    {#if sharedLink.showMetadata && publicConfig.map.enabled}
+      <AlbumMap {album}>
+        {#snippet trigger(open)}
+          <ImCircleButton label={$t('map')} size={40} onclick={open}>
+            <ImIcon glyph="map" size={17} />
+          </ImCircleButton>
+        {/snippet}
+      </AlbumMap>
+    {/if}
+  </ImShareBar>
+{/if}

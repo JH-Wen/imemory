@@ -67,6 +67,13 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/components/layouts/AdminPageLayout.svelte` | 改为 `ImShell variant="admin"`：面包屑最后一级作标题、整条路径作描述 | 管理后台与用户端同一外壳 | 同上 |
 | `web/src/lib/components/layouts/AuthPageLayout.svelte` | 改为 55/45 插画 + 纸卡布局，窄屏上下堆叠 | 登录 / 注册 / 引导统一视觉 | 保留布局；上游新增插槽时接到纸卡里 |
 | `web/src/routes/ErrorLayout.svelte` | 暖纸错误页：纸卡、可展开堆栈、首页 / 更新日志 / 日志三个入口 | 错误页也要像 iMemory | 整体保留 |
+| `web/src/routes/+layout.svelte`、`+layout.ts`、`web/src/lib/utils.ts` | 启动时调用 `applyImBrand()`，把 `@immich/ui` 的 `<Logo>` 整体换成 iMemory 标志；注册语言包时套一层 `withImBrand()`，界面文案里的 Immich 显示为 iMemory；标题与 `theme-color` 同步 | 上游页面和弹窗全站生效，不用逐个改组件，也不用改上游译文 | 保留这三处接入；上游新增「说的就是上游项目」的文案时，在 `brand.ts` 的 `upstreamKeys` 里排除 |
+| `web/src/app.html`、`web/static/{icon.svg,favicon.ico,apple-icon-180.png,manifest-icon-*.png,manifest.json,feature-panel.png,*_skeleton.png}` | 标签页 / 主屏图标、启动加载图、分享预览图、占位格换成 iMemory 的图形与纸色 | 打开网页第一眼看到的就是这些 | 保留我们的；图片冲突时重跑 `web/scripts/gen_imemory_brand.py` |
+| `web/src/lib/components/album-page/AlbumViewer.svelte`、`share-page/IndividualSharedViewer.svelte`、`pages/SharedLinkPage.svelte`、`pages/SharedLinkErrorPage.svelte` | 访客看到的共享页改用 `ImWash` + `ImShareBar` + 纸面标题区，密码页复用 `AuthPageLayout`，失效页给出说明；打包下载的文件名前缀 `immich-shared` → `imemory-shared` | 共享页是给别人看的门面，原来还是上游的顶栏与标志 | 保留模板部分；上游改脚本逻辑（选择、上传、下载）时照常合并 |
+| `web/src/lib/components/album-page/AlbumMap.svelte` | 新增可选的 `trigger` 片段，不传时仍是上游按钮 | 共享页要用自己的圆形按钮打开地图 | 保留 |
+| `web/src/lib/modals/ServerAboutModal.svelte`、`web/src/lib/utils/handle-error.ts` | 写死的 `Immich` 改为 `iMemory` | 同上 | 保留 |
+| `server/src/emails/components/{immich.layout,footer.template}.tsx`、`emails/{test,welcome}.email.tsx`、`services/notification*.service.ts`、`services/passkey.service.ts`（及对应 spec） | 邮件的标志、配色、标题与通行密钥的显示名改为 iMemory；页脚只留「基于 Immich，AGPL v3」 | 邮件原来带官方标志和官方 App 下载入口 | 保留；页脚的上游署名与许可证不要删 |
+| `mobile/assets/immich-{logo,text,splash}*` | 文件名不变，图形换成 iMemory（`immich-logo.json` 未使用，未动） | 手机端加载动画和少数遗留页面仍引用这些图 | 冲突时重跑 `web/scripts/gen_imemory_brand.py` |
 | `web/src/routes/+page.ts` | 登录后落点 `/photos` → `/home` | 新首页 | 保留 |
 | `web/src/routes/auth/login/+page.ts` | 回跳兜底改为 `/home`，标题改用 `imemory_login_title` | 跟随落点 | 保留 |
 | `web/src/routes/auth/login/+page.svelte` | 分隔线加 `relative`；次要登录按钮（Passkey / OAuth）加 `im-auth-secondary` 纸面样式 | 修掉「或」浮出纸卡与黑按钮突兀 | 保留类名；上游重排按钮时在新按钮上补 |
@@ -123,6 +130,7 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `docs/imemory/design/`                 | 移动端设计体系文档与 [`screenshots/mobile/`](design/screenshots/mobile/) 基准截图；[`mobile-page-audit.md`](design/mobile-page-audit.md) 是逐页检查清单             |
 | `web/src/lib/imemory/`                 | 新网页端 UI：`design/`（token / 主题 CSS / 字形 / 字体）、`components/`（图标、纸卡、光圈、圆形按钮）、`shell/`（`ImShell` 与菜单）、`pages/`（首页、更多、管理总览）、`data/`（首页取数）。数据仍走上游的 `lib/queries` / managers / SDK |
 | `web/src/routes/(user)/home/`、`(user)/more/` | 新首页与功能总览路由（各含一个只做鉴权的 `+page.ts`）                                                                                                  |
+| `web/scripts/gen_imemory_brand.py`、`web/static/imemory/brand/` | 品牌图片生成脚本（网页图标、站内标志、分享预览图、手机端遗留标志）与站内标志 SVG；改图形只改脚本再重跑 |
 | `web/static/imemory/illustrations/`    | 从移动端复制的 7 张 WebP 插画，用于登录页与空状态                                                                                                              |
 | `web/src/lib/imemory/design/im-app.css` | iMemory 的全局基底与工具类（纸卡、衬线、时间线日期、查看器日期胶囊、搜索顶栏、设置卡、相册 hero），由 `app.css` import |
 | `web/test/medium/specs/imemory-shots.spec.ts` | Playwright 视觉验收：宽 / 窄 / 深色 / 登录，截图输出到 `docs/imemory/design/screenshots/web/`；只在 `IMEMORY_SHOTS=1` 时本地生成 |

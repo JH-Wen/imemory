@@ -1,6 +1,7 @@
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/common/factories.ts';
-import { test } from '#test/medium/fixtures.ts';
+import { expect, test } from '#test/medium/fixtures.ts';
+import { SharedLinkType } from '@immich/sdk';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -207,5 +208,52 @@ test.describe('iMemory render', () => {
     await page.locator('.im-orb').click();
     await page.waitForTimeout(900);
     await page.screenshot({ path: shotsDir + '02-menu-wide.png' });
+  });
+
+  test('shared links', async ({ page, context, data, logger }) => {
+    const samples = data.sampleAssets(12);
+    const album = factory.album({
+      albumName: '2024.03 湖边的周末',
+      description: '周六到湖边野餐，傍晚下了一点小雨。',
+      albumThumbnailAssetId: samples[0].id,
+      assetCount: samples.length,
+      startDate: '2024-03-01T00:00:00.000Z',
+      endDate: '2024-03-28T00:00:00.000Z',
+    });
+    data.addAlbums(album).addToAlbum(
+      album.id,
+      samples.map(({ id }) => ({ id })),
+    );
+    const albumLink = factory.sharedLink({ type: SharedLinkType.Album, album });
+    const photosLink = factory.sharedLink({
+      type: SharedLinkType.Individual,
+      assets: samples,
+      description: '挑了几张最喜欢的，给你看看。',
+    });
+    const lockedLink = factory.sharedLink({ type: SharedLinkType.Album, album, password: 'secret' });
+    data.addSharedLinks([albumLink, photosLink, lockedLink]);
+    await context.clearCookies();
+
+    const shot = async (url: string, file: string) => {
+      await page.goto(url);
+      await page.waitForTimeout(1800);
+      await page.screenshot({ path: shotsDir + file });
+    };
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await shot(Route.viewSharedLink(albumLink), '17-share-album-wide.png');
+    await page.getByRole('button', { name: '主题' }).click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: shotsDir + '18-share-album-dark.png' });
+    await page.getByRole('button', { name: '主题' }).click();
+    await shot(Route.viewSharedLink(photosLink), '19-share-photos-wide.png');
+    await shot(Route.viewSharedLink(lockedLink), '20-share-password-wide.png');
+    await shot(Route.viewSharedLink({ key: 'expired' }), '21-share-unavailable-wide.png');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot(Route.viewSharedLink(albumLink), '22-share-album-narrow.png');
+
+    expect(logger.error).toHaveBeenCalledWith(/401/);
+    expect(logger.error).toHaveBeenCalledWith(/404/);
   });
 });

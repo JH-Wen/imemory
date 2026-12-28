@@ -7,14 +7,15 @@
   import { type AlbumResponseDto } from '@immich/sdk';
   import { IconButton, modalManager } from '@immich/ui';
   import { mdiMapOutline } from '@mdi/js';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
     album: AlbumResponseDto;
+    trigger?: Snippet<[() => void]>;
   }
 
-  let { album }: Props = $props();
+  let { album, trigger }: Props = $props();
 
   let returnToMap = $state(false);
   const query = createQuery(() => getAlbumMapMarkersQuery(album.id));
@@ -44,11 +45,15 @@
   };
 </script>
 
-<IconButton
-  variant="ghost"
-  shape="round"
-  color="secondary"
-  icon={mdiMapOutline}
-  onclick={onClick}
-  aria-label={$t('map')}
-/>
+{#if trigger}
+  {@render trigger(onClick)}
+{:else}
+  <IconButton
+    variant="ghost"
+    shape="round"
+    color="secondary"
+    icon={mdiMapOutline}
+    onclick={onClick}
+    aria-label={$t('map')}
+  />
+{/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getPagesProvider, getSettingsProvider } from '#lib/commands.ts';
   import OnEvents from '#lib/components/OnEvents.svelte';
+  import { applyImBrand } from '#lib/imemory/design/brand.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { eventManager } from '#lib/managers/event-manager.svelte.ts';
   import ServerRestartingModal from '#lib/modals/ServerRestartingModal.svelte';
@@ -141,6 +142,7 @@
   let showNavigationLoadingBar = $state(false);
 
   toastManager.setOptions({ class: 'top-16 fixed' });
+  applyImBrand();
 
   onMount(() => {
     const element = document.querySelector('#stencil');
@@ -214,8 +216,8 @@
 <svelte:head>
   <title>{page.data.meta?.title || 'Web'} - iMemory</title>
   <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
-  <meta name="theme-color" content="white" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="black" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#faf7f1" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#14130f" media="(prefers-color-scheme: dark)" />
 </svelte:head>
 
 <QueryClientProvider client={queryClient}>

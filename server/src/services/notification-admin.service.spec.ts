@@ -66,7 +66,7 @@ describe(NotificationAdminService.name, () => {
       });
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          subject: 'Test email from Immich',
+          subject: 'Test email from iMemory',
           smtp: smtpTransport.notifications.smtp.transport,
         }),
       );
@@ -86,7 +86,7 @@ describe(NotificationAdminService.name, () => {
       });
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          subject: 'Test email from Immich',
+          subject: 'Test email from iMemory',
           smtp: smtpTransport.notifications.smtp.transport,
         }),
       );
@@ -107,7 +107,7 @@ describe(NotificationAdminService.name, () => {
       });
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          subject: 'Test email from Immich',
+          subject: 'Test email from iMemory',
           smtp: smtpTransport.notifications.smtp.transport,
           replyTo: 'demo@immich.app',
         }),

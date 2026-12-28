@@ -49,7 +49,7 @@ export class NotificationAdminService extends BaseService {
     });
     const { messageId } = await this.emailRepository.sendEmail({
       to: user.email,
-      subject: 'Test email from Immich',
+      subject: 'Test email from iMemory',
       html,
       text,
       from: dto.from,

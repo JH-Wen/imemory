@@ -66,6 +66,7 @@
 | 设置 `/user-settings` | 账号 / 应用 / 通知 / 共享 / 设备 / API key 等全部分区；手风琴改成纸卡 + 自绘图标                                                                       | `settings/SettingAccordion.svelte`                               |
 | 管理后台 `/admin`     | 状态条（队列 / 版本 / 用户 / 外库）+ 8 张入口卡；子页面沿用同一外壳与全局主题                                                                          | `pages/ImAdminOverview.svelte`、`layouts/AdminPageLayout.svelte` |
 | 登录                  | 左 55% 插画、右 45% 纸卡；窄屏上下结构；OAuth / Passkey / 修改密码等上游流程全部保留                                                                   | `layouts/AuthPageLayout.svelte`、`auth/login/+page.svelte`       |
+| 共享链接（访客） | 左上字标、右上圆形动作，各垫一小块纸，照片滚到下面也看得清；相册用纸面 hero，单独分享的照片用衬线标题 + 说明；没有光圈菜单。密码页与登录同一布局，失效链接有插画和说明 | `shell/ImShareBar.svelte`、`album-page/AlbumViewer.svelte`、`share-page/IndividualSharedViewer.svelte`、`pages/SharedLink*.svelte` |
 | 错误页                | 暖纸 + 纸卡 + 可展开堆栈 + 回到首页                                                                                                                    | `routes/ErrorLayout.svelte`                                      |
 
 ## 4. 功能 → 入口对照
@@ -202,7 +203,6 @@
   始终有照片，未收录空态图。
 - 时间线在稀疏的日子里沿用上游「最后一行不撑满」的布局，宽屏下右侧会留白；这是上游行为，
   不是本次改动引入的。
-- 尚未接入上游的「共享链接查看页」「公共相册」的逐页视觉验收；它们走全局主题。
 
 ## 7. 基准截图
 
@@ -222,5 +222,7 @@
 | 设置手风琴 | 登录：插画 + 纸卡 |
 | ![首页窄屏](screenshots/web/12-home-narrow.png) | ![深色菜单](screenshots/web/16-menu-dark.png) |
 | 窄屏首页 | 深色菜单 |
+| ![共享相册](screenshots/web/17-share-album-wide.png) | ![共享相册深色](screenshots/web/18-share-album-dark.png) |
+| 访客看到的共享相册 | 同一页的深色 |
 
-完整 16 张见同目录 `screenshots/web/`。
+完整 22 张见同目录 `screenshots/web/`。

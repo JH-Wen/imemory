@@ -1,8 +1,7 @@
 <script lang="ts">
   import AlbumViewer from '#lib/components/album-page/AlbumViewer.svelte';
+  import AuthPageLayout from '#lib/components/layouts/AuthPageLayout.svelte';
   import IndividualSharedViewer from '#lib/components/share-page/IndividualSharedViewer.svelte';
-  import ControlAppBar from '#lib/components/shared-components/ControlAppBar.svelte';
-  import ThemeButton from '#lib/components/shared-components/ThemeButton.svelte';
   import { assetViewerManager } from '#lib/managers/asset-viewer-manager.svelte.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { createMutation } from '#lib/queries/client.ts';
@@ -10,7 +9,7 @@
   import { setSharedLink } from '#lib/utils.ts';
   import { navigate } from '#lib/utils/navigation.ts';
   import { SharedLinkType, type AssetResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
-  import { Button, Logo, PasswordInput } from '@immich/ui';
+  import { Button, PasswordInput } from '@immich/ui';
   import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -45,7 +44,7 @@
     sharedLink = link;
     setSharedLink(link);
     passwordRequired = false;
-    title = (link.album ? link.album.albumName : $t('public_share')) + ' - Immich';
+    title = (link.album ? link.album.albumName : $t('public_share')) + ' - iMemory';
     await tick();
     await navigate(
       { targetRoute: 'current', assetId: null, assetGridRouteSearchParams: assetViewerManager.gridScrollTarget },
@@ -67,35 +66,15 @@
   <title>{title}</title>
 </svelte:head>
 {#if passwordRequired}
-  <main
-    class="relative h-dvh overflow-hidden px-6 pt-(--navbar-height) max-md:pt-(--navbar-height-md) sm:px-12 md:px-24 lg:px-40"
-  >
-    <div class="mt-20 flex flex-col items-center justify-center">
-      <div class="text-2xl font-bold text-primary">{$t('password_required')}</div>
-      <div class="mt-4 text-lg text-primary">
-        {$t('sharing_enter_password')}
-      </div>
-      <div class="mt-4">
-        <form class="flex gap-x-2" novalidate {onsubmit}>
-          <PasswordInput autocomplete="off" bind:value={password} placeholder="Password" />
-          <Button type="submit">{$t('submit')}</Button>
-        </form>
-      </div>
-    </div>
-  </main>
-  <header>
-    <ControlAppBar>
-      {#snippet leading()}
-        <a data-sveltekit-preload-data="hover" class="ms-4" href="/">
-          <Logo variant="inline" />
-        </a>
-      {/snippet}
-
-      {#snippet trailing()}
-        <ThemeButton />
-      {/snippet}
-    </ControlAppBar>
-  </header>
+  <AuthPageLayout withHeader={false}>
+    <p class="im-eyebrow">IMEMORY · SHARED</p>
+    <h1 class="im-serif mt-2 text-[26px] leading-[1.2]">{$t('password_required')}</h1>
+    <p class="mt-1.5 text-[12.5px] leading-relaxed text-(--im-ink-faint)">{$t('sharing_enter_password')}</p>
+    <form class="mt-6 flex flex-col gap-4" novalidate {onsubmit}>
+      <PasswordInput autocomplete="off" bind:value={password} placeholder={$t('password')} />
+      <Button type="submit" shape="round" size="large" fullWidth>{$t('submit')}</Button>
+    </form>
+  </AuthPageLayout>
 {/if}
 
 {#if !passwordRequired && sharedLink?.type === SharedLinkType.Album}
