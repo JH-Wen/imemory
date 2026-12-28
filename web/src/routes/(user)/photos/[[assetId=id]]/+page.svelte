@@ -82,13 +82,7 @@
   eyebrow="IMEMORY · MOMENTS"
   scrollbar={false}
 >
-  <Timeline
-    enableRouting={true}
-    bind:timelineManager
-    {options}
-    assetInteraction={assetMultiSelectManager}
-    withStacked
-  >
+  <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager} withStacked>
     {#if authManager.preferences.memories.enabled}
       <ImageCarousel {items}>
         {#snippet child(item)}

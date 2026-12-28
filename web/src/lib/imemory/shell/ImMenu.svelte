@@ -9,7 +9,7 @@
   import HelpAndFeedbackModal from '#lib/modals/HelpAndFeedbackModal.svelte';
   import { getAboutInfoQuery } from '#lib/queries/server-info.query.ts';
   import { Route } from '#lib/route.ts';
-  import { ThemePreference, isModalOpen, modalManager, themeManager } from '@immich/ui';
+  import { ThemePreference, modalManager, themeManager } from '@immich/ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { tick, untrack, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -123,7 +123,7 @@
     }
     const onKeydown = (event: KeyboardEvent) => {
       // 从抽屉里打开的弹窗（如版本详情）在上层，按键交给它处理
-      if (isModalOpen()) {
+      if (modalManager.isOpen()) {
         return;
       }
       handleKeydown(event);
@@ -268,9 +268,9 @@
         >
           <span class="im-avatar">{userInitial}</span>
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-[13.5px] font-medium text-(--im-ink)"
-              >{authManager.user?.name || authManager.user?.email}</span
-            >
+            <span class="truncate text-[13.5px] font-medium text-(--im-ink)">
+              {authManager.user?.name || authManager.user?.email}
+            </span>
             <span class="truncate text-[11px] text-(--im-ink-faint)">{authManager.user?.email}</span>
           </span>
           {#if isAdmin}

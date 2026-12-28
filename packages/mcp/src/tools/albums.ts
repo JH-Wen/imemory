@@ -131,7 +131,7 @@ export const registerShareTools = (ctx: ToolContext) => {
       const users = await searchUsers(api.opts);
       const needle = query?.toLowerCase();
       const matched = needle
-        ? users.filter((user) => user.name.toLowerCase().includes(needle) || user.email.toLowerCase().includes(needle))
+        ? users.filter((user) => user.name?.toLowerCase().includes(needle) || user.email.toLowerCase().includes(needle))
         : users;
       return {
         count: matched.length,

@@ -70,6 +70,7 @@
     if (!measureContext) {
       return text.length * px * 0.62;
     }
+    // eslint-disable-next-line tscompat/tscompat
     measureContext.font = `${weight} ${px}px ${fontFamily}`;
     return measureContext.measureText(text).width;
   };

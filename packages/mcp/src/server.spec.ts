@@ -285,7 +285,7 @@ describe('organize', () => {
     const { call, close } = await connect(testConfig(), fake);
     const { isError } = await call('update_assets', { ids: [UUID(1), UUID(2)], description: 'same text' });
     expect(isError).toBe(true);
-    expect(fake.callsTo('PUT', /^\/assets$/)).toHaveLength(0);
+    expect(fake.callsTo('PATCH', /^\/assets$/)).toHaveLength(0);
     await close();
   });
 
@@ -297,10 +297,10 @@ describe('organize', () => {
   });
 
   it('maps archived=true to the archive visibility', async () => {
-    const fake = new FakeImmich().on('PUT', /^\/assets$/, () => {});
+    const fake = new FakeImmich().on('PATCH', /^\/assets$/, () => {});
     const { call, close } = await connect(testConfig(), fake);
     await call('update_assets', { ids: [UUID(1)], archived: true, rating: null });
-    expect(fake.callsTo('PUT', /^\/assets$/)[0].body).toEqual({ ids: [UUID(1)], visibility: 'archive', rating: null });
+    expect(fake.callsTo('PATCH', /^\/assets$/)[0].body).toEqual({ ids: [UUID(1)], visibility: 'archive', rating: null });
     await close();
   });
 });

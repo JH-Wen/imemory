@@ -1,7 +1,6 @@
 <script lang="ts">
   import ImIcon from '#lib/imemory/components/ImIcon.svelte';
   import type { ImGlyph } from '#lib/imemory/design/glyphs.ts';
-  import { featureFlagsManager } from '#lib/managers/feature-flags-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
   import { getAllLibraries, getQueues, getServerVersion, searchUsers, type QueueResponseDto } from '@immich/sdk';
   import { onMount } from 'svelte';
@@ -73,17 +72,13 @@
       caption: $t('imemory_admin_maintenance_caption'),
       tone: 'terracotta',
     },
-    ...(featureFlagsManager.value.backups
-      ? [
-          {
-            href: Route.backups(),
-            icon: 'archive' as const,
-            label: $t('admin.backups'),
-            caption: $t('imemory_admin_backups_caption'),
-            tone: 'gold' as const,
-          },
-        ]
-      : []),
+    {
+      href: Route.backups(),
+      icon: 'archive',
+      label: $t('admin.backups'),
+      caption: $t('imemory_admin_backups_caption'),
+      tone: 'gold',
+    },
     {
       href: Route.photos(),
       icon: 'photo',

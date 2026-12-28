@@ -1,5 +1,5 @@
 // iMemory：地点的本地化名称与「足迹」聚合（见 services/imemory-place.service.ts）。
-import { createZodDto } from 'nestjs-zod';
+import { createZodDto } from '@immich/nestjs-standard-schema/zod';
 import z from 'zod';
 
 const ImemoryFootprintQuerySchema = z

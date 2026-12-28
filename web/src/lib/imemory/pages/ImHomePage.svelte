@@ -12,6 +12,8 @@
   } from '#lib/imemory/data/im-home.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { memoryManager } from '#lib/managers/memory-manager.svelte.ts';
+  import { createQuery } from '#lib/queries/client.ts';
+  import { searchMemoriesQuery } from '#lib/queries/memory.query.ts';
   import { Route } from '#lib/route.ts';
   import { getAssetMediaUrl, memoryLaneTitle } from '#lib/utils.ts';
   import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
@@ -45,9 +47,8 @@
   );
 
   const memoriesEnabled = $derived(authManager.preferences.memories.enabled);
-  const heroMemory = $derived(
-    memoriesEnabled ? memoryManager.memories.find((memory) => memory.assets.length > 0) : undefined,
-  );
+  const memories = createQuery(() => ({ ...searchMemoriesQuery(memoryManager.filters), enabled: memoriesEnabled }));
+  const heroMemory = $derived(memoriesEnabled ? memories.data?.find((memory) => memory.assets.length > 0) : undefined);
   const heroAsset = $derived(heroMemory?.assets[0] ?? recent[0]);
 
   const heroPreview = $derived(
@@ -327,22 +328,24 @@
           <a href={Route.albums()} class="im-door im-press" data-tone="terracotta">
             <span class="im-door-icon"><ImIcon glyph="albums" size={19} /></span>
             <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('albums')}</span>
-            <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">{$t('imemory_nav_albums_caption')}</span
-            >
+            <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">
+              {$t('imemory_nav_albums_caption')}
+            </span>
           </a>
           <a href={Route.people()} class="im-door im-press" data-tone="sage">
             <span class="im-door-icon"><ImIcon glyph="faces" size={19} /></span>
             <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('people')}</span>
-            <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">{$t('imemory_nav_people_caption')}</span
-            >
+            <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">
+              {$t('imemory_nav_people_caption')}
+            </span>
           </a>
           {#if memoriesEnabled}
             <a href={Route.memories()} class="im-door im-press" data-tone="gold">
               <span class="im-door-icon"><ImIcon glyph="sparkle" size={19} /></span>
               <span class="im-serif mt-3 text-[15px] text-(--im-ink)">{$t('memories')}</span>
-              <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)"
-                >{$t('imemory_nav_memories_caption')}</span
-              >
+              <span class="mt-0.5 text-[11px] leading-snug text-(--im-ink-faint)">
+                {$t('imemory_nav_memories_caption')}
+              </span>
             </a>
           {/if}
         </div>

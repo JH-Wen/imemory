@@ -9,6 +9,7 @@
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { Route } from '#lib/route.ts';
   import type { HeaderButtonActionItem } from '#lib/types.ts';
+  import { getLinkProps } from '#lib/utils.ts';
   import { openFileUploadDialog } from '#lib/utils/file-uploader.ts';
   import { ContextMenuButton, Icon, isMenuItemType, type MenuItemType } from '@immich/ui';
   import { mdiCircleSmall } from '@mdi/js';
@@ -306,10 +307,10 @@
         {#if variant === 'user'}
           <div
             class="relative"
-            use:clickOutside={{
+            {@attach clickOutside({
               onOutclick: () => (showNotifications = false),
               onEscape: () => (showNotifications = false),
-            }}
+            })}
           >
             <ImCircleButton
               label={$t('notifications')}
@@ -335,7 +336,8 @@
               <ImCircleButton
                 label={action.title}
                 variant="paper"
-                onclick={(event: MouseEvent) => action.onAction({ event, action })}
+                {...getLinkProps(action)}
+                onclick={(event: MouseEvent) => action.onAction?.({ event, action })}
               >
                 <Icon icon={action.icon ?? mdiCircleSmall} size="18" />
               </ImCircleButton>
