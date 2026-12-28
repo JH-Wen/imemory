@@ -67,9 +67,11 @@
 
 <ImWash />
 
-<main class="relative h-dvh overflow-hidden px-2 text-(--im-ink) md:px-6">
+<main
+  class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) text-(--im-ink) max-md:pt-(--navbar-height-md) md:px-6"
+>
   <Timeline enableRouting={true} {album} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
-    <section class="px-2 pt-22 pb-4 md:px-4 md:pt-26">
+    <section class="px-2 pt-3 pb-4 md:px-4 md:pt-5">
       <div class="im-album-hero-paper">
         {#if album.albumThumbnailAssetId}
           <img

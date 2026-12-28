@@ -195,6 +195,13 @@
   --immich-ui-gray: #f2ece1;
   --immich-ui-default-border: #e7dfd2;
 
+  /* 上游的五个标志色：生日彩带、回忆卡悬停还在用，换成同一套纸墨里的颜色 */
+  --color-logo-red: var(--im-terracotta);
+  --color-logo-pink: #d9a08c;
+  --color-logo-yellow: #d3a45c;
+  --color-logo-blue: var(--im-sage-deep);
+  --color-logo-green: var(--im-sage);
+
   /* 上游 web 自己用的 RGB 三元组（bg-immich-bg 等） */
   --immich-primary: 93 122 105;
   --immich-bg: 250 247 241;
