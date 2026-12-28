@@ -12,7 +12,7 @@
 
 ---
 
-iMemory 是 [Immich](https://github.com/immich-app/immich) 的个人定制分支（基于上游正式版 `v3.4.2`）。
+iMemory 是 [Immich](https://github.com/immich-app/immich) 的个人定制分支（基于上游正式版 `v4.0.1`）。
 Immich 的主要功能它都保留了——备份、时间线、相册、共享、人物、地点、智能搜索、管理后台——
 只是换上了一套围绕一个想法重新做的界面：**照片库应该像一盒回忆，而不是一个文件管理器。**
 
@@ -135,7 +135,7 @@ just apk                             # 在 GitHub Actions 上构建安卓 APK
 
 ## 现状
 
-iMemory 是一个个人项目，承载着一个真实的家庭照片库。它跟随 Immich 的正式发布版本（当前是 `v3.4.2`）。
+iMemory 是一个个人项目，承载着一个真实的家庭照片库。它跟随 Immich 的正式发布版本（当前是 `v4.0.1`）。
 iOS 目前不自建（原因见 [workflow.md](docs/imemory/workflow.md)）；少数上游深层页面只套用了新主题、没有逐页重新排版，
 这些作为已知限制写在[设计文档](docs/imemory/design/feature-parity.md)里。
 

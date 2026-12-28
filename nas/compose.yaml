@@ -22,6 +22,8 @@ services:
     #   service: quicksync # 可选 [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl]
     volumes:
       - ${UPLOAD_LOCATION}:/data
+      # 可重新下载的缓存（v4 起，例如反向地理编码数据），重建容器时不用重下
+      - server-cache:/cache
       - /etc/localtime:/etc/localtime:ro
     env_file:
       - ${IMEMORY_ENV_FILE:-.env}
@@ -45,21 +47,21 @@ services:
       - model-cache:/cache
     env_file:
       - ${IMEMORY_ENV_FILE:-.env}
-    environment:
-      MACHINE_LEARNING_MODEL_REVISION: v2
     restart: always
     healthcheck:
       disable: false
 
   redis:
     container_name: imemory_redis
-    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
     healthcheck:
       test: redis-cli ping | grep -q PONG || exit 1
     restart: always
 
   database:
     container_name: imemory_postgres
+    # 上游 v4 的默认已是 PostgreSQL 19；14 + VectorChord 0.4.3 仍受支持（最低要求 0.4）。升级数据库大版本要
+    # 单独做：nas-restore-db 要求新旧版本的数据库镜像一致，和应用升级混在一起就没法一条命令回滚。
     image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
     # 不用 env_file：.env 里的 IMEMORY_TAG 每次部署都会变，env_file 会让数据库也跟着重建
     environment:
@@ -78,5 +80,6 @@ services:
 
 volumes:
   model-cache:
+  server-cache:
   # 仅本机自测（just local-up）时 DB_DATA_LOCATION=pgdata 会用到；NAS 上用的是绝对路径
   pgdata:

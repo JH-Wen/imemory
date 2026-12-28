@@ -28,7 +28,7 @@ test('logs in and continues to the requested page', async ({ router, render, set
   expect(router.url.pathname).toBe(Route.albums());
 });
 
-test('logs in and continues to the photos page by default', async ({ router, render, settle, api, app }) => {
+test('logs in and continues to the home page by default', async ({ router, render, settle, api, app }) => {
   await router.goto(Route.login());
   await render(Page, load);
 
@@ -36,7 +36,7 @@ test('logs in and continues to the photos page by default', async ({ router, ren
   await settle();
 
   expect(api.login).toHaveBeenCalledWith({ body: credentials });
-  expect(router.url.pathname).toBe(Route.photos());
+  expect(router.url.pathname).toBe(Route.home());
 });
 
 test('shows an error for invalid credentials', async ({ router, render, settle, api, app }) => {
@@ -116,7 +116,7 @@ test('finishes an OAuth login from the callback url', async ({ data, router, ren
     await settle();
 
     expect(api.finishOAuth).toHaveBeenCalledWith({ body: { url: location.href } });
-    expect(router.url.pathname).toBe(Route.photos());
+    expect(router.url.pathname).toBe(Route.home());
   } finally {
     history.replaceState({}, '', path);
   }

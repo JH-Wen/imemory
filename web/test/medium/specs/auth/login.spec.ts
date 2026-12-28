@@ -117,7 +117,7 @@ test.describe('login', () => {
 
     await app.login.passkeyButton.click();
 
-    await expect(page).toHaveURL(`${origin}${Route.photos()}`);
+    await expect(page).toHaveURL(`${origin}${Route.home()}`);
     await removePasskey();
     expect(api.startAuthentication).toHaveBeenCalled();
     expect(api.finishAuthentication).toHaveBeenCalledWith({

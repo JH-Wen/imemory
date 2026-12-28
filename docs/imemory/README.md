@@ -22,7 +22,7 @@ immich 本身的用户 / 开发文档在 `docs/docs/`（即 https://docs.immich.
 
 | 项       | 值                                                                   |
 | -------- | -------------------------------------------------------------------- |
-| 上游基线 | `v3.4.2`（2026-11-18）                                               |
+| 上游基线 | `v4.0.1`（2026-12-21）                                               |
 | 分支策略 | `main` 基于上游正式 tag，升级时合并新的正式 tag（见 workflow.md §8） |
 
 升级上游后更新这张表。
@@ -84,23 +84,26 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/components/shared-components/settings/SettingAccordion.svelte` | 手风琴改为纸卡 + 图标芯片（`@mdi/js` → `ImGlyph` 映射，未知图标仍用上游 `Icon`） | 设置页统一，且不新增依赖 | 保留映射表；上游新增分区图标时补一行 |
 | `web/src/lib/components/asset-viewer/AssetViewer.svelte`、`AssetViewerNavBar.svelte` | 查看器底色改 `--im-viewer`；详情面板纸面化；关闭详情时左下显示日期 / 类型 / 分辨率胶囊；顶栏加渐隐遮罩 | 查看器是最高频页面 | 保留胶囊与类名；上游重排查看器时在新结构里补 |
 | `i18n/en.json`、`zh_Hans.json`、`ja.json` | 新增 86 个 `imemory_*` 键 | 新导航 / 首页 / 更多 / 管理 / 登录文案 | 三份同时保留；不要覆盖上游已有 key 的译文 |
-| `web/test/common/data.ts`、`handlers.ts` | 补 `getQueues`、`getAllLibraries`、`searchUsers`、`getAssetStatistics`、`getClusterGroupUsers` 的 mock 与示例数据 | 管理总览与首页统计需要，截图测试也依赖 | 保留新增 handler；上游重写 mock 工具时迁移 |
+| `web/test/common/handlers.ts` | `getMyCalendarHeatmap` 按 mock 照片逐日统计（上游返回空序列） | 首页「本周」脉冲与截图测试需要；v4 起其余 handler 上游已自带 | 保留这一个 handler |
 | `web/src/routes/auth/onboarding/+page.svelte`、`auth/change-password/+page.ts`、`auth/pin-prompt/+page.svelte` | 完成 / 取消后的落点从 `/photos` 改为 `/home` | 新首页 | 保留落点 |
 | `web/src/routes/(user)/tags/.../+page.svelte` | 父标签有照片时，子标签树改为正文里的可展开「浏览」块 | 不再有常驻侧栏后，父标签的子标签仍需可达 | 保留 details 块；上游若重排该页，在时间线上方补同样的入口 |
 | `web/src/routes/(user)/albums/page.spec.ts` | 侧栏断言改为抽屉菜单断言 | 侧栏已移除 | 保留菜单断言；上游改页面结构时同步 |
-| `web/test/medium/app.ts` | `sidebar` 页面对象改为直接 `page.goto` 目标页；`navbar.logoLink` 换成经光圈抽屉导航的 `menu.navigate` | 侧栏与顶栏已移除；缓存类用例仍要走真实的客户端导航 | 保留直达实现与抽屉导航；上游若恢复侧栏可还原 |
+| `web/test/medium/app.ts` | `sidebar` 页面对象改为直接 `page.goto` 目标页（去掉 `purchaseInfo`）；`navbar` 的退出登录 / 换头像改走光圈抽屉，`logoLink` 换成经抽屉导航的 `menu.navigate` | 侧栏与顶栏已移除；缓存类用例仍要走真实的客户端导航 | 保留直达实现与抽屉导航；上游若恢复侧栏可还原 |
 | `e2e/src/specs/web/websocket.e2e-spec.ts` | `#sidebar` 改为 `.im-server-status` | Server Online 移进抽屉菜单 | 保留新定位器 |
 | `web/src/routes/+layout.svelte` | 浏览器标签页标题后缀 `- Immich` → `- iMemory` | 品牌一致 | 保留后缀 |
 | `web/src/routes/(user)/folders/.../+page.svelte`、`tags/.../+page.svelte` | 多选时传 `hideNavbar`（与 `/photos` 一致） | 新页头会挡住批量操作工具条 | 保留；上游改多选结构时同步 |
 | `web/test/medium/specs/albums/album.spec.ts`、`shared-link/shared-link.spec.ts`、`cache/fresh-data.spec.ts`、`imemory-shots.spec.ts` | 相册用例在选中后再记录位置（相册 hero 更高，选中会把照片滚入视口）；共享页回首页落点改为 `/home`；缓存用例经抽屉导航 | 跟随新布局与落点 | 保留；上游改这些用例时按新落点合并 |
 | `e2e/src/specs/web/auth.e2e-spec.ts`、`maintenance/web/database-backups.e2e-spec.ts`、`maintenance/web/futo-backups.e2e-spec.ts` | 登录 / 引导 / 恢复备份后的落点 `/photos` → `/home`，登录页标题断言改为 `iMemory` | 跟随新首页 | 保留新落点 |
 | `e2e/src/specs/maintenance/web/futo-backups.e2e-spec.ts` | 「从备份恢复」后等待跳到 `/maintenance` 加 15 秒超时 | 测试先给页面设了登录 cookie 再清库，页面的 websocket 带着失效 token 去连，在服务器重启前会被 API 踢掉，被踢掉的 socket 不会自动重连，页面停在「Server is restarting」。原来的 `waitForURL` 没有超时（配置里没有 `navigationTimeout`），会一直等到用例 120 秒超时，`catch` 里直接打开 `/maintenance` 的兜底执行不到，服务器就一直留在维护模式，后面的维护用例 `signUpAdmin` 全部 404 | 上游改了这段就以上游为准，否则保留超时 |
+| `server/src/schema/migrations/1796376249454-KeepClipModelForExistingInstances.ts` | 迁移写入的模型名 `ViT-B-32__openai` → 我们的默认模型 | 上游 v4 换默认模型时，用这个迁移把没显式配置过模型的老库钉在旧默认值上。我们的旧默认值不是它：照搬会让 NAS 悄悄切到只懂英文的模型，已有向量也对不上 | 保留；上线执行过之后就不要再改它的内容。以后上游再出现同类「保留旧默认值」的迁移，一样要检查 |
+| `web/test/unit/app.ts`、`web/src/routes/auth/{login,change-password,pin-prompt}/page.spec.ts`、`web/test/medium/specs/auth/login.spec.ts` | 落点断言 `/photos` → `/home`；队列详情的标题断言限定在 `main` 内 | 跟随新首页；新外壳的页头也有一个同名标题 | 保留 |
+| `web/test/medium/specs/asset-viewer/profile-picture.spec.ts`、`web/test/medium/specs/purchase/purchase-info.spec.ts` | 前者去掉顶栏头像的断言；后者删除 | 新外壳没有顶栏头像，也没有侧栏里的购买提示 | 保留；上游再改 `purchase-info.spec.ts` 时继续删除 |
 
 ### 新增的文件
 
 | 文件                                   | 作用                                                                                                                                                           |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`、`CLAUDE.md`               | 开发准则（`CLAUDE.md` 只引用 `AGENTS.md`）。上游 `main` 之后也加了 `AGENTS.md`，合并到含该文件的版本时会冲突：保留我们的版本，把上游新增的有用内容翻译合并进来 |
+| `AGENTS.md`、`CLAUDE.md`               | 开发准则（`CLAUDE.md` 只引用 `AGENTS.md`）。上游从 v4 起也有根目录 `AGENTS.md`（以及 `server/`、`web/` 等子目录里的，那些原样保留），冲突时保留我们的版本，把上游新增的有用内容翻译合并进来 |
 | `README.zh-CN.md`                      | 中文版 README                                                                                                                                                  |
 | `justfile`                             | 常用指令                                                                                                                                                       |
 | `.github/workflows/imemory-images.yml` | 构建 NAS 用的镜像并推到 GHCR（上游不会有同名文件，不会冲突）                                                                                                   |

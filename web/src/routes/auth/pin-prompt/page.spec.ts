@@ -63,5 +63,5 @@ test('links back to photos', async ({ data, router, render, app }) => {
   await router.goto(Route.pinPrompt());
   await render(Page, load);
 
-  await expect.element(app.auth.link('cancel')).toHaveAttribute('href', Route.photos());
+  await expect.element(app.auth.link('cancel')).toHaveAttribute('href', Route.home());
 });

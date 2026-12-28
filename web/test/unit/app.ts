@@ -145,7 +145,7 @@ export const createApp = () => {
           .getByText('admin.confirm_reprocess_all_faces', { exact: true }),
       },
       queue: {
-        heading: (title: string) => page.getByRole('heading', { name: title, exact: true }),
+        heading: (title: string) => main.getByRole('heading', { name: title, exact: true }),
         pausedBadge: page.getByText('paused', { exact: true }),
         failedCount: page.getByText('failed_count', { exact: true }),
         pauseButton: button('pause'),

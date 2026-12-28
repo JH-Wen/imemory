@@ -12,7 +12,7 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 ## 仓库与分支
 
 - `origin` = `git@github.com:JH-Wen/imemory.git`，`upstream` = `immich-app/immich`（push 地址已设为 `DISABLED`，**永远不要向上游推送**）。
-- `main` 是唯一的长期分支，**基于上游的正式发布 tag**（当前基线 `v3.4.2`），而不是上游 `main`。上游 `main`
+- `main` 是唯一的长期分支，**基于上游的正式发布 tag**（当前基线 `v4.0.1`），而不是上游 `main`。上游 `main`
   上有尚未发布的数据库迁移，跟着它跑会让 NAS 上的真实数据库进入「任何正式版都打不开」的状态。
 - 升级上游：合并新的正式 tag（`just upstream-check` → `just upstream-merge v3.x.y`），流程见 `docs/imemory/workflow.md`。
 - **Windows 上本仓库必须 `core.autocrlf=false`**。全局 `autocrlf=true` 会把 `server/bin/*` 等脚本检出成 CRLF，
@@ -49,7 +49,7 @@ imemory 是 [immich](https://github.com/immich-app/immich) 的个人定制分支
 - 每个路由都要 `@Authenticated(...)` 和 `@Endpoint({ summary, description, history })`，否则全局 `AuthGuard` 会抛错。
 - Service 继承 `BaseService`、不写构造函数，repository 通过 `this.xRepository` 访问；动资源前先
   `await this.requireAccess({ auth, permission, ids })`。
-- DTO 用 Zod（`nestjs-zod` 的 `createZodDto`）写在 `src/dtos/`，旁边放 `mapX()` 映射函数。
+- DTO 用 Zod（`@immich/nestjs-standard-schema/zod` 的 `createZodDto`）写在 `src/dtos/`，旁边放 `mapX()` 映射函数。
 - 枚举（`JobName`、`QueueName`、`Permission` 等）在 `src/enum.ts`，任务 payload 在 `src/types.ts`；
   **管理员可改的系统配置及其默认值在 `src/dtos/config.dto.ts`**，环境变量在 `src/dtos/env.dto.ts`。
 - 新增 repository：同时改 `src/services/base.service.ts` 的构造函数与 `BaseService.create()`、

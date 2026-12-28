@@ -126,7 +126,7 @@ imemory 不使用这套流程，只跟随它产出的正式 tag。
 
 ## 6. imemory 的发布流程
 
-版本号不另起：**镜像 tag = `<上游版本>-<8 位提交 sha>`**，例如 `3.4.2-1a2b3c4d`，从 tag 就能定位到源码。
+版本号不另起：**镜像 tag = `<上游版本>-<8 位提交 sha>`**，例如 `4.0.1-1a2b3c4d`，从 tag 就能定位到源码。
 
 1. 提交并 `git push` 到 `origin/main`。
 2. GitHub Actions 的 `imemory images`（`.github/workflows/imemory-images.yml`）自动构建
@@ -180,5 +180,22 @@ just upstream-merge v3.5.0     # 合并某个正式 tag（要求工作区干净�
 3. 阅读上游该版本的 Release Notes，特别留意 **Breaking Changes** 与 compose / 环境变量的变化，
    把需要的变化同步到 `nas/compose.yaml`（对照 `docker/docker-compose.yml` 的 diff）。
 4. NAS 上先确认有数据库备份，再 `just nas-release`。
+
+### 出现大量假冲突时：用旧基线 tag 当合并基准
+
+上游的补丁版本（v3.4.1、v3.4.2 …）是从 `main` 拣选到发布分支上的，旧 tag **不是**新 tag 的祖先。git 算出的共同祖先会停在
+发布分支的分叉点，于是上游自己改过的文件也全部报冲突（v3.4.3 → v4.0.1 直接合并是 297 处，换成正确基准后是 48 处，
+其中 20 处是已删除的工作流）。先把当前基线升到该系列最后一个补丁版，再这样合并（以 v3.4.3 → v4.0.1 为例）：
+
+```bash
+OURS=$(git commit-tree 'HEAD^{tree}' -p v3.4.3 -m ours)          # 把两边的内容都挂到旧基线下
+THEIRS=$(git commit-tree 'v4.0.1^{tree}' -p v3.4.3 -m theirs)
+BRANCH=$(git branch --show-current)
+git switch --detach "$OURS" && git merge --no-commit "$THEIRS"   # 在这里解决冲突，git add -A
+TREE=$(git write-tree) && git merge --abort && git switch "$BRANCH"
+git merge --ff-only "$(git commit-tree "$TREE" -p HEAD -p v4.0.1 -m 'chore: merge upstream v4.0.1')"
+```
+
+最后一步写回真实的两个父提交，历史和普通合并一样。之后 `git diff <新 tag> HEAD` 应当只剩定制清单里的内容。
 
 只合并正式 tag，不要合并上游 `main`；跨大版本升级时按上游的升级说明逐个大版本升级。

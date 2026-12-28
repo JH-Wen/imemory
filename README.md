@@ -12,7 +12,7 @@
 
 ---
 
-iMemory is a personal fork of [Immich](https://github.com/immich-app/immich) (based on upstream release `v3.4.2`).
+iMemory is a personal fork of [Immich](https://github.com/immich-app/immich) (based on upstream release `v4.0.1`).
 It keeps Immich's main features — backup, timeline, albums, sharing, people, places, smart search, administration —
 and wraps them in a new interface built around one idea: **a photo library should feel like a box of memories, not a file manager.**
 
@@ -140,7 +140,7 @@ The iMemory docs are written in Chinese.
 
 ## Status
 
-iMemory is a personal project that runs a real family photo library. It tracks Immich release tags (currently `v3.4.2`).
+iMemory is a personal project that runs a real family photo library. It tracks Immich release tags (currently `v4.0.1`).
 There is no self-built iOS app yet ([why](docs/imemory/workflow.md)), and a few deep upstream screens only received the new
 theme rather than a full redesign — those are listed as known limitations in the
 [design docs](docs/imemory/design/feature-parity.md).

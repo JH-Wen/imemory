@@ -35,5 +35,5 @@ test('does not change the password when the new passwords do not match', async (
 test('redirects to photos when the password does not need to change', async ({ router, render }) => {
   await router.goto(Route.changePassword());
 
-  await expect(render(Page, load)).rejects.toThrow(`redirected to ${Route.photos()}`);
+  await expect(render(Page, load)).rejects.toThrow(`redirected to ${Route.home()}`);
 });
