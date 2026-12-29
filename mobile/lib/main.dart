@@ -17,8 +17,8 @@ import 'package:immich_mobile/constants/locales.dart';
 import 'package:immich_mobile/data/store.dart';
 import 'package:immich_mobile/domain/services/background_worker.service.dart';
 import 'package:immich_mobile/extensions/build_context_extensions.dart';
-import 'package:immich_mobile/generated/codegen_loader.g.dart';
 import 'package:immich_mobile/generated/translations.g.dart';
+import 'package:immich_mobile/imemory/design/im_brand.dart';
 import 'package:immich_mobile/imemory/design/im_colors.dart';
 import 'package:immich_mobile/imemory/design/im_motion.dart';
 import 'package:immich_mobile/imemory/design/im_theme.dart';
@@ -340,7 +340,7 @@ class MainWidget extends StatelessWidget {
       path: translationsPath,
       useFallbackTranslations: true,
       fallbackLocale: locales.values.first,
-      assetLoader: const CodegenLoader(),
+      assetLoader: const ImBrandLoader(),
       child: const ImmichApp(),
     );
   }

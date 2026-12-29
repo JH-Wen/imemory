@@ -93,7 +93,8 @@ gh secret set ANDROID_KEY_PASSWORD -R JH-Wen/imemory --body "$(cat key-password.
   OAuth 登录会失败。用账号密码登录不受影响。
 - **Passkey**：`my.immich.app` 的 Digital Asset Links 绑定的是官方包名与官方签名，本 APK 的签名对不上，
   passkey 登录不可用（`BuildConfig.PASSKEYS` 仍是 `true`，没有为此改动上游代码）。
-- **分享菜单标题**：`AndroidManifest.xml` 里 intent 的 label 还是 `Upload to Immich`，没改。
+- **下载目录**：从 App 下载的照片存到 `DCIM/iMemory`（官方 App 是 `DCIM/Immich`）。改名之前下载的照片仍留在
+  手机的 `Immich` 相册里，不会自动搬过来。
 - **桌面小组件**：receiver 全名是 `app.alextran.immich.widget.*`（跟随 namespace），与官方 App 不同包但同前缀，
   不影响同时安装。
 

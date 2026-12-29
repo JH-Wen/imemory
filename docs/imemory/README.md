@@ -73,6 +73,8 @@ imemory 新增的文件（不会和上游冲突）单独列在后面。
 | `web/src/lib/components/album-page/AlbumMap.svelte` | 新增可选的 `trigger` 片段，不传时仍是上游按钮 | 共享页要用自己的圆形按钮打开地图 | 保留 |
 | `web/src/lib/modals/ServerAboutModal.svelte`、`web/src/lib/utils/handle-error.ts`（及核对这句报错的 spec） | 写死的 `Immich` 改为 `iMemory` | 同上 | 保留 |
 | `server/src/emails/components/{immich.layout,footer.template}.tsx`、`emails/{test,welcome}.email.tsx`、`services/notification*.service.ts`、`services/passkey.service.ts`（及对应 spec） | 邮件的标志、配色、标题与通行密钥的显示名改为 iMemory；页脚只留「基于 Immich，AGPL v3」 | 邮件原来带官方标志和官方 App 下载入口 | 保留；页脚的上游署名与许可证不要删 |
+| `mobile/lib/main.dart`、`mobile/lib/pages/common/splash_screen.page.dart`、`mobile/lib/services/localization.service.dart` | 语言包的 `assetLoader` 从 `CodegenLoader` 换成 `ImBrandLoader`（`imemory/design/im_brand.dart`），界面文案与后台通知里的 Immich 显示为 iMemory；启动报错页的 `title` 同步 | 上游页面的文案一次换完，不用改上游译文 | 保留这三处接入；上游新增 `CodegenLoader()` 的使用点时一并换掉；说的就是上游项目的文案在 `im_brand.dart` 与 `web/.../brand.ts` 的排除名单里同步增减 |
+| `mobile/android/app/src/main/AndroidManifest.xml`、`res/values/strings.xml`、`kotlin/.../widget/{PhotoWidget,configure/RandomConfigure}.kt`、`mobile/lib/services/{download,immich_logger}.service.dart`、`mobile/lib/widgets/settings/beta_sync_settings/sync_status_and_actions.dart` | 写死的名字改为 iMemory：分享 / 打开方式菜单、桌面小组件提示、下载目录 `DCIM/iMemory`、导出的日志与数据库文件名 | 这些文字不走语言包 | 保留；上游新增写死的 `Immich` 时照改。类名、包名、`immich::` 之类的内部标识与 `immich://` 链接不要动 |
 | `mobile/assets/immich-{logo,text,splash}*` | 文件名不变，图形换成 iMemory（`immich-logo.json` 未使用，未动） | 手机端加载动画和少数遗留页面仍引用这些图 | 冲突时重跑 `web/scripts/gen_imemory_brand.py` |
 | `web/src/routes/+page.ts` | 登录后落点 `/photos` → `/home` | 新首页 | 保留 |
 | `web/src/routes/auth/login/+page.ts` | 回跳兜底改为 `/home`，标题改用 `imemory_login_title` | 跟随落点 | 保留 |

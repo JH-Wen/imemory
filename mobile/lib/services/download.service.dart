@@ -79,7 +79,7 @@ class DownloadService {
   Future<bool> _saveImageWithPath(Task task) async {
     final filePath = await task.filePath();
     final title = task.filename;
-    final relativePath = Platform.isAndroid ? 'DCIM/Immich' : null;
+    final relativePath = Platform.isAndroid ? 'DCIM/iMemory' : null;
     try {
       final resultAsset = await _fileMediaRepository.saveImageWithFile(
         filePath,
@@ -100,7 +100,7 @@ class DownloadService {
   Future<bool> _saveVideo(Task task) async {
     final filePath = await task.filePath();
     final title = task.filename;
-    final relativePath = Platform.isAndroid ? 'DCIM/Immich' : null;
+    final relativePath = Platform.isAndroid ? 'DCIM/iMemory' : null;
     final file = File(filePath);
     try {
       final resultAsset = await _fileMediaRepository.saveVideo(file, title: title, relativePath: relativePath);
